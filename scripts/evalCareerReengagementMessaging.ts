@@ -141,11 +141,8 @@ async function main() {
           ),
         timeZone: evalCase.timeZone,
         currentPreferences: evalCase.currentPreferences ?? {
-          getExternalRecommendation: true,
-          periodicIntervalDays: 3,
           preferredLocale: evalCase.preferredLocale,
           profileVisibility: "open_to_matches",
-          recommendationBatchSize: 3,
           talentSettingStatus: "active",
         },
       });

@@ -18,13 +18,14 @@ export function alwaysShown(rel: string) {
   const name = segs.at(-1) ?? "";
   if (segs.length === 3 && segs[0] === "searches") return ["STATUS.md", "BRIEF.md", "CRITERIA.md", "PITCH.md"].includes(name);
   if (segs.length === 3 && segs[0] === "people") return ["STATUS.md", "PERSON.md"].includes(name);
-  if (segs.join("/") === "playbook/LESSONS.md" || segs.join("/") === "harper/review/STATUS.md") return true;
+  if ((segs.length === 2 && segs[0] === "playbook" && name.endsWith(".md")) || segs.join("/") === "harper/review/STATUS.md") return true;
   return segs.length === 5 && segs[0] === "searches" && segs[2] === "people" && name === "ask.md";
 }
 
 // `linked`: for a person's desk, the searches that asked about them; for a search's desk, the
 // people it is talking with.
-export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: string): Access {
+// `own`: for a person's desk, the path of that person's file in `pool/`.
+export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: string, own?: string): Access {
   const segs = rel.split(path.sep).filter(Boolean);
   if (segs.length === 0 || segs[0] === ".." || segs[0].startsWith(".")) return "none";
   if (segs[0] === "desk") return "r";
@@ -34,17 +35,22 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
     if (segs[0] === "harper") return segs.length === 3 && REVIEW_SYSTEM_FILES.has(segs[2]) ? "r" : "rw";
     return "r";
   }
-  if (segs[0] === "playbook") return segs[1] === "proposals" ? "rw" : "r";
+  // How Harper judges and acts in every search, one file for each kind of situation. Any wake
+  // corrects it the moment it learns something; the review keeps it short and true.
+  if (segs[0] === "playbook") return "rw";
   if (kind === "searches") {
     // What each person said they would want to hear about, kept free of anything said in
     // confidence (PERSON.md), so that a later search can find people Harper already knows.
     if (segs[0] === "people" && segs.length === 3 && segs[2] === "MATCHING.md") return "r";
     if (segs[0] === "people") return segs[1] !== undefined && linked.has(segs[1]) ? "r" : "none";
-    // What Harper learned about a field, a lab or a team while looking, for every later search.
-    if (segs[0] === "library") return "rw";
+    // What Harper learned about a field, a lab or a team while looking, and about each person
+    // it read, for every later search.
+    if (segs[0] === "library" || segs[0] === "pool") return "rw";
     if (segs[0] !== "searches" || segs[1] !== id) return "none";
     return segs[2] === "docs" || segs[2] === "scores" || (segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2])) ? "r" : "rw";
   }
+  // The file every search reads about this person: kept free of what they said in confidence.
+  if (segs[0] === "pool") return own && segs.join("/") === own ? "rw" : "none";
   if (segs[0] === "people" && segs[1] === id) {
     if (segs[2] === "docs") return "r";
     return segs.length === 3 && PERSON_SYSTEM_FILES.has(segs[2]) ? "r" : "rw";
@@ -54,10 +60,13 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
   if (segs[0] === "searches" && segs.length === 3 && segs[2] === "MATCHING.md") return "r";
   if (segs[0] === "searches" && linked.has(segs[1])) {
     // What is about the opportunity, named one by one: a search keeps its list of candidates
-    // under whatever name it likes, so anything not named here may tell of other people.
+    // under whatever name it likes, so anything not named here may tell of other people. The
+    // brief and the research hold what the company said in confidence (terms, fees, requests) and
+    // what its answers about others taught, and the conversation with the company names whom
+    // Harper brought it: they stay closed. The pitch is written to be told.
     if (segs[2] === "people") return segs[3] === id ? "r" : "none";
     if (segs[2] === "docs") return "r";
-    return ["BRIEF.md", "PITCH.md", "thread.md", "research/company.md"].includes(segs.slice(2).join("/")) ? "r" : "none";
+    return segs.slice(2).join("/") === "PITCH.md" ? "r" : "none";
   }
   return "none";
 }

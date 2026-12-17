@@ -396,7 +396,7 @@ export default function OpportunityCard({
         );
   const metaItems = [
     formatCareerLocation(item.location, locale),
-    ...getMetaItems(item, t),
+    ...getMetaItems(item, t, { inList: true }),
     process.env.NODE_ENV === "development" &&
     !expanded &&
     item.estimatedAnnualSalary

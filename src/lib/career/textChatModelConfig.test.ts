@@ -15,11 +15,12 @@ import {
 import { getLlmModelPricing } from "@/lib/llm/pricing";
 import {
   DEFAULT_CAREER_TEXT_CHAT_MODEL,
-  careerTextChatModelFromEnv,
+  careerTextChatModelRecord,
   isCareerTextChatModelId,
   resolveCareerTextChatModel,
   resolveCareerTextChatModelForRequest,
   readCareerSourceTextChatModel,
+  recordsCareerRequestChoices,
 } from "./textChatModelConfig";
 
 test("allows only the Career dev-control text chat models", () => {
@@ -33,10 +34,12 @@ test("allows only the Career dev-control text chat models", () => {
   assert.equal(isCareerTextChatModelId("grok-4.3"), false);
 });
 
-test("uses Claude Sonnet medium by default and maps model-specific reasoning effort", () => {
-  assert.equal(DEFAULT_CAREER_TEXT_CHAT_MODEL, CLAUDE_MODEL);
-  // The plain Sonnet ID leaves effort to each call: medium for chat.
-  assert.deepEqual(resolveCareerTextChatModel("unsupported"), { model: CLAUDE_MODEL });
+test("uses Gemini 3.8 Flash low by default and maps model-specific reasoning effort", () => {
+  assert.equal(DEFAULT_CAREER_TEXT_CHAT_MODEL, `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`);
+  assert.deepEqual(resolveCareerTextChatModel("unsupported"), {
+    chatCompletionReasoningEffort: "low",
+    model: `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`,
+  });
   assert.deepEqual(resolveCareerTextChatModel(OPENROUTER_GEMINI_38_FLASH_MODEL), {
     chatCompletionReasoningEffort: "high",
     model: OPENROUTER_GEMINI_38_FLASH_MODEL,
@@ -81,7 +84,7 @@ test("OpenRouter effort selections keep the default as the plain model ID", () =
     model: `${OPENROUTER_MUSE_SPARK_13_MODEL}-low`,
   });
   assert.deepEqual(
-    readCareerSourceTextChatModel({ careerTextChatModel: `${OPENROUTER_GLM_53_FLASH_MODEL}-low` }),
+    readCareerSourceTextChatModel(careerTextChatModelRecord(`${OPENROUTER_GLM_53_FLASH_MODEL}-low`)),
     resolveCareerTextChatModel(`${OPENROUTER_GLM_53_FLASH_MODEL}-low`)
   );
 });
@@ -96,7 +99,7 @@ test("Sonnet effort selections carry an explicit effort; the plain ID keeps each
     });
   }
   assert.deepEqual(
-    readCareerSourceTextChatModel({ careerTextChatModel: `${CLAUDE_MODEL}-max` }),
+    readCareerSourceTextChatModel(careerTextChatModelRecord(`${CLAUDE_MODEL}-max`)),
     { anthropicEffort: "max", model: `${CLAUDE_MODEL}-max` }
   );
 });
@@ -143,17 +146,17 @@ test("every OpenRouter chat model has its own price, not a similarly named model
 
 test("ignores a per-request model override without dev-control access", () => {
   for (const model of [CLAUDE_HAIKU_MODEL, OPENROUTER_GLM_53_FLASH_MODEL, GPT_61_SOL_ULTRAFAST_MODEL]) {
-    assert.deepEqual(resolveCareerTextChatModelForRequest(model, false), { model: CLAUDE_MODEL });
+    assert.deepEqual(resolveCareerTextChatModelForRequest(model, false), resolveCareerTextChatModel(DEFAULT_CAREER_TEXT_CHAT_MODEL));
     assert.equal(resolveCareerTextChatModelForRequest(model, true).model, model);
   }
 });
 
 test("continuations restore a server-saved model without inferring missing historical choices", () => {
-  assert.deepEqual(readCareerSourceTextChatModel({ careerTextChatModel: GPT_61_SOL_ULTRAFAST_MODEL }), resolveCareerTextChatModel(GPT_61_SOL_ULTRAFAST_MODEL));
-  assert.deepEqual(readCareerSourceTextChatModel({ careerTextChatModel: GPT_61_SOL_MODEL }), resolveCareerTextChatModel(GPT_61_SOL_MODEL));
-  assert.deepEqual(readCareerSourceTextChatModel({ careerTextChatModel: CLAUDE_HAIKU_MODEL }), { model: CLAUDE_HAIKU_MODEL });
+  assert.deepEqual(readCareerSourceTextChatModel(careerTextChatModelRecord(GPT_61_SOL_ULTRAFAST_MODEL)), resolveCareerTextChatModel(GPT_61_SOL_ULTRAFAST_MODEL));
+  assert.deepEqual(readCareerSourceTextChatModel(careerTextChatModelRecord(GPT_61_SOL_MODEL)), resolveCareerTextChatModel(GPT_61_SOL_MODEL));
+  assert.deepEqual(readCareerSourceTextChatModel(careerTextChatModelRecord(CLAUDE_HAIKU_MODEL)), { model: CLAUDE_HAIKU_MODEL });
   assert.equal(readCareerSourceTextChatModel({}), undefined);
-  assert.equal(readCareerSourceTextChatModel({ careerTextChatModel: "unsupported" }), undefined);
+  assert.equal(readCareerSourceTextChatModel({ careerTextChatModel: "unsupported", careerTextChatModelPicked: true }), undefined);
 });
 
 test("separate effort selections survive saved turns and become canonical provider requests", async () => {
@@ -162,7 +165,7 @@ test("separate effort selections survive saved turns and become canonical provid
   for (const preset of OPENAI_CHAT_PRESETS) {
     assert.equal(isCareerTextChatModelId(preset.id), true);
     const selected = resolveCareerTextChatModelForRequest(preset.id, true);
-    const restored = readCareerSourceTextChatModel({ careerTextChatModel: selected.model });
+    const restored = readCareerSourceTextChatModel(careerTextChatModelRecord(selected.model));
     assert.deepEqual(restored, selected);
     assert.equal(restored?.openAIResponsesReasoningEffort, preset.effort);
     const request = buildOpenAIResponsesRequest({ model: selected.model,
@@ -173,14 +176,14 @@ test("separate effort selections survive saved turns and become canonical provid
   }
 });
 
-test("the env picks the default chat model by its picker ID and falls back to Sonnet medium", () => {
-  assert.equal(careerTextChatModelFromEnv(undefined), CLAUDE_MODEL);
-  assert.equal(careerTextChatModelFromEnv("  "), CLAUDE_MODEL);
-  assert.equal(careerTextChatModelFromEnv(" gpt-6.1-terra "), "gpt-6.1-terra");
-  assert.equal(careerTextChatModelFromEnv(`${CLAUDE_MODEL}-high`), `${CLAUDE_MODEL}-high`);
-  assert.deepEqual(resolveCareerTextChatModel(careerTextChatModelFromEnv(`${CLAUDE_MODEL}-high`)), {
+test("only a model the team picked is read back; a message sent under an older default follows the code default", () => {
+  assert.deepEqual(careerTextChatModelRecord(DEFAULT_CAREER_TEXT_CHAT_MODEL), { careerTextChatModel: DEFAULT_CAREER_TEXT_CHAT_MODEL });
+  assert.equal(readCareerSourceTextChatModel(careerTextChatModelRecord(DEFAULT_CAREER_TEXT_CHAT_MODEL)), undefined);
+  assert.equal(readCareerSourceTextChatModel({ careerTextChatModel: "gpt-6.1-terra" }), undefined);
+  assert.equal(recordsCareerRequestChoices({ careerTextChatModel: "gpt-6.1-terra" }), true);
+  assert.equal(recordsCareerRequestChoices({}), false);
+  assert.deepEqual(readCareerSourceTextChatModel(careerTextChatModelRecord(`${CLAUDE_MODEL}-high`)), {
     anthropicEffort: "high",
     model: `${CLAUDE_MODEL}-high`,
   });
-  assert.equal(careerTextChatModelFromEnv("claude-sonnet-medium"), CLAUDE_MODEL);
 });

@@ -36,7 +36,7 @@ function baseTables(): Record<string, Row[]> {
     company_workspace: [{ company_workspace_id: ACME, company_name: "Acme" }],
     talent_notes: [],
     talent_opportunity_recommendation: [],
-    talent_setting: [{ user_id: USER, is_onboarding_done: true, get_external_recommendation: true, get_internal_recommendation: true, periodic_interval_days: 3, recommendation_batch_size: 5, preferred_locale: "ko", profile_visibility: "open", blocked_companies: [], engagement_types: ["full_time"] }],
+    talent_setting: [{ user_id: USER, is_onboarding_done: true, preferred_locale: "ko", profile_visibility: "open", blocked_companies: [], engagement_types: ["full_time"] }],
   };
 }
 
@@ -122,8 +122,9 @@ test("editing USER.md goes through the write_talent_context executor, row by row
   const zero = await session.edit({ path: "USER.md", edits: [{ old: "not in the file", new: "x" }] });
   assert.match(zero, /old appears 0 times in USER\.md/);
   assert.equal(calls.length, 2);
-  const unknown = await session.edit({ path: "USER.md", edits: [{ old: "", new: "[m99 · 2026-11-01] invented" }] });
-  assert.match(unknown, /USER\.md has no row m99/);
+  // A marker the file never had is a new row, not a refusal (the line is what was meant).
+  await session.edit({ path: "USER.md", edits: [{ old: "", new: "[m99 · 2026-11-01] invented\n" }] });
+  assert.deepEqual(calls[2].changes.map((change: { op: string }) => change.op), ["add"]);
 });
 
 test("a write of a row file is read as rows: by path it adds them, at a revision it makes them the whole file", async () => {
@@ -146,12 +147,16 @@ test("a write of a row file is read as rows: by path it adds them, at a revision
   ]);
   assert.match(company, /companies\/acme--3f2a9c1b\.md: m8 added under Memory · supporting context · m9 added under Memory · supporting context\./);
 
+  // A marker copied from another file names no row here: the row is new, as an edit takes it, not dropped.
+  await session.write({ path: "companies/acme.md", content: "# Acme\n\n[m1 · 2026-12-17] Wants to talk with the product team\n" });
+  assert.deepEqual(calls[2].changes.map((change: Row) => [change.op, change.content]), [["add", "Wants to talk with the product team"]]);
+
   // At a revision read to the end, the written rows are the whole file: a row left out is removed.
   const read = await session.read({ path: "USER.md" });
   const revision = /revision (\w+)/.exec(read)![1];
   const kept = read.split("\n").slice(1).map(line => line.replace(/^\s*\d+\t/, "")).filter(line => !line.includes("Likes tea")).join("\n");
   await session.write({ path: `USER.md@${revision}`, content: kept });
-  assert.deepEqual(calls[2].changes, [{ op: "delete", ref: 3 }]);
+  assert.deepEqual(calls[3].changes, [{ op: "delete", ref: 3 }]);
   const stale = await session.write({ path: `USER.md@${revision}`, content: kept });
   assert.match(stale, /Nothing was saved/);
 });
@@ -219,7 +224,7 @@ test("HARPER.md: create, whole writes need the revision read to the end, edits c
   assert.equal(admin.tables.talent_notes[0].kind, "harper");
   const fresh = await sessionFor(scopeFor(admin));
   assert.match(await fresh.write({ path: "HARPER.md", content: "x" }), /exists at revision 1\. A whole write replaces it and needs HARPER\.md@1/);
-  assert.match(await fresh.write({ path: "HARPER.md@1", content: "x" }), /this reply has not read HARPER\.md to the end/);
+  assert.match(await fresh.write({ path: "HARPER.md@1", content: "x" }), /neither your input nor a read this reply showed all of HARPER\.md/);
   await fresh.read({ path: "HARPER.md" });
   assert.equal(fresh.ledger()["HARPER.md"], "1");
   assert.match(await fresh.write({ path: "HARPER.md@1", content: "Prefers two options at a time. Dislikes posting summaries.\n" }), /replaced · revision 2/);
@@ -408,7 +413,8 @@ test("the starting input keeps each file within its budget and says what it left
   const rendered = renderWorkspaceCore(core);
   assert.match(rendered, /### action_items\.md/);
   assert.match(rendered, /### profile\.md\n# profile\.md/);
-  assert.match(rendered, /## Settings\n- Recommendations: Harper-connected on · direct applications on\n- Default periodic run: every 3 days/);
+  assert.match(rendered, /## Settings\n- Preferred language: /);
+  assert.doesNotMatch(rendered, /Recommendations: Harper-connected|Default periodic run: every/);
   // Work notes are earlier records only; an account with none gets no notes/ line.
   assert.doesNotMatch(rendered, /^notes\//m);
   assert.match(rendered, /records\/recommendations\/ · 0 recommendations/);

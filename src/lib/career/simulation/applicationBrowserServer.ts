@@ -1,4 +1,5 @@
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
+import { GPT_61_SOL_MODEL } from "@/lib/llm/modelConfig";
 import { APPLICATION_WRITING_CONTRACT } from "./applicationWritingContract";
 import { careerTextAssistantModelOptions } from "../textChatModelConfig";
 import { readCareerConversationTextChatModel } from "../conversationTextChatModel.server";
@@ -178,7 +179,7 @@ ${applicationBrowserPolicy}`;
 
 export function applicationBrowserAgent() {
   return {
-    model: process.env.APPLICATION_BROWSER_MODEL || "gpt-6.1-sol",
+    model: GPT_61_SOL_MODEL,
     reasoning: { effort: "low" as const },
     instructions: `${applicationBrowserInstructions}\nThe initial snapshot is already supplied. Reuse it and the snapshot returned by each action instead of inspecting an unchanged page again. Use fill_fields for multiple confirmed controls from the same snapshot, including approved written answers and files. A batch never submits and stops if a request is held or an input fails. After an interrupted batch, inspect the current page and fill only remaining confirmed fields; never replay the batch. Do not enumerate country/school choices or repeatedly open dropdowns: select the confirmed value needed for this application. Before submission, verify the returned field values and attached filename, then click the observed submission control once. After approval, use the actual returned page URL and receipt content; do not guess a confirmation URL or wait for an invented path.`,
     tools: applicationBrowserTools,

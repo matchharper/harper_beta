@@ -65,7 +65,7 @@ save("manifest", {
   inputHash: hash(readFileSync(`${task}/cases-${dataset}.json`)),
   goldHash: hash(readFileSync(`${task}/gold-${dataset}.json`)),
   promptFingerprint: hash(formInspectionInstructions),
-  model: process.env.APPLICATION_FORM_INSPECTION_MODEL || FORM_INSPECTION_MODEL,
+  model: FORM_INSPECTION_MODEL,
   provider: "OpenAI Agents API",
   reasoning: "low",
   timeoutMs: FORM_INSPECTION_TIMEOUT_MS,

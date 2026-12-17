@@ -58,6 +58,23 @@ function isSilentReply(message: CareerMessage) {
     (message.workEvents ?? []).every(event => event.kind === "tool");
 }
 
+/** Equal by value to a few levels: rows are rebuilt from the same facts on every token and poll. */
+function sameValue(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (depth === 0 || !a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const other = b as unknown[];
+    return a.length === other.length && a.every((item, index) => sameValue(item, other[index], depth - 1));
+  }
+  if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every(key => key in right && sameValue(left[key], right[key], depth - 1));
+}
+
 /** Reconcile each reply through independent polling and final-row arrival.
  * Public output is then partitioned at user inputs, preserving chronology.
  */
@@ -65,6 +82,21 @@ export function createCareerTurnProjection() {
   const observed = new Map<string, CareerMessage>();
   const finalTimes = new Map<string, string>();
   const seenInHistory = new Set<string>();
+  // The rows handed out last time, by id. A row whose facts did not change is handed out again as the same object,
+  // so the rows below it (memoized) skip the render instead of parsing and measuring every message per token.
+  let lastRows = new Map<string, CareerMessage>();
+  const keepUnchanged = (rows: CareerMessage[]) => {
+    const next = new Map<string, CareerMessage>();
+    const kept = rows.map(row => {
+      const key = String(row.id);
+      const prior = lastRows.get(key);
+      const stable = prior && sameValue(prior, row, 4) ? prior : row;
+      next.set(key, stable);
+      return stable;
+    });
+    lastRows = next;
+    return kept;
+  };
   return (messages: CareerMessage[], snapshot?: CareerTurnSnapshot, deletedReplyIds: readonly string[] = []) => {
     const deletedReplies = new Set(deletedReplyIds);
     // Explicit deletion wins over retained output and late work/history polls.
@@ -176,7 +208,7 @@ export function createCareerTurnProjection() {
       return artifacts ? { ...message, workArtifacts: artifacts.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id)) } : message;
     });
     const inputs = messages.filter(message => message.role === "user" && !message.inputPending);
-    return placePrefaces(bundled.flatMap(message => {
+    return keepUnchanged(placePrefaces(bundled.flatMap(message => {
       if (!message.workReplyId) return [message];
       if (isSilentReply(message)) return [];
       const start = message.workStartedAt ?? message.createdAt;
@@ -235,6 +267,6 @@ export function createCareerTurnProjection() {
       return segments;
     }).sort((a, b) => Number(Boolean(a.inputPending)) - Number(Boolean(b.inputPending)) ||
       Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-      (a.role === "user" ? 0 : 1) - (b.role === "user" ? 0 : 1)));
+      (a.role === "user" ? 0 : 1) - (b.role === "user" ? 0 : 1))));
   };
 }

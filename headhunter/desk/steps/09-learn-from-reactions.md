@@ -14,4 +14,4 @@ A pass tells you which criterion was wrong, missing or weighted badly; a yes tel
 
 **Leave behind:** `record_outcome` for what the company made of someone; the changed criteria and brief.
 **Done when:** the next person you'd bring is different because of what you heard.
-**Beyond this search:** when something would help every search (an opening engineers answer, a source that works, a question that predicted a no-show), write it under `playbook/proposals/`: the lesson, the reason, and what you saw.
+**Beyond this search:** when something would help every search (an opening engineers answer, a source that works, a question that predicted a no-show), correct the `playbook/` entry it touches, or add one: the lesson, the reason, and what you saw.

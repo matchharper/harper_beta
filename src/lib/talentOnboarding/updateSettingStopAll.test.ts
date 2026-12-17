@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import Module from "node:module";
 import test from "node:test";
 
-// update_setting stop_all must leave the same settings as pausing all Harper
-// contact in account settings: external/public postings off and profile
-// sharing off. Turning off only profile sharing left periodic external-posting
-// mail running for people who asked Harper to stop all contact.
+// update_setting stop_all leaves the same state as pausing all contact in
+// account settings: Harper's periodic run paused and profile sharing off.
 const stubs: Record<string, unknown> = {
   "server-only": {},
   // Loaded by unrelated Career tools at import time; not used here.
@@ -21,13 +19,24 @@ delete process.env.DATABASE_URL;
 delete process.env.CAREER_ROLE_SEARCH_DATABASE_URL;
 const toolsPromise = import("./tools");
 
-function admin(existing: Record<string, unknown>) {
+function admin(existing: Record<string, unknown>, runStatus = "active") {
   const writes: Array<{ table: string; kind: string; payload: any }> = [];
   let setting: Record<string, unknown> = { user_id: "talent", ...existing };
+  const run = { id: "run", talent_id: "talent", schedule_key: "career_check_in", status: runStatus, revision: 1, interval_days: 3, target_refs: {}, timezone: "Asia/Seoul" };
   return {
     writes,
+    run,
     get setting() { return setting; },
-    async rpc() { return { data: null, error: null }; },
+    async rpc(name: string, args: any) {
+      if (name === "ensure_career_check_in") return { data: { id: run.id }, error: null };
+      if (name === "write_career_schedule") {
+        writes.push({ table: "talent_agent_schedules", kind: "rpc", payload: args.p_input });
+        run.status = args.p_input.action === "pause" ? "paused" : "active";
+        run.revision += 1;
+        return { data: run, error: null };
+      }
+      return { data: null, error: null };
+    },
     from(table: string) {
       const query: any = {
         select: () => query,
@@ -35,6 +44,7 @@ function admin(existing: Record<string, unknown>) {
         in: () => query,
         is: () => query,
         neq: () => query,
+        not: () => query,
         order: () => query,
         limit: () => query,
         upsert(payload: any) {
@@ -48,10 +58,12 @@ function admin(existing: Record<string, unknown>) {
         },
         async single() { return query.maybeSingle(); },
         async maybeSingle() {
-          return { data: table === "talent_setting" ? setting : null, error: null };
+          if (table === "talent_setting") return { data: setting, error: null };
+          if (table === "talent_agent_schedules") return { data: { ...run }, error: null };
+          return { data: null, error: null };
         },
         then(resolve: (value: unknown) => unknown) {
-          return Promise.resolve({ data: [], error: null }).then(resolve);
+          return Promise.resolve({ data: table === "talent_agent_schedules" ? [{ ...run }] : [], error: null }).then(resolve);
         },
       };
       return query;
@@ -69,23 +81,26 @@ async function updateSetting(db: ReturnType<typeof admin>, action: string) {
   ) as Promise<Record<string, any>>;
 }
 
-test("stop_all turns off external postings and profile sharing together", async () => {
-  const db = admin({ profile_visibility: "exceptional_only", get_external_recommendation: true });
+test("stop_all pauses the periodic run and stops profile sharing together", async () => {
+  const db = admin({ profile_visibility: "exceptional_only" });
   const result = await updateSetting(db, "stop_all");
-  assert.equal(db.setting.get_external_recommendation, false);
+  assert.equal(db.run.status, "paused");
   assert.equal(db.setting.profile_visibility, "dont_share");
-  assert.deepEqual(result.settings, { getExternalRecommendation: false, profileVisibility: "dont_share" });
+  assert.deepEqual(result.settings, { periodicContact: false, profileVisibility: "dont_share" });
+  const pause = db.writes.find((write) => write.table === "talent_agent_schedules");
+  assert.equal(pause?.payload.actor, "user");
+  assert.equal(pause?.payload.source_message_id, 10);
   const event = db.writes.find((write) => write.table === "talent_activity_events");
   assert.ok(event);
-  assert.ok(event.payload.changed_domains.includes("getExternalRecommendation"));
+  assert.ok(event.payload.changed_domains.includes("periodicContact"));
   assert.ok(event.payload.changed_domains.includes("profileVisibility"));
 });
 
-test("stop_all again for someone left with external postings on turns them off", async () => {
-  const db = admin({ profile_visibility: "dont_share", get_external_recommendation: true });
+test("stop_all for someone whose profile is already private still pauses the run", async () => {
+  const db = admin({ profile_visibility: "dont_share" });
   const result = await updateSetting(db, "stop_all");
-  assert.equal(db.setting.get_external_recommendation, false);
-  assert.equal(result.settings.getExternalRecommendation, false);
+  assert.equal(db.run.status, "paused");
+  assert.equal(result.settings.periodicContact, false);
 });
 
 // People who write "unsubscribe" or "no more emails" rarely answer a scope
@@ -96,10 +111,12 @@ test("a plain unsubscribe is stop_all, not a scope question", async () => {
   assert.ok(tool);
   assert.doesNotMatch(tool.description, /ask one scope clarifier instead of calling/i);
   assert.match(tool.description, /unsubscribe[^.]*\) is stop_all/i);
+  assert.deepEqual((tool.parameters as any).properties.action.enum, ["stop_all", "resume"]);
 });
 
-test("resume still restarts both", async () => {
-  const db = admin({ profile_visibility: "dont_share", get_external_recommendation: false });
+test("resume restarts the run and shares a private profile for a strong fit again", async () => {
+  const db = admin({ profile_visibility: "dont_share" }, "paused");
   const result = await updateSetting(db, "resume");
-  assert.deepEqual(result.settings, { getExternalRecommendation: true, profileVisibility: "exceptional_only" });
+  assert.equal(db.run.status, "active");
+  assert.deepEqual(result.settings, { periodicContact: true, profileVisibility: "exceptional_only" });
 });

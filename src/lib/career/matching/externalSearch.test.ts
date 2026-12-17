@@ -6,7 +6,6 @@ import { PGlite } from "@electric-sql/pglite";
 
 // These tests drive the executor's I/O with synthetic Decisions receipts and its batch concurrency of eight;
 // Harper's searches otherwise default to the terra evaluator (contract.careerFitProvider).
-process.env.CAREER_FIT_PROVIDER ??= "openai";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -373,7 +372,6 @@ test("external search real executor with local I/O and synthetic Decisions recei
             fixture.contextLoads++;
             return {
               blockedCompanies: [],
-              externalEnabled: true,
               context: {
                 search_brief: [{ content: "Changed current Brief" }],
                 behavior_context: fixture.behavior,
@@ -1333,6 +1331,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
     async () => {
       fixture = new SearchFixture(1);
       fixture.data.external_recommendation_runs = [];
+      fixture.data.talent_agent_schedules = [{ id: id(90), talent_id: id(1), schedule_key: "career_check_in", status: "active", interval_days: 3 }];
       const result: any = await requestExternalMatchingSearch({
         admin: fixture.admin as any,
         userId: id(1),

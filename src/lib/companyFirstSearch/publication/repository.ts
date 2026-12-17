@@ -127,7 +127,7 @@ export async function loadSnapshot(query: Query, command: PublicationCommand): P
     JOIN public.company_workspace workspace ON workspace.company_workspace_id=$1::uuid
     LEFT JOIN public.company_intro_candidates intro ON intro.talent_id=talent.user_id AND intro.role_id=$2::uuid AND (${untouched})
     WHERE talent.user_id=ANY($3::uuid[]) AND talent.deleted_at IS NULL AND setting.is_onboarding_done IS TRUE
-      AND setting.profile_visibility='open_to_matches' AND setting.get_internal_recommendation IS NOT FALSE
+      AND setting.profile_visibility='open_to_matches'
       AND NOT EXISTS(SELECT 1 FROM unnest(coalesce(setting.blocked_companies,'{}'::text[])) blocked(name)
         WHERE lower(btrim(blocked.name)) IN (lower(btrim(workspace.company_name)),lower(btrim(coalesce(workspace.published_name,'')))))
       AND NOT EXISTS(SELECT 1 FROM public.talent_opportunity_recommendation rec

@@ -23,6 +23,7 @@ import type { ExploreCardSnapshot } from "@/lib/career/explore/types";
 import type { ExternalOperation } from "@/lib/career/externalOperations/store";
 import type { CareerDeferredWork } from "@/lib/career/capabilities/runtime";
 import type { TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
+import { describeInternalProgress } from "@/lib/career/opportunityFacts";
 import type { TalentOpportunityFeedbackActivityItem } from "@/lib/talentOnboarding/activityEvents";
 import type { InternalOpportunityCallRequest } from "@/lib/talentOnboarding/internalOpportunityCallRequest";
 import { formatInternalCallQuestionContext } from "@/lib/talentOnboarding/internalOpportunityCallProgress";
@@ -444,7 +445,6 @@ export function buildOpportunityFeedbackEvent(args: OpportunityFeedbackEventInpu
     ? [clean(opportunity.recommendationSummary), clean(opportunity.recommendationReasons?.[0])].filter(Boolean).join(" ")
     : "";
   const progress = opportunity?.internalProgress;
-  const withheldClosure = progress?.code === "closed_by_company" && progress.candidateNotice === "withheld";
   return makeEvent({
     kind: "opportunity_feedback",
     scenario,
@@ -461,10 +461,9 @@ export function buildOpportunityFeedbackEvent(args: OpportunityFeedbackEventInpu
         `${decisionFact(opportunity)}${opportunity.feedbackAt ? ` Saved ${formatEventTime(opportunity.feedbackAt, zone)}.` : ""}`,
         reason ? sourceText("Their reason, in their words", reason) : "",
         recommendedFor ? `Why Harper recommended it: ${recommendedFor}` : "",
-        progress ? `Introduction progress: ${progress.message}` : "",
+        progress ? `Introduction progress: ${describeInternalProgress(opportunity, value => formatEventTime(value, zone))}` : "",
         opportunity.savedStage ? `Stage on their Career screen: ${opportunity.savedStage}.` : "",
         opportunity.isExpired ? "This opportunity has expired." : "",
-        withheldClosure ? "The company chose no separate closing notice from Harper." : "",
         opportunity.acceptanceMaterial
           ? `Materials pinned at acceptance: ${opportunity.acceptanceMaterial.materialId ?? "default profile"}, assignment revision ${opportunity.acceptanceMaterial.assignmentRevision}.`
           : "",

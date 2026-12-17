@@ -31,6 +31,24 @@ const twMerge = extendTailwindMerge({
         "badge",
         "tooltip",
         "toast",
+        // Theme B (career-dots-tailwind.css).
+        "dots-card",
+        "dots-item",
+        "dots-logo",
+      ],
+      // Theme B's type scale: without this, text-dots-sm reads as a colour and cn drops it beside text-dots-ink.
+      text: [
+        "dots-display",
+        "dots-heading",
+        "dots-title-lg",
+        "dots-title",
+        "dots-subtitle",
+        "dots-body",
+        "dots-body-loose",
+        "dots-sm",
+        "dots-sm-loose",
+        "dots-xs",
+        "dots-2xs",
       ],
       shadow: [
         ...surfaces,
@@ -46,6 +64,10 @@ const twMerge = extendTailwindMerge({
         "inset-highlight",
         "outline",
         "dock",
+        // Theme B (career-dots-tailwind.css).
+        "dots-1",
+        "dots-2",
+        "dots-3",
       ],
       blur: [
         ...surfaces,
@@ -68,6 +90,9 @@ const twMerge = extendTailwindMerge({
         "composer",
         "tab",
         "badge",
+        "dots-body",
+        "dots-medium",
+        "dots-chat",
       ],
     },
     classGroups: {

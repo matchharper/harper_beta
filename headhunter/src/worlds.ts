@@ -28,11 +28,12 @@ export class LiveWorld implements World {
     if (msg.party === "team") {
       const ask = msg.meta?.kind !== "report";
       const from = msg.desk.startsWith("people/") ? `${(await this.store.person(msg.desk.split("/")[1]))?.name ?? msg.desk} 님 건: ` : "";
-      const posted = await postTeamThread(this.store, msg.desk, `${ask ? ":raising_hand: " : ""}${from}${msg.text.slice(0, 3500)}${ask ? `\n\n${deskLink(msg.desk)}` : ""}`, deskLink).catch((error) => {
-        console.error(`[team slack] ${msg.desk}: ${(error as Error).message}`);
-        return null;
-      });
-      return { delivery: "sent", providerId: posted?.ts };
+      // Recorded either way, and listed on the team screen among open questions. It counts as sent
+      // only when Slack took it: otherwise nobody was told, and the desk must not wait as if they were.
+      const posted = await postTeamThread(this.store, msg.desk, `${ask ? ":raising_hand: " : ""}${from}${msg.text.slice(0, 3500)}${ask ? `\n\n${deskLink(msg.desk)}` : ""}`, deskLink).catch((error: Error) => error);
+      if (posted instanceof Error) return { delivery: "failed", detail: `Slack refused it (${posted.message}), so nobody on the team was told. It is on the team screen only` };
+      if (!posted) return { delivery: "failed", detail: "no Slack channel is set for the team (HEADHUNTER_TEAM_SLACK_CHANNEL), so nobody on the team was told. It is on the team screen only" };
+      return { delivery: "sent", providerId: posted.ts };
     }
     const text = msg.introFor ? msg.text : await withLinks(this.store.query, msg.desk, msg.text, site());
     if (msg.channel === "slack") {
@@ -57,7 +58,8 @@ export class LiveWorld implements World {
 
   async held(msg: Message) {
     const why = msg.meta?.forTeam ? `${msg.meta.forTeam}\n\n` : "";
-    await postTeamThread(this.store, msg.desk, `:mailbox: ${msg.who}에게 보낼 메시지가 검토를 기다립니다. 고칠 점은 여기 답해 주시면 Harper가 다시 쓰고, 그대로 보내려면 링크에서 보내 주세요.\n\n${why}>>> ${msg.text.slice(0, 2500)}\n\n${deskLink(msg.desk)}`, deskLink);
+    const posted = await postTeamThread(this.store, msg.desk, `:mailbox: ${msg.who}에게 보낼 메시지가 검토를 기다립니다. 고칠 점은 여기 답해 주시면 Harper가 다시 쓰고, 그대로 보내려면 링크에서 보내 주세요.\n\n${why}>>> ${msg.text.slice(0, 2500)}\n\n${deskLink(msg.desk)}`, deskLink);
+    if (!posted) throw new Error("no Slack channel is set for the team (HEADHUNTER_TEAM_SLACK_CHANNEL)");
   }
 
   openMeetRoom() {

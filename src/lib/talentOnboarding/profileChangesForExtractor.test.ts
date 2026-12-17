@@ -42,22 +42,20 @@ test("hands the extractor only profile changes reported as successfully applied"
   assert.doesNotMatch(summary, /저장에 실패했다/);
 });
 
-test("includes applied personal links but excludes recommendation settings", () => {
+test("includes applied personal links", () => {
   const summary = buildSavedProfileChangesForExtractor({
-    input: { recommendationBatchSize: 7 },
+    input: {},
     result: {
       ok: true,
       updatedProfileLinks: {
         added: ["https://example.com/me"],
         deleted: ["https://example.com/old"],
       },
-      updatedRecommendationSettings: ["recommendationBatchSize"],
     },
   });
 
   assert.match(summary, /Profile link added: https:\/\/example\.com\/me/);
   assert.match(summary, /Profile link deleted: https:\/\/example\.com\/old/);
-  assert.doesNotMatch(summary, /recommendationBatchSize|7/);
 });
 
 test("returns no handoff for a failed or unchanged profile call", () => {

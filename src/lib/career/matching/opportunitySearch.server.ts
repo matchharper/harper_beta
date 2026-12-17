@@ -124,7 +124,7 @@ export function buildOpportunitySearchSql(args: {
     select 'role' as kind, row_number() over (order by r.posted_at desc nulls last, r.role_id) as rank, r.role_id,
       cr.name as title, cr.location_text, r.posted_at, w.company_workspace_id, w.company_db_id,
       coalesce(nullif(trim(w.published_name), ''), w.company_name) as company_name, w.logo_url,
-      cd.logo as company_db_logo, null::bigint as open_roles
+      cd.logo as company_db_logo, null::bigint as open_roles, cr.country_code
     from (select * from roles order by posted_at desc nulls last, role_id limit ${roleLimit}) r
     join public.company_roles cr on cr.role_id = r.role_id
     join public.company_workspace w on w.company_workspace_id = r.company_workspace_id
@@ -133,7 +133,7 @@ export function buildOpportunitySearchSql(args: {
     select * from (
       select 'company', row_number() over (order by open.n desc, c.company_workspace_id), null::uuid, null::text,
         null::text, null::timestamptz, c.company_workspace_id, c.company_db_id, c.company_name, c.logo_url,
-        c.company_db_logo, open.n
+        c.company_db_logo, open.n, null::text
       from companies c
       cross join lateral (
         select count(*) as n from public.company_roles cr
@@ -155,6 +155,7 @@ export type OpportunitySearchRole = {
   title: string | null;
   location: string | null;
   postedAt: string | null;
+  countryCode: string | null;
   companyWorkspaceId: string;
   companyDbId: number | null;
   companyName: string | null;
@@ -184,6 +185,7 @@ type Row = {
   logo_url: string | null;
   company_db_logo: string | null;
   open_roles: number | string | null;
+  country_code: string | null;
 };
 
 /** Open postings and companies Harper has not reviewed for this person yet, matching what they typed. */
@@ -211,6 +213,7 @@ export async function searchOpenOpportunities(
             title: row.title,
             location: row.location_text,
             postedAt: row.posted_at,
+            countryCode: row.country_code,
             companyWorkspaceId: row.company_workspace_id,
             companyDbId: dbId(row.company_db_id),
             companyName: row.company_name,

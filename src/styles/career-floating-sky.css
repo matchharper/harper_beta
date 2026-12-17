@@ -327,12 +327,12 @@
   background: transparent;
   color: var(--career-ink-secondary);
   font-size: 14.5px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   box-shadow: none;
 }
 .career-top-tabs [role="tab"][aria-selected="true"] {
   color: #fff;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .career-top-tabs [data-tab-selection] {
   background-color: var(--color-surface-inverse);
@@ -420,8 +420,11 @@
 [data-career-reply-notice] {
   bottom: var(--career-reply-notice-base);
 }
-:root:has([data-career-mobile-ask-bar]) [data-career-reply-notice] {
-  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2.5rem);
+@media (max-width: 767px) {
+  /* Only a phone has the ask bar; on a desktop the test would scan the page on every change and never match. */
+  :root:has([data-career-mobile-ask-bar]) [data-career-reply-notice] {
+    bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2.5rem);
+  }
 }
 .career-right-column {
   --career-panel-shadow-gutter: 20px;
@@ -452,7 +455,7 @@
 }
 .career-panel-heading h1 {
   font-size: 16px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   letter-spacing: -0.2px;
 }
 .career-side-panel {
@@ -492,7 +495,7 @@
 }
 .career-followups-header h1 {
   font-size: 16px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   margin-top: 4px;
   letter-spacing: -0.2px;
 }
@@ -513,14 +516,14 @@
   color: var(--career-ink);
   display: block;
   font-size: var(--career-followup-title-size);
-  font-weight: 300;
+  font-weight: var(--font-weight-light);
   line-height: 1.3;
   letter-spacing: -0.3px;
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
 .career-followup-description {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   display: block;
   margin-top: 8px;
   font-size: var(--career-body-size);
@@ -535,7 +538,7 @@
   gap: 6px;
   margin-top: 12px;
   font-size: var(--career-body-size);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .career-summary {
   margin-top: 12px;
@@ -543,7 +546,7 @@
 }
 .career-summary h2 {
   font-size: var(--career-label-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--career-ink-soft);
   margin-bottom: 10px;
 }
@@ -557,7 +560,7 @@
 }
 .career-summary dd {
   font-size: var(--career-stat-size);
-  font-weight: 300;
+  font-weight: var(--font-weight-light);
   line-height: 1.1;
   letter-spacing: -1px;
 }
@@ -747,8 +750,10 @@
     display: none;
   }
 }
+/* Theme A only: theme B's body is a row of columns sized in career-dots.css, where this transition would only lay
+   the page out again every frame for nothing. */
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
-  .career-workspace-body[data-panel="history"] {
+  .career-workspace:not([data-career-skin]) .career-workspace-body[data-panel="history"] {
     transition: grid-template-columns var(--career-duration-state)
       var(--career-ease);
   }
@@ -760,7 +765,8 @@
   }
 }
 @media (min-width: 1024px) {
-  .career-workspace-body[data-panel="history"]:not([data-call="true"]):has(
+  .career-workspace:not([data-career-skin])
+    .career-workspace-body[data-panel="history"]:not([data-call="true"]):has(
       :is([data-opportunity-detail], [data-career-wide-page])
     ) {
     grid-template-columns: minmax(0, 1fr) clamp(
@@ -907,7 +913,7 @@
   .career-top-tabs [role="tab"] {
     padding: 0 11px;
     font-size: 15px;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
   }
   .career-topbar-actions {
     gap: 8px;
@@ -1075,7 +1081,7 @@
   min-width: 0;
   color: var(--career-ink);
   font-size: var(--career-opportunity-title-size);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   line-height: 1.5;
 }
 .career-opportunity-company-link {
@@ -1100,7 +1106,7 @@
 }
 .career-opportunity-type {
   font-size: var(--career-opportunity-type-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 22px;
   text-align: right;
 }
@@ -1115,7 +1121,7 @@
 .career-opportunity-title {
   color: var(--career-ink);
   font-size: var(--career-opportunity-title-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -1135,7 +1141,7 @@
   display: block;
   color: var(--career-ink-secondary);
   font-size: var(--career-opportunity-meta-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.5;
 }
 .career-opportunity-actions {
@@ -1276,7 +1282,7 @@
   min-width: 0;
   color: var(--career-ink-secondary);
   font-size: var(--career-body-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -1287,7 +1293,7 @@
   margin-top: 8px;
   color: var(--career-ink-secondary);
   font-size: var(--career-body-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1322,7 +1328,7 @@
   display: block;
   margin-top: 4px;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   line-height: 1.5;
   color: var(--career-ink);
   overflow-wrap: anywhere;
@@ -1399,14 +1405,14 @@
 }
 .handoff-hero h1 {
   font-size: clamp(52px, 7vw, 88px);
-  font-weight: 300;
+  font-weight: var(--font-weight-light);
   letter-spacing: -4px;
   margin-top: 20px;
   line-height: 1.1;
 }
 .handoff-lede {
   font-size: 26px;
-  font-weight: 300;
+  font-weight: var(--font-weight-light);
   letter-spacing: -0.8px;
   margin-top: 24px;
 }
@@ -1443,7 +1449,7 @@
 }
 .handoff-section-head h2 {
   font-size: 30px;
-  font-weight: 300;
+  font-weight: var(--font-weight-light);
   letter-spacing: -1px;
 }
 .handoff-section > p,
@@ -1465,7 +1471,7 @@
 }
 .handoff-grid h3 {
   font-size: 18px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   margin-bottom: 12px;
 }
 .handoff-note,
@@ -1505,7 +1511,7 @@
   box-shadow: 0 0 0 1px #00000008;
 }
 .handoff-token strong {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .handoff-token code {
   font-size: 11px;
@@ -1554,7 +1560,7 @@
 .handoff-disclosure summary {
   cursor: pointer;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .handoff-onboarding {
   border-radius: var(--career-radius-dialog);
@@ -1614,7 +1620,7 @@
 .career-content-heading {
   margin: 0 2px 10px;
   font-size: var(--career-label-size);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--career-ink-soft);
 }
 .career-content-card {
@@ -1641,7 +1647,7 @@
   margin-top: 6px;
   color: var(--career-ink);
   font-size: 17px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.35;
   letter-spacing: -0.2px;
   overflow-wrap: anywhere;

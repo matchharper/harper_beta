@@ -33,7 +33,9 @@ export function ActionDropdown({
   side = "bottom",
   sideOffset = 6,
   contentClassName,
-  modal,
+  // Not modal: a modal menu locks the page's scroll and pointer on open and unlocks them on close, and each of those
+  // restyles the whole document (a long chat makes that a visible pause). Outside clicks and Escape still close it.
+  modal = false,
   onCloseAutoFocus,
 }: ActionDropdownProps) {
   return (

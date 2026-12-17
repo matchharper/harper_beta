@@ -463,37 +463,16 @@ export async function buildDailyDebugReport(
       )
     ),
     section(async () => {
-      const [rows, settings] = await Promise.all([
-        read<
-          DebugPending & { next_run_at: string; schedule_key: string | null }
-        >(
-          "talent_agent_schedules",
-          "id,talent_id,next_run_at,schedule_key",
-          (q) => q.eq("status", "active").lte("next_run_at", observedAt)
-        ),
-        read<{
-          user_id: string;
-          status: string | null;
-          get_external_recommendation: boolean | null;
-        }>(
-          "talent_setting",
-          "user_id,status,get_external_recommendation",
-          (q) => q,
-          "user_id"
-        ),
-      ]);
-      const byUser = new Map(settings.map((s) => [s.user_id, s]));
+      // A paused run (Harper's contact off) is not active, so it is not due.
+      const rows = await read<
+        DebugPending & { next_run_at: string; schedule_key: string | null }
+      >(
+        "talent_agent_schedules",
+        "id,talent_id,next_run_at,schedule_key",
+        (q) => q.eq("status", "active").lte("next_run_at", observedAt)
+      );
       return owned(rows)
         .filter((r) => active(r.talent_id))
-        .filter((r) => {
-          if (r.schedule_key !== "career_check_in") return true;
-          const setting = byUser.get(r.talent_id);
-          return (
-            setting &&
-            setting.status !== "stopped" &&
-            setting.get_external_recommendation !== false
-          );
-        })
         .map((r) => ({
           id: r.id,
           talent_id: r.talent_id,

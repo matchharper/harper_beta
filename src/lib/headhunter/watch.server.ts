@@ -63,7 +63,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
     ),
     tryRows(q, "select id, at, search_id, person_id, ref, name, kind, body, forecast, message_id, wake_id from public.headhunter_ledger order by at, id"),
     q("select path, body, updated_at, wake_id from public.headhunter_files order by path"),
-    q("select path, count(*)::int as n from public.headhunter_file_history group by path"),
+    q("select path, count(*)::int as n, array_agg(distinct wake_id) filter (where wake_id is not null) as wakes from public.headhunter_file_history group by path"),
     q(`select id, desk, at, started_at, finished_at, ended, turns, conclusion, events, ${STEPS_BRIEF} as steps from public.headhunter_wakes w order by started_at, id`),
     tryRows(q, "select id, desk, title, version, updated_by, updated_at from public.headhunter_docs order by updated_at"),
     tryRows(
@@ -71,7 +71,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
       "select id, desk, with_whom, goal, minutes, planned_at, status, started_at, ended_at, end_reason, transcript, created_at from public.headhunter_calls order by created_at",
     ),
   ]);
-  const versions = new Map(history.map((h) => [h.path, h.n]));
+  const versions = new Map(history.map((h) => [h.path, h]));
   const [opens] = await q(
     "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'headhunter_messages' and column_name = 'opened_at') as tracked",
   );
@@ -82,7 +82,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
     links,
     messages,
     ledger,
-    files: files.map((f) => ({ ...f, versions: versions.get(f.path) ?? 0 })),
+    files: files.map((f) => ({ ...f, versions: versions.get(f.path)?.n ?? 0, wakes: [...new Set([f.wake_id, ...(versions.get(f.path)?.wakes ?? [])].filter(Boolean))] })),
     docs,
     calls,
     wakes: wakes.map((w: Row) => {

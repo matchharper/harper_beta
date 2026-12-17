@@ -16,6 +16,7 @@ import {
   type PeriodicCadencePersonResponse,
 } from "@/lib/ops/periodicCadenceMetrics";
 import { fetchPeriodicCadenceWatch } from "@/lib/ops/periodicCadenceWatch.server";
+import { EMAIL_UNSUBSCRIBE_PAUSE_SQL } from "@/lib/ops/periodicMailMetrics.server";
 import { readOnly } from "@/lib/ops/talentMetricsOverview.server";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 
@@ -166,7 +167,8 @@ at_runs as (
 select r.id::text as run_id, r.talent_id::text as user_id, r.at, r.from_days, c.to_days,
   (m.run_id is not null) as mailed,
   a.last_action_at, a.next_action_at, greatest(a.unanswered, 0)::int as unanswered,
-  s.career_email_unsubscribed_at as unsubscribed_at,
+  (select min(o.created_at) from public.talent_external_operations o
+    where o.user_id = r.talent_id and o.created_at > r.at and ${EMAIL_UNSUBSCRIBE_PAUSE_SQL}) as unsubscribed_at,
   case when c.run_id is not null then i.name end as name,
   c.reason, c.instruction,
   case when c.run_id is not null then left(r.conclusion, 4000) end as conclusion
@@ -174,8 +176,7 @@ from runs r
 join at_runs a on a.run_id = r.id and a.ord = 2
 join included i on i.user_id = r.talent_id
 left join changes c on c.run_id = r.id
-left join mailed m on m.run_id = r.id::text
-left join public.talent_setting s on s.user_id = r.talent_id`;
+left join mailed m on m.run_id = r.id::text`;
 
 /**
  * $1·$2: 바꾼 기간 [시작, 끝). $3: 제외할 이메일 조각. Harper가 사람의 메시지 없이 기본 실행 주기를 바꿨고, 그 실행이

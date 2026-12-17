@@ -146,7 +146,7 @@ DB 적용 완료(2026-10-16): 운영 migration `20261016091449`
 
 후보자 UUID와 고정 experiment salt의 SHA-256 첫 byte로 control/V2를 50:50 배정한다. worker와 web이 같은 함수를 구현하며 실행마다 재추첨하지 않는다. 기존 Behavior Context 통합과는 독립적인 external 검색 실험이다. Control/V2 모두 초기 검색에 연봉 만족도를 반영하고 누락 급여를 같은 추정기로 채운다. 기존 cohort 배정과 각 경로의 fit/scoring/rerank는 유지한다.
 
-`EXTERNAL_RECOMMENDATION_EXPERIMENT=off`를 web과 worker에 함께 지정하면 기존 추천 경로로 돌아가고 일일 추천은 시작하지 않는다. 기본은 실험 활성화다. `EXTERNAL_FIT_V2_PROVIDER=openai|jev`로 scorer를 바꾼다. Worker는 자신의 설정을 공유 endpoint에 전달할 수 있다. 웹 기본값은 openai이며 작업이 시작될 때 일일 작업의 provider를 고정한다. 평가 결과는 제공자별로 저장하되 같은 V2 평가 구조의 유효한 기존 결과를 제공자와 관계없이 재사용한다. 새 평가 호출의 제공자는 자동 fallback하지 않는다.
+`EXTERNAL_RECOMMENDATION_EXPERIMENT=off`를 web과 worker에 함께 지정하면 기존 추천 경로로 돌아가고 일일 추천은 시작하지 않는다. 기본은 실험 활성화다. scorer는 웹 코드(`contract.ts`의 `fitProvider`)가 openai로 정하고 환경변수로 바꾸지 않는다(2026-12-17). 작업이 시작될 때 일일 작업의 provider를 고정한다. 평가 결과는 제공자별로 저장하되 같은 V2 평가 구조의 유효한 기존 결과를 제공자와 관계없이 재사용한다. 새 평가 호출의 제공자는 자동 fallback하지 않는다.
 
 | 단계 | V2 모델/한도 |
 |---|---|

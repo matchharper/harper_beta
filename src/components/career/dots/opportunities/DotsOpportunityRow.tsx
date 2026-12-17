@@ -1,15 +1,17 @@
-import { AnimatePresence } from "motion/react";
 import type { ReactNode } from "react";
 import { BareButton } from "@/components/ui/button";
 import { DotsListItem } from "./DotsListItem";
 import { DotsLogo } from "./DotsLogo";
 import type { ProgressTone } from "./progressStatus";
+import { cn } from "@/lib/utils";
+import { dotsText } from "../DotsText";
+import { DOTS_ITEM_OPEN, DOTS_ITEM_OPEN_COVER, DOTS_ITEM_OPEN_TITLE, PROGRESS_TONE } from "./DotsFeed";
 
 /**
  * The one row of theme B's opportunity lists (진행 상황, 넘긴 기회): who and what on one line, then where
  * it stands, said with a colored dot, the status in words and one fact beside it. At most one button and the ⋯ menu
- * sit on the right; the rest of the row opens the opportunity. Rows live in a DotsRowSection, whose list animates
- * a row that joins or leaves it.
+ * sit on the right; the rest of the row opens the opportunity. Rows live in a DotsListSection (DotsFeed), whose list
+ * animates a row that joins or leaves it.
  */
 export function DotsOpportunityRow({
   opportunityId,
@@ -44,33 +46,65 @@ export function DotsOpportunityRow({
   action?: ReactNode;
   menu?: ReactNode;
 }) {
+  const nameText = (
+    <span data-dots-part="title" className={cn(ROW_NAME, onOpen && DOTS_ITEM_OPEN_TITLE)}>
+      {name}
+    </span>
+  );
   return (
     <DotsListItem enter="open" opportunityId={opportunityId}>
-      <div className="career-dots-row">
+      <div data-dots-part="item" className="relative flex items-center gap-3.5 py-[13px]">
         <DotsLogo url={logoUrl} size="row" />
-        <div className="career-dots-row-text">
+        <div className="grid min-w-0 flex-1 gap-0.5">
           {onOpen ? (
             // The name opens the opportunity; its hit area covers the row (the button and the menu sit above it).
-            <BareButton type="button" className="career-dots-row-open" onClick={onOpen}>
-              <span className="career-dots-row-name">{name}</span>
+            <BareButton
+              type="button"
+              data-dots-part="open"
+              className={cn(DOTS_ITEM_OPEN, DOTS_ITEM_OPEN_COVER)}
+              onClick={onOpen}
+            >
+              {nameText}
             </BareButton>
           ) : (
-            <span className="career-dots-row-name">{name}</span>
+            nameText
           )}
-          <p className="career-dots-row-status">
-            <span className="career-dots-row-dot" data-tone={tone} data-live={live || undefined} aria-hidden />
-            <span className="career-dots-row-status-text" data-critical={critical || undefined}>
+          <p data-dots-part="status" className={dotsText("description", "flex min-w-0 items-center gap-1.5")}>
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 flex-none rounded-full",
+                tone === "ended"
+                  ? "shadow-[inset_0_0_0_1.5px_var(--career-dots-tertiary)]"
+                  : cn("bg-(--tone)", PROGRESS_TONE[tone] ?? "[--tone:var(--career-dots-tertiary)]"),
+                live && "animate-dots-live motion-reduce:animate-none"
+              )}
+            />
+            <span
+              className={cn(
+                ROW_LINE_PART,
+                "max-w-full flex-none font-dots-medium",
+                critical ? "text-critical" : "text-dots-ink"
+              )}
+            >
               {status}
             </span>
             {fact ? (
-              <span className="career-dots-row-fact" data-tone={factTone ?? undefined}>
+              <span
+                data-tone={factTone ?? undefined}
+                className={cn(
+                  ROW_LINE_PART,
+                  "before:mr-1.5 before:text-dots-tertiary before:content-['·']",
+                  factTone && FACT_TONE[factTone]
+                )}
+              >
                 {fact}
               </span>
             ) : null}
           </p>
         </div>
         {action || menu ? (
-          <div className="career-dots-row-side">
+          <div className="relative z-1 flex flex-none items-center gap-1">
             {action}
             {menu}
           </div>
@@ -80,32 +114,9 @@ export function DotsOpportunityRow({
   );
 }
 
-/** A list of rows under one heading with its count. The heading is left out when the page holds this list alone. */
-export function DotsRowSection({
-  id,
-  title,
-  count,
-  children,
-  footer,
-}: {
-  id: string;
-  title?: string;
-  count?: number;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  return (
-    <section className="career-dots-row-section" aria-labelledby={title ? id : undefined}>
-      {title ? (
-        <h2 id={id} className="career-dots-row-heading">
-          {title}
-          {count !== undefined ? <span className="career-dots-count">{count.toLocaleString()}</span> : null}
-        </h2>
-      ) : null}
-      <ul className="career-dots-rows">
-        <AnimatePresence initial={false}>{children}</AnimatePresence>
-      </ul>
-      {footer}
-    </section>
-  );
-}
+/** "회사 · 역할" on one line. */
+const ROW_NAME = dotsText("subtitle", "block truncate");
+/** The status and its fact share one line; each gives way with an ellipsis. */
+const ROW_LINE_PART = "min-w-0 truncate";
+/** A fact that is itself a warning. */
+const FACT_TONE = { critical: "text-critical", attention: "text-dots-attention-text" } as const;

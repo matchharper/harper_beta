@@ -107,7 +107,7 @@ try {
   // requests can still be accepted. These execute the real captured RPC bodies.
   await db.query("insert into company_user_workspace(company_user_id,company_workspace_id) values ($1,$2)",[user,workspace]);
   await db.query("insert into talent_users(user_id) values ($1)",[talent]);
-  await db.query("insert into talent_setting(user_id,is_onboarding_done,profile_visibility,get_internal_recommendation) values ($1,true,'open_to_matches',true)",[talent]);
+  await db.query("insert into talent_setting(user_id,is_onboarding_done,profile_visibility) values ($1,true,'open_to_matches')",[talent]);
   const stage=await scalar("insert into ops_matching_role_stages(role_id,label) values ($1,'Interview') returning id",[role]);
   const request = id => scalar("select request_company_intro_v1($1,$2,$3,$4,array['fixture@example.invalid'],'Synthetic company interest')",[id,workspace,user,stage]);
   assert.equal((await request(intros[0])).status,"requested");

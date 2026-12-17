@@ -7,14 +7,21 @@
    padded 12px by 18px; the 60px panel bar with its chat toggle at the left.
    The same selector weight as Floating Sky and a later import (src/pages/_app.tsx, after globals.css) let these
    values win only while B is on. Motion uses one set of speeds and curves here and in dots/motion.ts. */
-:root:has([data-career-skin="dots"]) {
+/* B's page (its chat's background) is also the full-screen loading screens' background, which show before the skin
+   is known: so it is defined for every page, and B's block below repeats it. */
+:root {
+  --career-dots-page: #fcfcfc;
+}
+:root[data-career-skin="dots"] {
   --career-dots-ink: #111112;
+  /* Every icon at rest, in every control (rail, buttons, tabs): near black. Hovered or chosen it is full ink. */
+  --career-dots-icon: rgb(17 17 18 / 0.85);
   --career-dots-secondary: rgb(0 4 9 / 0.59);
   --career-dots-tertiary: rgb(0 7 17 / 0.37);
   --career-dots-fill: rgb(0 0 0 / 0.05);
   --career-dots-fill-hover: rgb(0 0 0 / 0.075);
   --career-dots-fill-strong: rgb(0 0 0 / 0.1);
-  --career-dots-border: rgb(0 0 0 / 0.1);
+  --career-dots-border: rgb(0 0 0 / 0.06);
   --career-dots-border-heavy: rgb(0 0 0 / 0.16);
   /* The edge of a company's logo: just enough to keep a white logo off a white page. */
   --career-dots-logo-border: rgb(0 0 0 / 0.04);
@@ -36,14 +43,33 @@
   --career-dots-duration: var(--career-dots-base);
   --career-dots-page-width: 760px;
   --career-dots-aside-width: 440px;
-  /* Two weights only: the body's 430 and 500 for every name, title and label, however large. Theme A's semibold
-     and bold utilities read the same 500 while B is on. */
-  --career-dots-weight-body: 430;
+  /* Two weights only: 400 for reading and 500 for every name, title, label and number, however large. Hangul comes
+     from Apple SD Gothic Neo, which has fixed weights only (it draws 430 as 400 and 460 as 500), while Latin and digits
+     come from the variable SF and take any value. So both weights are ones the Hangul face has, and a line mixing
+     the two scripts reads as one weight.
+     Every weight in the product goes through design-tokens.css's scale (Tailwind's font-* utilities, the Typography
+     roles, and the font-weight of theme A's rules), so collapsing the whole scale here is what holds B to two weights;
+     a component never picks its own. */
+  --career-dots-weight-body: 400;
   --career-dots-weight-medium: 500;
-  --font-weight-semibold: var(--career-dots-weight-medium);
-  --font-weight-bold: var(--career-dots-weight-medium);
+  /* The chat's words alone (Harper's and the person's messages), apart from the rest of the screen. Its bold (**text**)
+     and headings follow it a step up: medium +100, semibold +200, bold +300 (careerTimelineTypography.ts sets them on
+     the chat). Keep it a multiple of 100: the Hangul face has fixed weights and draws 450 as 500. */
+  --career-dots-weight-chat: 500;
+  --font-weight-thin: var(--career-dots-weight-body);
+  --font-weight-extralight: var(--career-dots-weight-body);
+  --font-weight-light: var(--career-dots-weight-body);
+  --font-weight-book: var(--career-dots-weight-body);
+  --font-weight-normal: var(--career-dots-weight-body);
+  --font-weight-book-medium: var(--career-dots-weight-body);
+  --font-weight-medium: var(--career-dots-weight-medium);
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: var(--career-dots-weight-medium);
+  --font-weight-black: var(--career-dots-weight-medium);
   /* One stroke for every line icon. */
-  --career-dots-icon-stroke: 1.5;
+  /* The one stroke of every icon in theme B; DotsIcon's "tab" variant is the only heavier one. */
+  --career-dots-icon-stroke: 1.75;
   /* What is chosen in a rail or a set of tabs: a tint lighter than a hover fill, so the icon's ink carries it. */
   --career-dots-fill-selected: rgb(0 0 0 / 0.035);
   --career-dots-fill-faint: rgb(0 0 0 / 0.025);
@@ -108,7 +134,8 @@
 
   --color-message-user: #cbe5ff;
   --color-message-user-foreground: var(--career-dots-ink);
-  --color-message-assistant: #e9eaeb;
+  /* A shade lighter than muse.ai's #e9eaeb. */
+  --color-message-assistant: #eeefef;
   --color-message-assistant-foreground: var(--career-dots-ink);
   --color-message-lifted: #fff;
   --radius-message: 22px;
@@ -166,30 +193,30 @@
 }
 /* On a phone the open composer spans the screen; a tighter corner keeps it from reading as a pill. */
 @media (max-width: 767px) {
-  :root:has([data-career-skin="dots"]) {
+  :root[data-career-skin="dots"] {
     --career-radius-composer: 22px;
   }
 }
-:root:has([data-career-skin="dots"]) body {
+:root[data-career-skin="dots"] body {
   background: var(--career-dots-page);
   font-weight: var(--career-dots-weight-body);
 }
 
 /* Menus are white sheets whose rows fill on hover; theme A's grouped rows inside them lose their own tint. Every
    menu has the same padding, and its rows the corner that nests inside the menu's. */
-:root:has([data-career-skin="dots"]) [role="menu"] {
+:root[data-career-skin="dots"] [role="menu"] {
   --color-bg-basement: #fff;
   --color-card-selected: transparent;
   padding: var(--career-dots-menu-pad);
   border-radius: var(--radius-menu);
 }
-:root:has([data-career-skin="dots"])
+:root[data-career-skin="dots"]
   [role="menu"]
   :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
   border-radius: var(--radius-menu-item);
   transition: background-color var(--career-dots-fast) var(--career-dots-ease);
 }
-:root:has([data-career-skin="dots"]) [role="menu"] [role="separator"] {
+:root[data-career-skin="dots"] [role="menu"] [role="separator"] {
   margin: var(--career-dots-menu-pad) calc(var(--career-dots-menu-pad) * -1);
   background: var(--career-dots-border);
 }
@@ -197,96 +224,32 @@
 /* Settings, as muse.ai lays them out: a window sized to its rows, a quiet list of sections on the left under the
    word 설정, and the chosen section on the right under its name. It closes from its corner button alone; a second
    way out named "back" leads nowhere new. */
-:root:has([data-career-skin="dots"]) .career-settings-back {
+:root[data-career-skin="dots"] .career-settings-back {
   display: none;
 }
-:root:has([data-career-skin="dots"]) .career-settings-nav-title {
+:root[data-career-skin="dots"] .career-settings-nav-title {
   padding: 10px 12px 12px;
   color: var(--career-dots-ink);
   font-size: 16px;
   font-weight: var(--career-dots-weight-medium);
   line-height: 22px;
 }
-:root:has([data-career-skin="dots"]) .career-settings-panel > h2 {
+:root[data-career-skin="dots"] .career-settings-panel > h2 {
   font-size: 20px;
   font-weight: var(--career-dots-weight-medium);
   line-height: 28px;
   letter-spacing: -0.3px;
 }
-:root:has([data-career-skin="dots"]) .career-settings-panel svg {
+:root[data-career-skin="dots"] .career-settings-panel svg {
   stroke-width: var(--career-dots-icon-stroke);
 }
 
-/* Chat text at muse.ai's size: 15px on a 24px line at weight 400, in 22px-corner bubbles padded 12px 16px, so a
-   one-line bubble stands 48px tall and a long one keeps the same air above and below its text. */
-[data-career-skin="dots"]
-  [style*="--career-timeline-message-font-size"] {
-  --career-timeline-message-font-size: 15px !important;
-  --career-timeline-message-line-height: 24px !important;
-  --career-timeline-message-font-size-md: 15px !important;
-  --career-timeline-message-line-height-md: 24px !important;
-  font-weight: 400;
-  -webkit-font-smoothing: antialiased;
-}
-/* A bubble leaves room beside it for the message's three buttons (3 × 32px and the 8px between), so in a narrow
-   chat column they stay inside it instead of pushing the chat sideways. */
-[data-career-skin="dots"] [data-chat-message-bubble].bg-message-assistant,
-[data-career-skin="dots"] [data-chat-message-bubble].bg-message-user {
-  min-height: 48px;
-  max-width: min(85%, calc(100% - 104px));
-  padding: 12px 16px;
-  backdrop-filter: none;
-}
-/* A phone gives a message a little more of its narrow width. */
-@media (max-width: 767px) {
-  [data-career-skin="dots"] [data-chat-message-bubble].bg-message-assistant,
-  [data-career-skin="dots"] [data-chat-message-bubble].bg-message-user {
-    max-width: 90%;
-  }
-}
-/* The composer writes in the size the chat reads in, and keeps its hairline while it is being typed in. */
-[data-career-skin="dots"] #career-chat-composer {
-  font-size: 15px;
-  line-height: 24px;
-}
-[data-career-skin="dots"] .career-composer-section [data-expanded]:focus-within {
-  box-shadow:
-    0 0 0 1px var(--career-dots-border-heavy),
-    var(--career-dots-elevation-1);
-}
-/* Rows sit 4px apart; a change of speaker adds the 12px the timeline already gives it (mt-3). */
-[data-career-skin="dots"] [data-career-timeline] > div,
-[data-career-skin="dots"] [data-career-message-container] {
-  row-gap: 4px;
-}
-/* A message's actions show beside its last bubble, bottom-aligned 8px out, and only on hover, so they hold no
-   row of their own. Without anchor positioning the row stays below the bubble as in theme A. */
-@supports (anchor-name: --a) and (anchor-scope: --a) {
-  [data-career-skin="dots"] [data-career-message-container] {
-    anchor-scope: --career-dots-bubble;
-  }
-  [data-career-skin="dots"] [data-career-message-container] > [data-chat-message-bubble] {
-    anchor-name: --career-dots-bubble;
-  }
-  [data-career-skin="dots"]
-    [data-career-message-container]:has(> [data-chat-message-bubble])
-    > [data-career-message-actions] {
-    position: absolute;
-    position-anchor: --career-dots-bubble;
-    bottom: calc(anchor(bottom) + 7px);
-    left: calc(anchor(right) + 8px);
-  }
-  [data-career-skin="dots"]
-    [data-career-message-container][data-career-message-role="user"]:has(> [data-chat-message-bubble])
-    > [data-career-message-actions] {
-    left: auto;
-    right: calc(anchor(left) + 8px);
-  }
-  [data-career-skin="dots"]
-    [data-career-message-container]:has(> [data-chat-message-bubble])
-    > div[aria-hidden="true"]:empty {
-    display: none;
-  }
+/* The chat's two selected bubbles: while a message's menu is open its bubble stays marked, Harper's a shade under
+   #ebeced (globals.css reads --color-message-selected) and the person's a step deeper than #cbe5ff. The chat's own
+   look is Tailwind in its components (chat/, dots/dotsChat.ts). */
+:root[data-career-skin="dots"] {
+  --color-message-selected: #dddfe1;
+  --career-dots-message-user-selected: #b8dcff;
 }
 /* One sans face everywhere: theme A's serif display headings are set in the body face, at the one heading weight. */
 [data-career-skin="dots"] :is(.font-hedvig, .font-halant) {
@@ -304,13 +267,50 @@
   font-weight: var(--career-dots-weight-medium);
   line-height: 26px;
 }
+/* The home's 할 일 button and 지원 현황's labels (its name and 추천 · 저장함 · 진행중) read a step larger than theme A's,
+   at the heading weight. */
+[data-career-skin="dots"] [data-career-followup-run] {
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+}
+[data-career-skin="dots"] [data-career-opportunity-summary] :is(h2, dt) {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--career-dots-weight-medium);
+}
 [data-career-skin="dots"] [data-document-editor-panel] {
   border: 1px solid var(--career-stroke);
 }
 /* Tiles are a flat wash instead of an outline, also a tile lifted into a portal on <body> (a 할 일 whose menu is
    open). */
-:root:has([data-career-skin="dots"]) .career-glass {
+:root[data-career-skin="dots"] .career-glass {
   background: var(--career-dots-wash);
+}
+/* Theme B draws no glass, so nothing filters what is behind it. Its blur tokens are 0px, but blur(0px) is not "none":
+   each such element still gets a layer that re-reads and filters the page behind it, every frame a menu opens or the
+   chat scrolls under it. Floating glass that does blur (DOTS_FLOAT) uses its own class and keeps it. */
+:root[data-career-skin="dots"]
+  :is(
+    .backdrop-blur-button,
+    .backdrop-blur-card,
+    .backdrop-blur-composer,
+    .backdrop-blur-control,
+    .backdrop-blur-menu,
+    .backdrop-blur-message,
+    .backdrop-blur-modal,
+    .backdrop-blur-opportunity,
+    .backdrop-blur-popover,
+    .backdrop-blur-tab-list,
+    .backdrop-blur-toast,
+    .backdrop-blur-tooltip,
+    .career-glass,
+    [data-document-editor-panel],
+    [data-rich-text-table-surface],
+    [data-chat-message-lifted],
+    [data-onboarding-message]
+  ) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Structure: no floating top bar or sky; a left rail of icons, the chat, and a flat panel behind a hairline. */
@@ -318,85 +318,13 @@
 .career-workspace[data-career-skin="dots"] .career-right-column::before {
   display: none;
 }
-.career-dots-rail {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 30;
-  width: var(--career-dots-rail-width);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 16px 0 18px;
-  border-right: 1px solid var(--career-dots-border);
-  background: var(--career-dots-page);
-}
-.career-dots-rail-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  /* Centered 28px above the middle: the profile at the foot stays put. */
-  padding-bottom: 56px;
-}
-.career-dots-rail-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-.career-dots-rail-item {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  flex: none;
-  border-radius: 9999px;
-  /* Darker than --career-dots-secondary (0.59): the rail's icons are all there is to read in it. */
-  color: rgb(0 4 9 / 0.7);
-  transition:
-    background-color var(--career-dots-fast) var(--career-dots-ease),
-    color var(--career-dots-fast) var(--career-dots-ease),
-    scale var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-rail-item > svg:not(.harper-face) {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-/* ---- The notice beside 진행 상황 after a save: where it went, 취소하기, 이동하기. ---- */
-/* A box of its own (not display: contents) so the notice can measure where to sit. */
-.career-dots-kept-anchor {
-  display: grid;
-}
-.career-dots-kept-notice {
-  display: grid;
-  gap: 2px;
-  width: 264px;
-  padding: 14px 14px 12px 16px;
-  border-radius: var(--radius-menu);
-  transform-origin: var(--radix-popover-content-transform-origin);
-  animation: career-dots-menu-in var(--career-dots-base) var(--career-dots-ease);
-}
-.career-dots-kept-notice-title {
-  color: var(--career-dots-ink);
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 20px;
-}
-.career-dots-kept-notice-name {
-  overflow: hidden;
-  color: var(--career-dots-secondary);
-  font-size: 13px;
-  line-height: 19px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.career-dots-kept-notice-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 10px;
+/* Shared motion. Plain keyframes so the remaining rules here can name them; Tailwind reads them as
+   animate-dots-rise and animate-dots-menu-in (career-dots-tailwind.css). */
+@keyframes career-dots-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 @keyframes career-dots-menu-in {
   from {
@@ -404,347 +332,11 @@
     scale: 0.96;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .career-dots-kept-notice {
-    animation: none;
-  }
-}
-.career-dots-rail-item[aria-current="page"] {
-  background: var(--career-dots-fill-selected);
-  color: var(--career-dots-ink);
-}
-.career-dots-rail-item:active {
-  scale: 0.94;
-}
-.career-dots-rail-dot {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 9px;
-  height: 9px;
-  border-radius: 9999px;
-  background: var(--career-dots-blue);
-  box-shadow: 0 0 0 2px var(--career-dots-page);
-  animation: career-dots-pop var(--career-dots-slow) var(--career-dots-ease) both;
-}
-.career-dots-rail-dot[data-mark="new"] {
-  top: 10px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  background: var(--career-dots-tertiary);
-}
-.career-dots-rail-profile[data-collapsed] > button {
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 9999px;
-}
-.career-dots-rail-profile[data-collapsed] > button > span:first-child {
-  width: 32px;
-  height: 32px;
-  border-radius: 9999px;
-  border: 0;
-  background: #e0e2e4;
-  color: var(--career-dots-secondary);
-}
-@media (hover: hover) {
-  .career-dots-rail-item:not([aria-current="page"]):hover {
-    background: var(--career-dots-fill-faint);
-    color: var(--career-dots-ink);
-  }
-}
-@keyframes career-dots-pop {
-  from {
-    opacity: 0;
-    scale: 0.4;
-  }
-  60% {
-    scale: 1.15;
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-  }
-}
 
-/* Shared small controls: the round icon button of bars and cards, and the way back in the panel bar. */
-.career-dots-icon-button {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 9999px;
-  color: var(--career-dots-secondary);
-  transition:
-    background-color var(--career-dots-fast) var(--career-dots-ease),
-    color var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-icon-button > svg {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-icon-button[aria-pressed="true"],
-.career-dots-icon-button[data-state="open"] {
-  color: var(--career-dots-ink);
-}
-.career-dots-icon-button[data-state="open"] {
-  background: var(--career-dots-fill);
-}
-.career-dots-panel-head {
-  position: relative;
-  z-index: 3;
-  flex: none;
-  border-bottom: 1px solid transparent;
-  transition: border-color var(--career-dots-base) var(--career-dots-ease);
-}
-.career-dots-panel-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 52px;
-  padding: 0 20px 0 14px;
-}
-/* The page's name in the bar: hidden while the large name is on the page, in once it has scrolled under. */
-.career-dots-panel-bar-title {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  padding-left: 6px;
-  color: var(--career-dots-ink);
-  font-size: 16px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 22px;
-  letter-spacing: -0.2px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0;
-  translate: 0 6px;
-  transition:
-    opacity var(--career-dots-base) var(--career-dots-ease),
-    translate var(--career-dots-base) var(--career-dots-ease);
-}
-.career-right-column[data-career-dots-scrolled] .career-dots-panel-bar-title {
-  opacity: 1;
-  translate: 0 0;
-}
-.career-right-column[data-career-dots-scrolled] .career-dots-panel-head {
-  border-bottom-color: var(--career-dots-border);
-}
-/* The page's name, large, first on the page. Rising toward the bar it shrinks a little and fades, as the small
-   name takes its place. */
-.career-dots-page-title {
-  margin-top: 4px;
-  margin-bottom: 20px;
-  color: var(--career-dots-ink);
-  font-size: 28px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 36px;
-  letter-spacing: -0.6px;
-  overflow-wrap: anywhere;
-  transform-origin: left bottom;
-  opacity: calc(1 - 0.85 * var(--career-dots-title-progress, 0));
-  scale: calc(1 - 0.08 * var(--career-dots-title-progress, 0));
-}
-/* A page opened from another has no large name: the bar says where back leads instead. */
-.career-right-column:has(.career-dots-panel-back) :is(.career-dots-page-title, .career-dots-panel-bar-title) {
-  display: none;
-}
-.career-dots-panel-back-slot:empty,
-.career-dots-panel-identity-slot:empty {
-  display: none;
-}
-/* What the open page is about, once its own header has gone under the bar: it rises in beside the way back, and the
-   bar then has no line under it, as the page's buttons stand right below. */
-.career-dots-panel-identity-slot {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.career-dots-panel-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding-left: 6px;
-  font-size: 15px;
-  line-height: 22px;
-  white-space: nowrap;
-  opacity: 0;
-  translate: 0 6px;
-  transition:
-    opacity var(--career-dots-slow) var(--career-dots-ease),
-    translate var(--career-dots-slow) var(--career-dots-ease);
-}
-.career-dots-panel-identity[data-shown] {
-  opacity: 1;
-  translate: 0 0;
-}
-.career-dots-panel-identity-title {
-  overflow: hidden;
-  color: var(--career-dots-ink);
-  font-weight: var(--career-dots-weight-medium);
-  text-overflow: ellipsis;
-}
-.career-dots-panel-identity-by {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  color: var(--career-dots-secondary);
-  text-overflow: ellipsis;
-}
-.career-right-column[data-career-dots-scrolled] .career-dots-panel-head:has(.career-dots-panel-identity) {
-  border-bottom-color: transparent;
-}
-@media (prefers-reduced-motion: reduce) {
-  .career-dots-panel-identity {
-    translate: none;
-  }
-}
-.career-dots-aside-head {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 56px;
-  padding: 0 12px 0 14px;
-}
-.career-dots-aside-close {
-  margin-left: auto;
-}
-.career-dots-panel-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 36px;
-  padding: 0 14px 0 8px;
-  border-radius: 9999px;
-  font-size: 15px;
-  font-weight: var(--career-dots-weight-medium);
-  color: var(--career-dots-ink);
-  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-panel-back > svg {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-panel-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-/* A page's own tabs give way to the way back while one of its items is open. */
-.career-dots-panel-head:has(.career-dots-panel-back) .career-dots-panel-tabs {
-  display: none;
-}
-@media (hover: hover) {
-  .career-dots-icon-button:hover,
-  .career-dots-panel-back:hover {
-    background: var(--career-dots-fill);
-    color: var(--career-dots-ink);
-  }
-}
-@keyframes career-dots-rise {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
-
-/* Who the chat is with, as muse.ai shows it: a round avatar in the middle of the top edge and the name on a tag
-   under it. Messages scroll up behind it and thin out toward the top; nothing covers them. */
-.career-dots-chat-head {
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 6;
-  display: flex;
-  justify-content: center;
-  height: 96px;
-  padding-top: 8px;
-  pointer-events: none;
-}
 /* Under the head the messages themselves fade out as they rise, as on muse.ai: no band of fog laid over them. */
 .career-workspace[data-career-rail] .career-chat-column [data-career-timeline] {
   mask-image: linear-gradient(to bottom, transparent 8px, rgb(0 0 0 / 0.55) 56px, #000 104px);
 }
-/* The circle and the name tag are one white shape, so they cast one shadow (a filter on the pair) and no seam
-   shows where they meet. */
-.career-dots-chat-identity {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  align-self: flex-start;
-  border-radius: 9999px;
-  color: var(--career-dots-ink);
-  filter: drop-shadow(0 2px 6px #11111214) drop-shadow(0 2px 12px #1111120a);
-  transition: scale var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-chat-identity:active {
-  scale: 0.96;
-}
-.career-dots-chat-avatar {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 9999px;
-  /* A little of what scrolls under the face shows through its circle. */
-  background: rgb(255 255 255 / 0.82);
-}
-/* The name on a tag just under the avatar, as on muse.ai: the tag's top edge meets the bottom of the circle and the
-   name sits in the middle of the tag. */
-.career-dots-chat-name {
-  position: relative;
-  z-index: 2;
-  margin-top: -4px;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: #fff;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: var(--career-dots-weight-body);
-  letter-spacing: -0.1px;
-  transition:
-    background-color var(--career-dots-fast) var(--career-dots-ease),
-    color var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-chat-identity[aria-pressed="true"] .career-dots-chat-name {
-  background: var(--career-dots-ink);
-  color: #fff;
-}
-/* On a desktop Harper's panel opens beside the chat with the face at its top, so the chat's face and name fly up
-   out of the way: one Harper on screen, moving from the chat to the panel (the panel's face drops in just after,
-   career-dots-harper.css). The panel's X closes it, and the face comes back down. */
-@media (min-width: 768px) {
-  .career-chat-column .career-dots-chat-identity {
-    transition:
-      scale var(--career-dots-fast) var(--career-dots-ease),
-      translate var(--career-dots-base) var(--career-dots-ease),
-      opacity var(--career-dots-base) var(--career-dots-ease);
-  }
-  .career-chat-column .career-dots-chat-identity[aria-pressed="true"] {
-    translate: 0 -80px;
-    opacity: 0;
-    pointer-events: none;
-    /* Out of the tab order once it has gone. */
-    visibility: hidden;
-    transition:
-      translate 140ms cubic-bezier(0.4, 0, 1, 1),
-      opacity 140ms cubic-bezier(0.4, 0, 1, 1),
-      visibility 0s 140ms;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .career-chat-column .career-dots-chat-identity,
-  .career-chat-column .career-dots-chat-identity[aria-pressed="true"] {
-    transition: none;
-  }
-}
-
 /* Desktop layout: the chat and the panel share the width right of the rail. data-career-layout says which of
    them show: "chat" (the chat alone), "panel" (a page alone) or "split" (both, the panel taking its dragged
    share). Only the panel's basis changes, so opening, closing and going full width are one animated property. */
@@ -764,14 +356,21 @@
     flex: 1 1 0;
     overflow: hidden;
   }
+  /* The chat's container is its surface, not the column (career-floating-sky.css): the column's width moves every
+     frame a panel opens or closes, and as the container it would restyle the whole chat each of those frames. The
+     surface keeps the width it ends at while the column moves, and is the column's width otherwise. */
+  .career-workspace[data-career-rail] .career-workspace-body:not([data-call="true"]) .career-chat-column {
+    container-type: normal;
+  }
   .career-workspace[data-career-rail] .career-chat-column > .career-chat-surface {
     min-width: 360px;
+    container-type: inline-size;
   }
   .career-workspace[data-career-rail] .career-right-column {
     --career-panel-shadow-gutter: 0px;
     flex: 0 0 var(--career-dots-panel-basis, var(--career-dots-panel-share, 50%));
     overflow: hidden;
-    background: #fff;
+    background: var(--career-dots-page);
     border-left: 1px solid var(--career-dots-border);
     transition:
       flex-basis var(--career-dots-layout) var(--career-dots-layout-ease),
@@ -781,8 +380,10 @@
     flex-basis: 0px;
     border-left-color: transparent;
   }
+  /* With no chat beside it the panel meets the rail, whose own hairline is the edge: two would read as 2px. */
   .career-workspace[data-career-rail][data-career-layout="panel"] .career-right-column {
     flex-basis: 100%;
+    border-left-color: transparent;
   }
   /* The narrow column: 지금 할 일 beside the conversation, or Harper's panel. Its width is fixed. */
   .career-workspace[data-career-rail][data-career-layout="aside"] .career-right-column {
@@ -801,9 +402,10 @@
     --career-dots-scroll-top: 24px;
     padding: var(--career-dots-scroll-top) 24px var(--career-dots-scroll-bottom);
   }
+  /* Harper's panel: its head floats over the scroller (CareerDotsPanelChrome), so the page starts below it. */
   .career-workspace[data-career-rail][data-career-layout="aside"]:has(.career-dots-aside-head)
     .career-right-scroll {
-    --career-dots-scroll-top: 0px;
+    --career-dots-scroll-top: 48px;
   }
   .career-workspace[data-career-rail] .career-workspace-body[data-call="true"] .career-right-column {
     display: none;
@@ -843,14 +445,27 @@
     max-width: var(--career-dots-page-width);
     margin-inline: auto;
   }
-  /* Sticky things on a page stop flush under the panel bar: the scroller's top padding is taken back. */
+  /* Sticky things on a page stop flush under the panel bar: the scroller's top padding is taken back.
+     둘러보기's categories scroll sideways across the panel's whole width, not just the page's 760px column: the row
+     reaches out past the column and the scroller's 28px padding to both edges, and pads itself back by as much, so the
+     first category still starts at the page's edge and the last can scroll all the way in. The panel is measured as a
+     container (cqi is its width inside the padding). */
+  .career-workspace[data-career-rail] .career-right-scroll:has(.career-explore-tabs) {
+    container: career-dots-panel / inline-size;
+  }
   .career-workspace[data-career-rail] .career-explore-tabs {
+    --career-explore-bleed: calc(max(0px, (100cqi - var(--career-dots-page-width)) / 2) + 28px);
     position: sticky;
     top: calc(-1 * var(--career-dots-scroll-top, 0px));
     z-index: 2;
-    margin-inline: -28px;
-    padding: 8px 28px 4px;
+    margin-inline: calc(-1 * var(--career-explore-bleed));
+    padding: 8px 0 4px;
     background: var(--career-dots-page);
+  }
+  .career-workspace[data-career-rail] .career-explore-tabs > * {
+    margin-inline: 0;
+    padding-inline: var(--career-explore-bleed);
+    scroll-padding-inline: var(--career-explore-bleed);
   }
   .career-workspace[data-career-rail] .career-right-column [data-career-wide-page] {
     padding-left: 0;
@@ -871,773 +486,17 @@
     flex-basis: 100%;
   }
 }
-.career-dots-panel-resizer {
-  position: absolute;
-  inset: 0 auto 0 -8px;
-  z-index: 5;
-  width: 16px;
-  cursor: col-resize;
-  touch-action: none;
-  outline: none;
-}
-.career-dots-panel-resizer::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 7px;
-  width: 2px;
-  background: transparent;
-  transition: background-color var(--career-dots-base) var(--career-dots-ease);
-}
-@media (hover: hover) {
-  .career-dots-panel-resizer:hover::after {
-    background: var(--career-dots-border-heavy);
-  }
-}
-.career-dots-panel-resizer:focus-visible::after,
-.career-workspace[data-career-panel-resizing] .career-dots-panel-resizer::after {
-  background: var(--career-dots-tertiary);
-}
 @media (prefers-reduced-motion: reduce) {
-  .career-workspace[data-career-rail] .career-right-column,
-  .career-dots-rail-dot,
-  .career-dots-panel-back {
+  .career-workspace[data-career-rail] .career-right-column {
     transition: none;
     animation: none;
   }
 }
 
-/* Shared controls in theme B: the segmented control, filter chips, and the search pill. */
-.career-dots-segment {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  height: 40px;
-  padding: 3px;
-  border-radius: 9999px;
-  background: var(--career-dots-wash);
-}
-.career-dots-segment-item {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 9999px;
-  color: var(--career-dots-secondary);
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  letter-spacing: -0.1px;
-  white-space: nowrap;
-  transition:
-    background-color var(--career-dots-base) var(--career-dots-ease),
-    color var(--career-dots-base) var(--career-dots-ease),
-    box-shadow var(--career-dots-base) var(--career-dots-ease);
-}
-.career-dots-segment-item > svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-segment-item[aria-selected="true"] {
-  background: #fff;
-  color: var(--career-dots-ink);
-}
-/* Icon-only tabs are wide pills around an 18px icon. */
-.career-dots-segment[data-icon-only] > .career-dots-segment-item {
-  width: 88px;
-  padding: 0;
-}
-.career-dots-segment[data-icon-only] > .career-dots-segment-item > svg {
-  width: 18px;
-  height: 18px;
-}
-.career-dots-segment[data-size="sm"] {
-  height: 36px;
-}
-.career-dots-segment[data-size="sm"] > .career-dots-segment-item {
-  height: 30px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-@media (hover: hover) {
-  .career-dots-segment-item:not([aria-selected="true"]):hover {
-    color: var(--career-dots-ink);
-  }
-}
-.career-dots-count {
-  margin-left: 6px;
-  color: var(--career-dots-tertiary);
-  font-size: 12px;
-  font-weight: var(--career-dots-weight-medium);
-  font-variant-numeric: tabular-nums;
-}
-.career-dots-segment-item .career-dots-count {
-  margin-left: 0;
-}
-.career-dots-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.career-dots-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--career-dots-border);
-  border-radius: 9999px;
-  background: #fff;
-  color: var(--career-dots-ink);
-  font-size: 13px;
-  font-weight: var(--career-dots-weight-medium);
-  transition:
-    background-color var(--career-dots-duration) var(--career-dots-ease),
-    color var(--career-dots-duration) var(--career-dots-ease);
-}
-.career-dots-chip[aria-pressed="true"] {
-  border-color: var(--career-dots-ink);
-  background: var(--career-dots-ink);
-  color: #fff;
-}
-.career-dots-chip-count {
-  color: var(--career-dots-tertiary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.career-dots-chip[aria-pressed="true"] .career-dots-chip-count {
-  color: rgb(255 255 255 / 0.65);
-}
-.career-dots-chip-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--career-dots-border);
-}
-.career-dots-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 14px 0 16px;
-  border: 1px solid var(--career-dots-border);
-  border-radius: 9999px;
-  background: #fff;
-  transition: border-color var(--career-dots-duration) var(--career-dots-ease);
-}
-.career-dots-search:focus-within {
-  border-color: var(--career-dots-border-heavy);
-}
-.career-dots-search > svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  color: var(--career-dots-tertiary);
-}
-.career-dots-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--career-dots-ink);
-  font-size: 14px;
-}
-.career-dots-search input::placeholder {
-  color: var(--career-dots-tertiary);
-}
-.career-dots-search input::-webkit-search-cancel-button {
-  display: none;
-}
-.career-dots-search-clear {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background: var(--career-dots-fill);
-  color: var(--career-dots-secondary);
-}
-.career-dots-search-clear > svg {
-  width: 14px;
-  height: 14px;
-}
-@media (hover: hover) {
-  .career-dots-segment-item:not([aria-selected="true"]):hover,
-  .career-dots-chip:not([aria-pressed="true"]):hover {
-    background: var(--career-dots-fill);
-  }
-}
+/* Theme B's shared controls are Tailwind, not rules here: buttons, chips, counts and round icon buttons in
+   dots/dotsStyles.ts; the segment, pill tabs and search field in dots/CareerDotsControls.tsx. */
 
-/* Buttons in theme B: the one action color, black, as a pill (Dots' "New"); the quiet one on the 5% fill. */
-.career-dots-button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  background: var(--career-dots-fill);
-  color: var(--career-dots-ink);
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  letter-spacing: -0.1px;
-  white-space: nowrap;
-  transition:
-    background-color var(--career-dots-fast) var(--career-dots-ease),
-    opacity var(--career-dots-fast) var(--career-dots-ease),
-    scale var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-button[data-size="sm"] {
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-.career-dots-button[data-size="lg"] {
-  height: 44px;
-  padding: 0 20px;
-  font-size: 15px;
-}
-.career-dots-button[data-variant="primary"] {
-  background: var(--career-dots-ink);
-  color: #fff;
-}
-.career-dots-button[data-variant="ghost"] {
-  padding: 0 10px;
-  background: transparent;
-  color: var(--career-dots-secondary);
-  font-weight: var(--career-dots-weight-medium);
-}
-.career-dots-button > svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-button > svg[data-trailing] {
-  width: 14px;
-  height: 14px;
-  margin-left: -2px;
-  opacity: 0.65;
-}
-.career-dots-button:not(:disabled):active {
-  scale: 0.97;
-}
-.career-dots-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-@media (hover: hover) {
-  .career-dots-button:not(:disabled, [data-variant]):hover {
-    background: var(--career-dots-fill-hover);
-  }
-  .career-dots-button[data-variant="primary"]:not(:disabled):hover {
-    opacity: 0.86;
-  }
-  .career-dots-button[data-variant="ghost"]:not(:disabled):hover {
-    background: var(--career-dots-fill);
-    color: var(--career-dots-ink);
-  }
-}
-
-/* Dots' library tabs: plain labels, the selected one on a 5% pill (36px). */
-.career-dots-pill-tabs {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.career-dots-pill-tabs::-webkit-scrollbar {
-  display: none;
-}
-.career-dots-pill-tab {
-  flex: none;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 9999px;
-  color: var(--career-dots-secondary);
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  transition:
-    background-color var(--career-dots-duration) var(--career-dots-ease),
-    color var(--career-dots-duration) var(--career-dots-ease);
-}
-.career-dots-pill-tab[aria-selected="true"] {
-  background: var(--career-dots-fill);
-  color: var(--career-dots-ink);
-}
-.career-dots-search[data-compact] {
-  height: 32px;
-  padding: 0 8px 0 12px;
-  gap: 6px;
-  box-shadow: none;
-}
-.career-dots-search[data-compact] > svg {
-  width: 16px;
-  height: 16px;
-}
-.career-dots-search[data-compact] input {
-  font-size: 13px;
-}
-.career-dots-search[data-compact] .career-dots-search-clear {
-  width: 20px;
-  height: 20px;
-}
-
-/* 자료: Dots' library inside a max width. Header (title, sort, view, search, 추가), kind tabs, then the cards. */
-.career-dots-library {
-  container-type: inline-size;
-  max-width: 960px;
-  margin-inline: auto;
-  padding-bottom: 96px;
-}
-.career-dots-library-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-height: 32px;
-}
-.career-dots-library-head h1 {
-  margin-right: auto;
-  font-size: 16px;
-  font-weight: var(--career-dots-weight-medium);
-}
-.career-dots-library-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.career-dots-library-search {
-  width: 200px;
-  min-width: 0;
-  margin-left: 4px;
-}
-.career-dots-library-search input {
-  min-width: 0;
-}
-.career-dots-library-kinds {
-  margin-top: 16px;
-}
-.career-dots-library-request {
-  display: grid;
-  gap: 4px;
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--career-dots-fill);
-  font-size: 14px;
-  line-height: 20px;
-}
-.career-dots-library-request > p {
-  font-weight: var(--career-dots-weight-medium);
-}
-.career-dots-library-request > span {
-  color: var(--career-dots-secondary);
-  font-size: 13px;
-}
-.career-dots-library-request > .career-dots-button {
-  justify-self: start;
-  margin-top: 8px;
-}
-.career-dots-library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
-  gap: 16px;
-  margin-top: 20px;
-}
-.career-dots-library-empty {
-  margin-top: 24px;
-  color: var(--career-dots-secondary);
-  font-size: 14px;
-}
-
-/* A card: icon and name on a 44px bar, then a large preview with the date and state at its foot. */
-.career-dots-file {
-  position: relative;
-  min-width: 0;
-  border: 1px solid var(--career-dots-border);
-  border-radius: 16px;
-  background: #fff;
-  overflow: hidden;
-  transition: border-color var(--career-dots-duration) var(--career-dots-ease);
-}
-.career-dots-file[data-dashed] {
-  border-style: dashed;
-  border-color: var(--career-dots-border-heavy);
-}
-.career-dots-file-open {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  text-align: left;
-  outline: none;
-}
-.career-dots-file-open:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--career-focus);
-  border-radius: 16px;
-}
-.career-dots-file-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 40px 0 14px;
-  border-bottom: 1px solid var(--career-dots-border);
-}
-.career-dots-file[data-dashed] .career-dots-file-head {
-  border-bottom-style: dashed;
-  border-bottom-color: var(--career-dots-border-heavy);
-}
-.career-dots-file-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--career-dots-ink);
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-file-icon[data-tone="pdf"] {
-  color: var(--color-critical);
-}
-.career-dots-file-icon[data-tone="document"] {
-  color: var(--color-action);
-}
-.career-dots-file-icon[data-tone="spreadsheet"] {
-  color: var(--color-positive-strong);
-}
-.career-dots-file-icon[data-tone="presentation"] {
-  color: var(--color-info-strong);
-}
-.career-dots-file-icon[data-tone="image"],
-.career-dots-file-icon[data-tone="unknown"] {
-  color: var(--career-dots-secondary);
-}
-.career-dots-file-name {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--career-dots-ink);
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.career-dots-file-preview {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 152px;
-  padding: 16px 14px 34px;
-}
-.career-dots-file-glyph {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  color: var(--career-dots-secondary);
-}
-.career-dots-file-glyph > svg {
-  width: 44px;
-  height: 44px;
-}
-.career-dots-file-glyph > span {
-  font-size: 13px;
-  font-weight: var(--career-dots-weight-medium);
-  letter-spacing: 0.02em;
-}
-.career-dots-file-glyph[data-tone="pdf"] {
-  color: var(--color-critical);
-}
-.career-dots-file-glyph[data-tone="document"] {
-  color: var(--color-action);
-}
-.career-dots-file-glyph[data-tone="spreadsheet"] {
-  color: var(--color-positive-strong);
-}
-.career-dots-file-glyph[data-tone="presentation"] {
-  color: var(--color-info-strong);
-}
-.career-dots-file-glyph[data-tone="ink"] {
-  color: var(--career-dots-ink);
-}
-.career-dots-file-foot {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
-  left: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--career-dots-tertiary);
-  font-size: 12px;
-  line-height: 20px;
-  white-space: nowrap;
-}
-.career-dots-file-foot > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.career-dots-file-badge {
-  flex: none;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 9999px;
-  background: var(--career-dots-fill);
-  color: var(--career-dots-secondary);
-  font-size: 12px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 20px;
-}
-.career-dots-file-badge[data-highlight] {
-  background: var(--career-dots-ink);
-  color: #fff;
-}
-.career-dots-file-empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  max-width: 180px;
-  color: var(--career-dots-tertiary);
-  font-size: 13px;
-  line-height: 18px;
-  text-align: center;
-  word-break: keep-all;
-}
-.career-dots-file-empty > svg {
-  width: 24px;
-  height: 24px;
-  stroke-width: 1.5;
-}
-.career-dots-file-link {
-  align-self: start;
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  text-align: center;
-}
-.career-dots-file-link-logo {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
-  background: var(--career-dots-fill);
-  color: var(--career-dots-secondary);
-}
-.career-dots-file-link-logo > img,
-.career-dots-file-link-logo > svg {
-  width: 28px;
-  height: 28px;
-}
-.career-dots-file-link-host,
-.career-dots-file-link-path {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.career-dots-file-link-host {
-  color: var(--career-dots-ink);
-  font-size: 13px;
-  font-weight: var(--career-dots-weight-medium);
-}
-.career-dots-file-link-path {
-  margin-top: -6px;
-  color: var(--career-dots-tertiary);
-  font-size: 12px;
-}
-.career-dots-file-menu-slot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-}
-.career-dots-file-menu {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  color: var(--career-dots-secondary);
-  transition: background-color var(--career-dots-duration) var(--career-dots-ease);
-}
-.career-dots-file-menu > svg {
-  width: 16px;
-  height: 16px;
-}
-.career-dots-file-menu[data-state="open"] {
-  background: var(--career-dots-fill);
-}
-
-/* The list view: one row per item, 52px, hairlines between. */
-.career-dots-library-list {
-  margin-top: 12px;
-}
-.career-dots-file-row {
-  position: relative;
-  border-bottom: 1px solid var(--career-dots-border);
-}
-.career-dots-file-row .career-dots-file-open {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 0 44px 0 8px;
-  border-radius: 12px;
-}
-.career-dots-file-row .career-dots-file-name {
-  flex: 1 1 auto;
-}
-.career-dots-file-row-kind {
-  flex: none;
-  width: 96px;
-  color: var(--career-dots-tertiary);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.career-dots-file-row-meta {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  width: 196px;
-  overflow: hidden;
-  color: var(--career-dots-tertiary);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.career-dots-file-row .career-dots-file-menu-slot {
-  top: 50%;
-  right: 4px;
-  translate: 0 -50%;
-}
-
-/* Connected accounts: theme A's cards, laid flat as rows under the library. */
-.career-dots-library-services {
-  margin-top: 32px;
-}
-.career-dots-library-services[hidden] {
-  display: none;
-}
-.career-dots-library-kinds ~ .career-dots-library-services:first-of-type,
-.career-dots-library-services:has(> .career-dots-library-services-grid:first-child) {
-  margin-top: 20px;
-}
-.career-dots-library-services > h2 {
-  margin-bottom: 12px;
-  color: var(--career-dots-tertiary);
-  font-size: 13px;
-  font-weight: var(--career-dots-weight-medium);
-}
-.career-dots-library-services-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-}
-.career-dots-library-services-grid .career-source-card {
-  width: auto;
-  height: 64px;
-  border: 1px solid var(--career-dots-border);
-  border-radius: 16px;
-  background: #fff;
-}
-.career-dots-library-services-grid .career-source-card > button,
-.career-dots-library-services-grid .career-source-card > div:first-child {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  padding: 0 44px 0 14px;
-  border-radius: 16px;
-}
-.career-dots-library-services-grid .career-source-card > button > span:first-child,
-.career-dots-library-services-grid .career-source-card > div:first-child > span:first-child {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--career-dots-fill);
-}
-.career-dots-library-services-grid .career-source-card > button > span:last-child,
-.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 0;
-}
-.career-dots-library-services-grid .career-source-card > button > span:last-child > span:first-child,
-.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child > span:first-child {
-  font-size: 14px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 20px;
-}
-.career-dots-library-services-grid .career-source-card > button > span:last-child > span:last-child,
-.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child > span:last-child {
-  margin-top: 0;
-}
-.career-dots-library-services-grid .career-source-card .bg-primary {
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 9999px;
-  background: var(--career-dots-ink);
-  line-height: 24px;
-}
-.career-dots-library-services-grid .career-source-card > .absolute {
-  top: 50%;
-  right: 10px;
-  translate: 0 -50%;
-}
-@container (max-width: 560px) {
-  .career-dots-library-tools {
-    flex: 1 1 100%;
-    order: 2;
-  }
-  .career-dots-library-search {
-    flex: 1;
-    order: -1;
-    width: auto;
-    margin-left: 0;
-    margin-right: 4px;
-  }
-  .career-dots-pill-tab {
-    padding: 0 12px;
-  }
-  .career-dots-library-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .career-dots-file-preview {
-    height: 128px;
-  }
-  .career-dots-file-row-kind {
-    display: none;
-  }
-  .career-dots-file-row-meta {
-    width: auto;
-    max-width: 50%;
-  }
-}
-@media (hover: hover) {
-  .career-dots-file:hover {
-    border-color: var(--career-dots-border-heavy);
-  }
-  .career-dots-file-menu:hover,
-  .career-dots-file-row:hover .career-dots-file-open,
-  .career-dots-pill-tab:not([aria-selected="true"]):hover {
-    background: var(--career-dots-fill);
-  }
-  .career-dots-pill-tab:not([aria-selected="true"]):hover {
-    color: var(--career-dots-ink);
-  }
-}
+/* 자료 (CareerDotsLibrary.tsx) is Tailwind: its LIBRARY and CARD constants. */
 
 /* ---- Theme B on a phone (CareerDotsMobileNav): a bar with the menu button and the page's name, or Harper's face
    in the chat; the rail's places in a drawer that pushes the screen aside; the composer under every page. ---- */
@@ -1645,53 +504,6 @@
   .career-workspace[data-career-skin="dots"] {
     --career-topbar-height: 56px;
     background: var(--career-dots-page);
-  }
-  .career-dots-mobile-surface {
-    background: var(--career-dots-page);
-  }
-  .career-dots-mobile-bar {
-    position: absolute;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-    padding: max(0px, env(safe-area-inset-top) - 6px) 8px 12px;
-  }
-  /* The page's own color only at the very top, thinning from there so what scrolls under the bar shows through
-     as it rises. */
-  .career-dots-mobile-bar::before {
-    inset: 0 0 -24px;
-    background: linear-gradient(
-      180deg,
-      var(--career-dots-page) 0%,
-      color-mix(in srgb, var(--career-dots-page) 85%, transparent) 30%,
-      color-mix(in srgb, var(--career-dots-page) 45%, transparent) 65%,
-      transparent 100%
-    );
-  }
-  /* The menu and the chat button keep to the top of the bar on every page, whatever the middle holds (Harper's face
-     and name tag in the chat are taller than a title). */
-  .career-dots-mobile-bar > :not(.career-dots-mobile-middle) {
-    align-self: start;
-  }
-  .career-dots-mobile-menu {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 9999px;
-    color: var(--career-dots-ink);
-    transition: background-color var(--career-dots-fast) var(--career-dots-ease);
-  }
-  .career-dots-mobile-menu > svg {
-    width: 22px;
-    height: 22px;
-    stroke-width: var(--career-dots-icon-stroke);
-  }
-  .career-dots-mobile-menu:active {
-    background: var(--career-dots-fill-faint);
-  }
-  .career-dots-mobile-menu .career-dots-rail-dot {
-    top: 9px;
-    right: 9px;
   }
   /* A page's own way back takes the menu button's corner, at its height and drawn as plainly; the chat button at the
      other end stays. */
@@ -1708,40 +520,6 @@
   }
   .career-workspace[data-career-skin="dots"] .career-mobile-back:active {
     background: var(--career-dots-fill-faint);
-  }
-  .career-dots-mobile-middle {
-    display: flex;
-    justify-content: center;
-    min-width: 0;
-  }
-  .career-dots-mobile-title {
-    overflow: hidden;
-    color: var(--career-dots-ink);
-    font-size: 16px;
-    font-weight: var(--career-dots-weight-medium);
-    line-height: 22px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* Harper's face hangs from the middle of the bar, its name tag under it, as above the desktop chat. */
-  .career-dots-mobile-bar .career-dots-chat-head {
-    position: static;
-    height: auto;
-    padding: 0;
-  }
-  /* Clear of the top edge. */
-  .career-dots-mobile-bar .career-dots-chat-identity {
-    margin-top: 8px;
-  }
-  .career-dots-mobile-bar .career-dots-chat-avatar {
-    width: 40px;
-    height: 40px;
-  }
-  .career-dots-mobile-bar .career-dots-chat-name {
-    margin-top: -3px;
-    padding: 3px 8px;
-    font-size: 11px;
-    line-height: 14px;
   }
   .career-workspace[data-career-skin="dots"] .career-chat-column {
     --career-chat-inset-top: calc(var(--career-mobile-header-height) + 20px);
@@ -1762,29 +540,6 @@
       transparent 0
     );
   }
-  /* The bar names the page, so a page's own title is left to screen readers. */
-  .career-workspace[data-career-skin="dots"] .career-dots-library-head {
-    justify-content: flex-end;
-  }
-  .career-workspace[data-career-skin="dots"] .career-dots-library-head > h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  /* With the title gone, search, sort and view share one row with 추가 instead of 추가 standing alone above them. */
-  .career-workspace[data-career-skin="dots"] .career-dots-library-head > .career-dots-library-tools {
-    flex: 1 1 0;
-    order: 0;
-    min-width: 0;
-  }
-  /* 내 정보's three pages, at the top of the page. */
-  .career-dots-mobile-tabs {
-    margin-bottom: 16px;
-  }
-
   /* Under a page the chat keeps only its composer, pinned to the bottom; the page scrolls clear of it. */
   .career-workspace[data-career-skin="dots"] .career-chat-column[data-career-dock] {
     position: absolute;
@@ -1802,90 +557,10 @@
   }
 }
 
-/* The drawer: the rail's places as rows, Harper's background work and the person at the foot. */
-.career-dots-drawer {
-  padding: max(8px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-  background: var(--career-dots-page);
-  color: var(--career-dots-ink);
-}
-.career-dots-drawer-head {
-  display: flex;
-  height: 48px;
-  align-items: center;
-}
-.career-dots-drawer-close {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 9999px;
-  color: var(--career-dots-secondary);
-}
-.career-dots-drawer-close > svg {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-drawer-places {
-  display: grid;
-  gap: 2px;
-  margin-top: 8px;
-}
-.career-dots-drawer-foot {
-  display: grid;
-  gap: 2px;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--career-dots-border);
-}
-.career-dots-drawer-place {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 48px;
-  padding: 0 12px;
-  border-radius: 14px;
-  color: var(--career-dots-secondary);
-  font-size: 16px;
-  font-weight: var(--career-dots-weight-body);
-  text-align: left;
-  transition:
-    background-color var(--career-dots-fast) var(--career-dots-ease),
-    color var(--career-dots-fast) var(--career-dots-ease);
-}
-.career-dots-drawer-place[aria-current="page"] {
-  background: var(--career-dots-fill-selected);
-  color: var(--career-dots-ink);
-}
-.career-dots-drawer-place:active {
-  background: var(--career-dots-fill-faint);
-}
-.career-dots-drawer-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-}
-.career-dots-drawer-icon > svg:not(.harper-face) {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-.career-dots-drawer-icon .career-dots-rail-dot {
-  top: -2px;
-  right: -3px;
-}
-.career-dots-drawer-icon .career-dots-rail-dot[data-mark="new"] {
-  top: -1px;
-  right: -2px;
-}
-.career-dots-drawer .career-dots-rail-profile > button {
-  height: 52px;
-  padding: 0 8px;
-  border-radius: 14px;
-}
-
 /* ---- Something in a panel or sheet opened as a page of it (CareerPanelPage): what stands beside it in the scroller is
    hidden, and a sheet gives up its title row, so the page has the whole height. ---- */
 [data-career-panel-page]:empty,
-:has(> [data-career-panel-page]:not(:empty)) > :not([data-career-panel-page]) {
+[data-career-panel-page-open] > :not([data-career-panel-page]) {
   display: none !important;
 }
 [data-career-panel-page]:not(:empty) {

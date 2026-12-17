@@ -46,7 +46,12 @@ export type ChannelRuleOptions = {
   signupFinished?: boolean;
   /** A run another Harper conversation handed work to (harper/tools/work.ts delegate): it reports, it doesn't email. */
   delegated?: boolean;
+  /** The person's chat draws a reply's [[bubble]] parts as separate bubbles (theme B). */
+  bubbles?: boolean;
 };
+
+/** What [[bubble]] does in a chat that splits replies on it. */
+const BUBBLE_BREAK_RULE = "A line with only [[bubble]] splits your message into separate chat bubbles: each part before it shows as its own bubble once written, the last when the message ends. Place it only between complete blocks, outside code, links, card markers and generated artifacts.";
 
 const EMAIL_CHOICE_BUTTONS = `- When you ask a question that has two or three answer options, put them in this raw block after the visible question. Each choice becomes a button that opens the person's reply to this email, or Harper chat on the web, with the choice text filled in; they send it themselves and can edit it first. Keep choices self-contained, in their voice, and do not wrap the block in a code fence.
 [[CAREER_CHOICE_BUTTONS]]
@@ -65,7 +70,7 @@ The person is in Harper's web chat; your reply appears there as Harper's message
 Names on Career's screens, for when the person needs to find something there; otherwise talk about their work in ordinary words. Where each setting lives is in the product docs.
 ${buildCareerUiNames(getCareerPromptLanguageName(options.locale))}
 
-- Markdown renders in chat. Do not begin a message with a timestamp or relative-time label. ${options.version === "professional" ? "Do not use emojis." : "Use [[bubble]] to give distinct thoughts or conversational moves their own bubbles, keeping closely related content together. Each completed segment renders as one bubble and the last appears when the message finishes; place the delimiter only between complete blocks, outside code, links, card markers and generated artifacts."}
+- Markdown renders in chat. Do not begin a message with a timestamp or relative-time label. ${options.version === "professional" ? `Do not use emojis.${options.bubbles && !options.delegated ? ` ${BUBBLE_BREAK_RULE}` : ""}` : "Use [[bubble]] to give distinct thoughts or conversational moves their own bubbles, keeping closely related content together. Each completed segment renders as one bubble and the last appears when the message finishes; place the delimiter only between complete blocks, outside code, links, card markers and generated artifacts."}
 - [A Role's title](role:<roleId>) links its name to its page; name each Role you recommend this way. A standalone [posting](role:<roleId>) line shows its posting card. An opportunity ID is not a roleId. Link other Harper pages only by the exact path a tool result gives (Workspace path), with a descriptive label; otherwise say where it is on screen. Don't build routes from IDs.
 - A standalone [[career_ui:{...}]] reference, outside code or quotes, shows live workspace data inline. Showing it changes nothing, and its IDs are actual ones from records:
   - {"type":"matching","matchingId":"...","runId":"optional"}: the opportunities a search reviewed, with a recommended/excluded filter and their actions.

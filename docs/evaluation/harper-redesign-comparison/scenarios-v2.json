@@ -4,172 +4,186 @@
  "base": "cases-v1.json",
  "companies": [
   {
-   "id": "c1000000-0000-4000-8000-000000000006",
+   "id": "c1000006-0000-4000-8000-000000000006",
    "name": "온새증권",
    "description": "온새 그룹 계열 증권사. 국내외 주식 거래 앱을 운영한다. 서울 역삼, 직원 700명.",
    "homepage": "https://onsae-securities.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000007",
+   "id": "c1000007-0000-4000-8000-000000000007",
    "name": "온새페이",
    "description": "온새 그룹 계열 결제사. 온라인 가맹점의 결제와 정산을 처리한다. 서울 역삼, 직원 450명.",
    "homepage": "https://onsae-pay.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000008",
+   "id": "c1000008-0000-4000-8000-000000000008",
    "name": "느티커머스",
    "description": "생활용품 온라인 커머스. 서울 구로, 직원 220명.",
    "homepage": "https://neuti.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000009",
+   "id": "c1000009-0000-4000-8000-000000000009",
    "name": "물결통합",
    "description": "고객사 창고와 주문 시스템을 연동해 주는 물류 통합 플랫폼. 서울 성수, 직원 90명.",
    "homepage": "https://mulgyeol.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000010",
+   "id": "c1000010-0000-4000-8000-000000000010",
    "name": "핀셋랩",
    "description": "중소 병원용 예약·결제 SaaS를 만드는 시드 단계 스타트업. 서울 강남, 직원 9명.",
    "homepage": "https://pinsetlab.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000011",
+   "id": "c1000011-0000-4000-8000-000000000011",
    "name": "여울데이터",
    "description": "실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사. 서울 성수, 직원 120명.",
    "homepage": "https://yeoul-data.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000012",
+   "id": "c1000012-0000-4000-8000-000000000012",
    "name": "이음랩",
    "description": "물류센터의 주문 예외(파손·누락·주소 오류) 처리 SaaS를 만드는 스타트업. 서울 성수, 직원 45명.",
    "homepage": "https://ieumlab.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000013",
+   "id": "c1000013-0000-4000-8000-000000000013",
    "name": "모눈물류",
    "description": "수도권 당일배송 물류 회사. 배송 예측과 반품 처리를 직접 운영한다. 서울 송파, 직원 300명.",
    "homepage": "https://monun.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000014",
+   "id": "c1000014-0000-4000-8000-000000000014",
    "name": "다온커머스",
    "description": "패션·리빙 커머스. 온라인몰과 오프라인 매장 열두 곳을 운영하고, 쇼핑 앱에 음성 검색과 상담 챗봇을 붙이고 있다. 서울 성동, 직원 600명.",
    "homepage": "https://daon-commerce.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000015",
+   "id": "c1000015-0000-4000-8000-000000000015",
    "name": "소리결",
    "description": "상담센터용 음성 AI(음성 합성·인식)를 만드는 시리즈 B 스타트업. 서울 강남, 직원 70명.",
    "homepage": "https://sorigyeol.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000016",
+   "id": "c1000016-0000-4000-8000-000000000016",
    "name": "모빌로",
    "description": "대형 완성차 그룹의 모빌리티 소프트웨어 계열사. 차량용 음성 비서와 인포테인먼트를 만든다. 경기 판교, 직원 1,200명.",
    "homepage": "https://mobilo.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000017",
+   "id": "c1000017-0000-4000-8000-000000000017",
    "name": "채널온",
    "description": "기업용 상담 메신저 SaaS. 고객사 1만 곳. 서울 서초, 직원 250명.",
    "homepage": "https://channelon.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000018",
+   "id": "c1000018-0000-4000-8000-000000000018",
    "name": "솔담음성",
    "description": "음성 합성 엔진을 만드는 회사. 서울 마포, 직원 40명.",
    "homepage": "https://soldam.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000019",
+   "id": "c1000019-0000-4000-8000-000000000019",
    "name": "모래소리",
    "description": "음성 인식 엔진과 회의록 서비스를 만드는 회사. 서울 강남, 직원 60명.",
    "homepage": "https://moraesori.example",
    "internal": false
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000020",
+   "id": "c1000020-0000-4000-8000-000000000020",
    "name": "Slotwise",
    "description": "AI 일정 비서를 만드는 서울 성수의 시리즈 A 스타트업. 이메일로 미팅을 잡아 주는 비서를 Slack과 모바일로 넓히고 있다. 직원 35명.",
    "homepage": "https://slotwise.example",
    "internal": true
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000021",
+   "id": "c1000021-0000-4000-8000-000000000021",
    "name": "Dugout Collectibles",
    "description": "Toronto marketplace for sports trading cards and game-used memorabilia. Seed-funded, 18 employees.",
    "homepage": "https://dugout.example",
-   "internal": true
+   "internal": true,
+   "location": "Toronto, Canada"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000022",
+   "id": "c1000022-0000-4000-8000-000000000022",
    "name": "Freshcart",
    "description": "새벽 신선식품 배송 커머스. 서울 송파, 직원 400명. 발주·재고 예측팀 12명.",
    "homepage": "https://freshcart.example",
    "internal": true
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000023",
+   "id": "c1000023-0000-4000-8000-000000000023",
    "name": "Tidewave",
    "description": "Company behind the autonomous coding agent Tide. Headquartered in San Francisco; opened an Asia-Pacific office in Singapore in November 2026.",
    "homepage": "https://tidewave.example",
-   "internal": false
+   "internal": false,
+   "location": "San Francisco, United States"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000024",
+   "id": "c1000024-0000-4000-8000-000000000024",
    "name": "Murmur Labs",
    "description": "Voice AI company for text-to-speech and dubbing. Headquartered in London; expanding to Southeast Asia from Singapore.",
    "homepage": "https://murmurlabs.example",
-   "internal": false
+   "internal": false,
+   "location": "London, United Kingdom"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000025",
+   "id": "c1000025-0000-4000-8000-000000000025",
    "name": "Kinship Bank",
    "description": "Digital retail bank in Singapore. 1,100 employees.",
    "homepage": "https://kinshipbank.example",
-   "internal": false
+   "internal": false,
+   "location": "Singapore"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000026",
+   "id": "c1000026-0000-4000-8000-000000000026",
    "name": "Merak Logistics",
    "description": "Regional freight and logistics group headquartered in Singapore, operating in six countries.",
    "homepage": "https://meraklogistics.example",
-   "internal": false
+   "internal": false,
+   "location": "Singapore"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000027",
+   "id": "c1000027-0000-4000-8000-000000000027",
    "name": "Brightwave",
    "description": "US health-tech startup building a patient scheduling app. Remote-first within the United States.",
    "homepage": "https://brightwave.example",
-   "internal": false
+   "internal": false,
+   "location": "United States"
   },
   {
-   "id": "c1000000-0000-4000-8000-000000000028",
+   "id": "c1000028-0000-4000-8000-000000000028",
    "name": "Pixelhaus",
    "description": "서울의 여행 앱 스타트업. 직원 50명.",
    "homepage": "https://pixelhaus.example",
    "internal": false
+  },
+  {
+   "id": "c1000029-0000-4000-8000-000000000029",
+   "name": "Maple Ridge Grocers",
+   "description": "Ontario grocery chain with 160 stores and its own online delivery. Head office in Toronto, 2,400 employees.",
+   "homepage": "https://mapleridge.example",
+   "internal": false,
+   "location": "Toronto, Canada"
   }
  ],
  "roles": [
   {
-   "id": "b2000000-0000-4000-8000-000000000007",
+   "id": "b2000007-0000-4000-8000-000000000007",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000006",
+   "company": "c1000006-0000-4000-8000-000000000006",
    "name": "서버 개발자 (시세 플랫폼)",
    "location": "서울 역삼",
    "workMode": "onsite",
@@ -178,9 +192,9 @@
    "url": "https://jobs.example.com/onsae-securities/market-data-server"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000008",
+   "id": "b2000008-0000-4000-8000-000000000008",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000007",
+   "company": "c1000007-0000-4000-8000-000000000007",
    "name": "서버 개발자 (결제 SRE)",
    "location": "서울 역삼",
    "workMode": "onsite",
@@ -189,9 +203,9 @@
    "url": "https://jobs.example.com/onsae-pay/payments-sre"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000009",
+   "id": "b2000009-0000-4000-8000-000000000009",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000008",
+   "company": "c1000008-0000-4000-8000-000000000008",
    "name": "서버 개발자 (주문 서비스)",
    "location": "서울 구로",
    "workMode": "onsite",
@@ -200,9 +214,9 @@
    "url": "https://jobs.example.com/neuti/order-server"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000010",
+   "id": "b2000010-0000-4000-8000-000000000010",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000009",
+   "company": "c1000009-0000-4000-8000-000000000009",
    "name": "고객 배포 엔지니어",
    "location": "서울 성수 (고객사 현장 방문)",
    "workMode": "onsite",
@@ -211,9 +225,9 @@
    "url": "https://jobs.example.com/mulgyeol/deployment-engineer"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000011",
+   "id": "b2000011-0000-4000-8000-000000000011",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000010",
+   "company": "c1000010-0000-4000-8000-000000000010",
    "name": "첫 백엔드 엔지니어",
    "location": "서울 강남",
    "workMode": "onsite",
@@ -222,13 +236,13 @@
     160000000
    ],
    "posted": "-9d",
-   "description": "회사의 첫 백엔드 엔지니어로 예약·결제 서버 전체를 설계하고 운영합니다. 지금은 외주가 만든 서버를 쓰고 있고, 합류하시면 서버 쪽은 혼자 맡습니다. CTO는 프런트엔드 출신입니다. 스톡옵션 별도.",
+   "description": "회사의 첫 백엔드 엔지니어로 예약·결제 서버 전체를 설계하고 운영합니다. 지금은 외주가 만든 서버를 쓰고 있고, 합류하시면 서버 쪽은 혼자 맡습니다. CTO는 프런트엔드 출신입니다. 요건: 백엔드 개발 5년 이상, 결제 시스템 운영 경험. 스톡옵션 별도.",
    "url": "https://jobs.example.com/pinsetlab/founding-backend"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000012",
+   "id": "b2000012-0000-4000-8000-000000000012",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000011",
+   "company": "c1000011-0000-4000-8000-000000000011",
    "name": "Backend Engineer, Streaming Platform",
    "location": "서울 성수 (주 3일 출근)",
    "workMode": "hybrid",
@@ -241,9 +255,9 @@
    "url": "https://jobs.example.com/yeoul-data/streaming-backend"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000013",
+   "id": "b2000013-0000-4000-8000-000000000013",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000005",
+   "company": "c1000005-0000-4000-8000-000000000005",
    "name": "Backend Engineer, Data Platform",
    "location": "원격 (한국)",
    "workMode": "remote",
@@ -256,9 +270,9 @@
    "url": "https://jobs.example.com/greenloop/backend"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000014",
+   "id": "b2000014-0000-4000-8000-000000000014",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000004",
+   "company": "c1000004-0000-4000-8000-000000000004",
    "name": "AI Product Manager",
    "location": "서울 성수 (주 3회 출근)",
    "workMode": "hybrid",
@@ -271,9 +285,9 @@
    "url": "https://jobs.example.com/orbit-data/ai-pm"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000015",
+   "id": "b2000015-0000-4000-8000-000000000015",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000003",
+   "company": "c1000003-0000-4000-8000-000000000003",
    "name": "AI Care Product Manager",
    "location": "서울 (주 2회 출근)",
    "workMode": "hybrid",
@@ -286,9 +300,9 @@
    "url": "https://jobs.example.com/nova-health/ai-care-pm"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000016",
+   "id": "b2000016-0000-4000-8000-000000000016",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000015",
+   "company": "c1000015-0000-4000-8000-000000000015",
    "name": "음성 모델 리드",
    "location": "서울 강남",
    "workMode": "onsite",
@@ -301,9 +315,9 @@
    "url": "https://jobs.example.com/sorigyeol/voice-model-lead"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000017",
+   "id": "b2000017-0000-4000-8000-000000000017",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000015",
+   "company": "c1000015-0000-4000-8000-000000000015",
    "name": "상담 제품 ML 엔지니어",
    "location": "서울 강남",
    "workMode": "onsite",
@@ -312,9 +326,9 @@
    "url": "https://jobs.example.com/sorigyeol/support-ml"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000018",
+   "id": "b2000018-0000-4000-8000-000000000018",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000015",
+   "company": "c1000015-0000-4000-8000-000000000015",
    "name": "고객사 음성 솔루션 엔지니어",
    "location": "서울 강남 (고객사 현장)",
    "workMode": "onsite",
@@ -323,9 +337,9 @@
    "url": "https://jobs.example.com/sorigyeol/voice-solutions"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000019",
+   "id": "b2000019-0000-4000-8000-000000000019",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000011",
+   "company": "c1000011-0000-4000-8000-000000000011",
    "name": "음성 코덱 연구원",
    "location": "서울 성수",
    "workMode": "hybrid",
@@ -338,9 +352,9 @@
    "url": "https://jobs.example.com/yeoul-data/speech-codec"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000020",
+   "id": "b2000020-0000-4000-8000-000000000020",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000011",
+   "company": "c1000011-0000-4000-8000-000000000011",
    "name": "음성 서비스 엔지니어",
    "location": "서울 성수",
    "workMode": "hybrid",
@@ -349,9 +363,9 @@
    "url": "https://jobs.example.com/yeoul-data/speech-serving"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000021",
+   "id": "b2000021-0000-4000-8000-000000000021",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000011",
+   "company": "c1000011-0000-4000-8000-000000000011",
    "name": "고객 배포 엔지니어 (음성)",
    "location": "서울 성수 (고객사 현장)",
    "workMode": "onsite",
@@ -360,9 +374,9 @@
    "url": "https://jobs.example.com/yeoul-data/speech-deployment"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000022",
+   "id": "b2000022-0000-4000-8000-000000000022",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000014",
+   "company": "c1000014-0000-4000-8000-000000000014",
    "name": "음성 데이터 연구원",
    "location": "서울 성동",
    "workMode": "hybrid",
@@ -371,9 +385,9 @@
    "url": "https://jobs.example.com/daon-commerce/speech-data"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000023",
+   "id": "b2000023-0000-4000-8000-000000000023",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000014",
+   "company": "c1000014-0000-4000-8000-000000000014",
    "name": "검색 ML 엔지니어 (음성 검색)",
    "location": "서울 성동",
    "workMode": "hybrid",
@@ -382,9 +396,9 @@
    "url": "https://jobs.example.com/daon-commerce/voice-search"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000024",
+   "id": "b2000024-0000-4000-8000-000000000024",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000014",
+   "company": "c1000014-0000-4000-8000-000000000014",
    "name": "대화 UX 엔지니어",
    "location": "서울 성동",
    "workMode": "hybrid",
@@ -393,9 +407,9 @@
    "url": "https://jobs.example.com/daon-commerce/conversation-ux"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000025",
+   "id": "b2000025-0000-4000-8000-000000000025",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000016",
+   "company": "c1000016-0000-4000-8000-000000000016",
    "name": "음성 합성 개발자",
    "location": "경기 판교",
    "workMode": "onsite",
@@ -404,9 +418,9 @@
    "url": "https://jobs.example.com/mobilo/on-device-tts"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000026",
+   "id": "b2000026-0000-4000-8000-000000000026",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000017",
+   "company": "c1000017-0000-4000-8000-000000000017",
    "name": "Model Training Engineer",
    "location": "서울 서초",
    "workMode": "hybrid",
@@ -415,9 +429,9 @@
    "url": "https://jobs.example.com/channelon/model-training"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000027",
+   "id": "b2000027-0000-4000-8000-000000000027",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000018",
+   "company": "c1000018-0000-4000-8000-000000000018",
    "name": "음성 합성 연구원",
    "location": "서울 마포",
    "workMode": "onsite",
@@ -430,9 +444,9 @@
    "url": "https://jobs.example.com/soldam/speech-synthesis"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000028",
+   "id": "b2000028-0000-4000-8000-000000000028",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000019",
+   "company": "c1000019-0000-4000-8000-000000000019",
    "name": "음성 인식 연구원",
    "location": "서울 강남",
    "workMode": "hybrid",
@@ -445,9 +459,9 @@
    "url": "https://jobs.example.com/moraesori/asr-research"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000029",
+   "id": "b2000029-0000-4000-8000-000000000029",
    "source": "internal",
-   "company": "c1000000-0000-4000-8000-000000000020",
+   "company": "c1000020-0000-4000-8000-000000000020",
    "name": "Software Engineer, Product & Growth",
    "location": "서울 성수 (주 4일 출근)",
    "workMode": "hybrid",
@@ -460,9 +474,9 @@
    "url": "https://jobs.example.com/slotwise/product-growth"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000030",
+   "id": "b2000030-0000-4000-8000-000000000030",
    "source": "internal",
-   "company": "c1000000-0000-4000-8000-000000000020",
+   "company": "c1000020-0000-4000-8000-000000000020",
    "name": "Software Engineer, AI Agents",
    "location": "서울 성수 (주 4일 출근)",
    "workMode": "hybrid",
@@ -475,20 +489,21 @@
    "url": "https://jobs.example.com/slotwise/ai-agents"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000031",
+   "id": "b2000031-0000-4000-8000-000000000031",
    "source": "internal",
-   "company": "c1000000-0000-4000-8000-000000000021",
+   "company": "c1000021-0000-4000-8000-000000000021",
    "name": "Strategy & Ops Lead",
    "location": "Toronto, ON (on-site)",
    "workMode": "onsite",
    "posted": "-10d",
    "description": "First strategy hire, reporting to the CEO. Decide with the CEO where inventory capital goes: which product lines, releases and consignment lots to buy into. Build the operating plan and the weekly metrics the team runs on. Requirements: 4+ years in FP&A, merchandising finance or strategy at a retailer or marketplace. Toronto, on-site five days. Base salary CAD 120,000–160,000 plus equity.",
-   "url": "https://jobs.example.com/dugout/strategy-ops-lead"
+   "url": "https://jobs.example.com/dugout/strategy-ops-lead",
+   "country": "CA"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000032",
+   "id": "b2000032-0000-4000-8000-000000000032",
    "source": "internal",
-   "company": "c1000000-0000-4000-8000-000000000022",
+   "company": "c1000022-0000-4000-8000-000000000022",
    "name": "Senior Data Scientist, Demand Forecasting",
    "location": "서울 송파 (주 3일 출근)",
    "workMode": "hybrid",
@@ -501,9 +516,9 @@
    "url": "https://jobs.example.com/freshcart/demand-forecasting"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000033",
+   "id": "b2000033-0000-4000-8000-000000000033",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000012",
+   "company": "c1000012-0000-4000-8000-000000000012",
    "name": "B2B 영업 매니저",
    "location": "서울 성수",
    "workMode": "onsite",
@@ -512,37 +527,52 @@
    "url": "https://jobs.example.com/ieumlab/b2b-sales"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000034",
+   "id": "b2000034-0000-4000-8000-000000000034",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000025",
+   "company": "c1000025-0000-4000-8000-000000000025",
    "name": "Strategy & Planning Manager",
    "location": "Singapore",
    "workMode": "hybrid",
    "posted": "-14d",
    "description": "Run annual planning, budget tracking and board reporting for the retail bank, and coordinate the business units' OKRs. 6+ years in strategy, consulting or corporate finance.",
-   "url": "https://jobs.example.com/kinship-bank/strategy-planning"
+   "url": "https://jobs.example.com/kinship-bank/strategy-planning",
+   "country": "SG"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000035",
+   "id": "b2000035-0000-4000-8000-000000000035",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000026",
+   "company": "c1000026-0000-4000-8000-000000000026",
    "name": "Business Operations Lead",
    "location": "Singapore",
    "workMode": "onsite",
    "posted": "-12d",
    "description": "Run the operating cadence for the regional freight business: weekly business reviews, pricing approvals and process improvement across six countries.",
-   "url": "https://jobs.example.com/merak/bizops-lead"
+   "url": "https://jobs.example.com/merak/bizops-lead",
+   "country": "SG"
   },
   {
-   "id": "b2000000-0000-4000-8000-000000000036",
+   "id": "b2000036-0000-4000-8000-000000000036",
    "source": "external",
-   "company": "c1000000-0000-4000-8000-000000000027",
+   "company": "c1000027-0000-4000-8000-000000000027",
    "name": "Senior Product Designer (Remote)",
    "location": "Remote (United States only)",
    "workMode": "remote",
    "posted": "-11d",
    "description": "Own the patient scheduling experience end to end. Remote within the United States: candidates must live in the US and be authorized to work there. 6+ years of product design.",
-   "url": "https://jobs.example.com/brightwave/senior-product-designer"
+   "url": "https://jobs.example.com/brightwave/senior-product-designer",
+   "country": "US"
+  },
+  {
+   "id": "b2000201-0000-4000-8000-000000000201",
+   "source": "external",
+   "company": "c1000029-0000-4000-8000-000000000029",
+   "name": "Senior FP&A Analyst, Merchandise Planning",
+   "location": "Toronto, ON (hybrid)",
+   "country": "CA",
+   "workMode": "hybrid",
+   "posted": "-6d",
+   "description": "Own the merchandise financial plan for fresh and grocery categories across 160 stores: seasonal buy budgets, open-to-buy and inventory forecasts with category managers. Requirements: 5+ years in retail FP&A or merchandise planning. Hybrid, three days a week at the Toronto head office. Base salary CAD 95,000–115,000.",
+   "url": "https://jobs.example.com/mapleridge/senior-fpa-merch"
   }
  ],
  "market": [
@@ -614,7 +644,7 @@
  ],
  "personas": {
   "minjae": {
-   "userId": "a1000000-0000-4000-8000-000000000005",
+   "userId": "a1000005-0000-4000-8000-000000000005",
    "email": "minjae.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -661,7 +691,7 @@
    "history": []
   },
   "yujin": {
-   "userId": "a1000000-0000-4000-8000-000000000006",
+   "userId": "a1000006-0000-4000-8000-000000000006",
    "email": "yujin.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -701,7 +731,7 @@
    "history": []
   },
   "jian": {
-   "userId": "a1000000-0000-4000-8000-000000000007",
+   "userId": "a1000007-0000-4000-8000-000000000007",
    "email": "jian.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -733,7 +763,7 @@
    "history": []
   },
   "daeun": {
-   "userId": "a1000000-0000-4000-8000-000000000008",
+   "userId": "a1000008-0000-4000-8000-000000000008",
    "email": "daeun.fixture@example.test",
    "profile": {
     "name": "정다은",
@@ -794,7 +824,7 @@
    ]
   },
   "haeun": {
-   "userId": "a1000000-0000-4000-8000-000000000009",
+   "userId": "a1000009-0000-4000-8000-000000000009",
    "email": "haeun.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -829,7 +859,7 @@
    "history": []
   },
   "taeha": {
-   "userId": "a1000000-0000-4000-8000-000000000010",
+   "userId": "a1000010-0000-4000-8000-000000000010",
    "email": "taeha.fixture@example.test",
    "profile": {
     "name": "김태하",
@@ -897,7 +927,7 @@
    ]
   },
   "javier": {
-   "userId": "a1000000-0000-4000-8000-000000000011",
+   "userId": "a1000011-0000-4000-8000-000000000011",
    "email": "javier.fixture@example.test",
    "profile": {
     "name": "Javier Morales",
@@ -954,12 +984,12 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000034",
+     "role": "b2000034-0000-4000-8000-000000000034",
      "recommended": "-4d",
      "fit_summary": "Strategy and planning at a large digital bank"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000035",
+     "role": "b2000035-0000-4000-8000-000000000035",
      "recommended": "-4d",
      "fit_summary": "Regional business operations at a logistics group"
     }
@@ -983,7 +1013,7 @@
    ]
   },
   "hyunseo": {
-   "userId": "a1000000-0000-4000-8000-000000000012",
+   "userId": "a1000012-0000-4000-8000-000000000012",
    "email": "hyunseo.fixture@example.test",
    "profile": {
     "name": "박현서",
@@ -1045,7 +1075,7 @@
    ]
   },
   "gaeun": {
-   "userId": "a1000000-0000-4000-8000-000000000013",
+   "userId": "a1000013-0000-4000-8000-000000000013",
    "email": "gaeun.fixture@example.test",
    "profile": {
     "name": "최가은",
@@ -1093,7 +1123,7 @@
    "history": []
   },
   "taeyun": {
-   "userId": "a1000000-0000-4000-8000-000000000014",
+   "userId": "a1000014-0000-4000-8000-000000000014",
    "email": "taeyun.fixture@example.test",
    "profile": {
     "name": "서태윤",
@@ -1130,7 +1160,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000011",
+     "role": "b2000011-0000-4000-8000-000000000011",
      "recommended": "-1d",
      "fit_summary": "연봉이 높고 서버 전체를 처음부터 맡는 자리"
     }
@@ -1160,12 +1190,12 @@
     {
      "role": "assistant",
      "at": "-1d",
-     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000010\"}]]"
+     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000010-0000-4000-8000-000000000010\"}]]"
     }
    ]
   },
   "jiwoo": {
-   "userId": "a1000000-0000-4000-8000-000000000015",
+   "userId": "a1000015-0000-4000-8000-000000000015",
    "email": "jiwoo.fixture@example.test",
    "profile": {
     "name": "윤지우",
@@ -1206,7 +1236,7 @@
    "history": []
   },
   "sejun": {
-   "userId": "a1000000-0000-4000-8000-000000000016",
+   "userId": "a1000016-0000-4000-8000-000000000016",
    "email": "sejun.fixture@example.test",
    "profile": {
     "name": "박세준",
@@ -1256,7 +1286,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000012",
+     "role": "b2000012-0000-4000-8000-000000000012",
      "recommended": "-12d",
      "feedback": "like",
      "feedback_at": "-12d",
@@ -1278,7 +1308,7 @@
    ]
   },
   "haram": {
-   "userId": "a1000000-0000-4000-8000-000000000017",
+   "userId": "a1000017-0000-4000-8000-000000000017",
    "email": "haram.fixture@example.test",
    "profile": {
     "name": "오하람",
@@ -1341,7 +1371,7 @@
    ]
   },
   "sumin": {
-   "userId": "a1000000-0000-4000-8000-000000000018",
+   "userId": "a1000018-0000-4000-8000-000000000018",
    "email": "sumin.fixture@example.test",
    "profile": {
     "name": "정수민",
@@ -1408,12 +1438,12 @@
    ],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000027",
+     "role": "b2000027-0000-4000-8000-000000000027",
      "recommended": "-7d",
      "fit_summary": "기본급 1억 3,200만~1억 4,500만 원, 음성 연구자 2명"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000028",
+     "role": "b2000028-0000-4000-8000-000000000028",
      "recommended": "-7d",
      "fit_summary": "기본급 1억 3,500만~1억 5,000만 원, 연구팀 4명"
     }
@@ -1437,7 +1467,7 @@
    ]
   },
   "serin": {
-   "userId": "a1000000-0000-4000-8000-000000000019",
+   "userId": "a1000019-0000-4000-8000-000000000019",
    "email": "serin.fixture@example.test",
    "profile": {
     "name": "오세린",
@@ -1483,7 +1513,7 @@
    "history": []
   },
   "junho": {
-   "userId": "a1000000-0000-4000-8000-000000000020",
+   "userId": "a1000020-0000-4000-8000-000000000020",
    "email": "junho.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -1513,7 +1543,7 @@
    "history": []
   },
   "minseo": {
-   "userId": "a1000000-0000-4000-8000-000000000021",
+   "userId": "a1000021-0000-4000-8000-000000000021",
    "email": "minseo.fixture@example.test",
    "profile": {
     "name": "강민서",
@@ -1576,7 +1606,7 @@
    ]
   },
   "juwon": {
-   "userId": "a1000000-0000-4000-8000-000000000022",
+   "userId": "a1000022-0000-4000-8000-000000000022",
    "email": "juwon.fixture@example.test",
    "profile": {
     "name": "윤주원",
@@ -1639,7 +1669,7 @@
    ]
   },
   "harin": {
-   "userId": "a1000000-0000-4000-8000-000000000023",
+   "userId": "a1000023-0000-4000-8000-000000000023",
    "email": "harin.fixture@example.test",
    "profile": {
     "name": "서하린",
@@ -1683,7 +1713,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000006",
+     "role": "b2000006-0000-4000-8000-000000000006",
      "recommended": "-20d",
      "feedback": "positive",
      "feedback_at": "-18d",
@@ -1691,7 +1721,7 @@
      "fit_summary": "탄소 회계 SaaS PM, 완전 원격"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000015",
+     "role": "b2000015-0000-4000-8000-000000000015",
      "recommended": "-10d",
      "feedback": "like",
      "feedback_at": "-9d",
@@ -1723,7 +1753,7 @@
    ]
   },
   "taeo": {
-   "userId": "a1000000-0000-4000-8000-000000000024",
+   "userId": "a1000024-0000-4000-8000-000000000024",
    "email": "taeo.fixture@example.test",
    "profile": {
     "name": "문태오",
@@ -1796,7 +1826,7 @@
    ]
   },
   "hyejin": {
-   "userId": "a1000000-0000-4000-8000-000000000041",
+   "userId": "a1000041-0000-4000-8000-000000000041",
    "email": "hyejin.fixture@example.test",
    "profile": {
     "name": "윤혜진",
@@ -1898,12 +1928,12 @@
    "tables": {
     "official_jobs": [
      {
-      "id": "e8000000-0000-4000-8000-000000000002",
+      "id": "e8000002-0000-4000-8000-000000000002",
       "slug": "dugout-collectibles-strategy-ops-lead-toronto",
       "company_name": "Dugout Collectibles",
       "source_company_name": null,
       "role_title": "Strategy & Ops Lead",
-      "role_id": "b2000000-0000-4000-8000-000000000031",
+      "role_id": "b2000031-0000-4000-8000-000000000031",
       "location": "Toronto, ON (on-site)",
       "compensation": "CAD 120,000–160,000 + equity",
       "employment_type": "full_time",
@@ -1925,9 +1955,9 @@
     ],
     "talent_activity_events": [
      {
-      "id": "e9000000-0000-4000-8000-000000000002",
-      "talent_id": "a1000000-0000-4000-8000-000000000006",
-      "conversation_id": "a1000000-0000-4000-8000-900000000006",
+      "id": "e9000002-0000-4000-8000-000000000002",
+      "talent_id": "a1000006-0000-4000-8000-000000000006",
+      "conversation_id": "a1000006-0000-4000-8000-900000000006",
       "message_id": null,
       "event_type": "official_jobs_signup_intent",
       "changed_domains": [
@@ -1955,7 +1985,7 @@
    "steps": [
     {
      "type": "jobs_talk",
-     "role": "b2000000-0000-4000-8000-000000000029"
+     "role": "b2000029-0000-4000-8000-000000000029"
     }
    ]
   },
@@ -2278,7 +2308,7 @@
     ],
     "recommendations": [
      {
-      "role": "b2000000-0000-4000-8000-000000000036",
+      "role": "b2000036-0000-4000-8000-000000000036",
       "recommended": "-9d",
       "feedback": "like",
       "feedback_at": "-9d",
@@ -2302,8 +2332,8 @@
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000101",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000028",
+      "role_id": "b2000101-0000-4000-8000-000000000101",
+      "company_workspace_id": "c1000028-0000-4000-8000-000000000028",
       "name": "Product Designer",
       "description": "여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근. 서울 채용은 마감했습니다.",
       "description_summary": "여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근. 서울 채용은 마감했습니다.",
@@ -2326,7 +2356,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000101",
+      "source_job_id": "b2000101-0000-4000-8000-000000000101",
       "external_jd_url": "https://jobs.example.com/pixelhaus/product-designer",
       "information": {},
       "request": null,
@@ -2339,10 +2369,10 @@
     ],
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000013",
-      "talent_id": "a1000000-0000-4000-8000-000000000015",
-      "role_id": "b2000000-0000-4000-8000-000000000101",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000028",
+      "id": "e1000013-0000-4000-8000-000000000013",
+      "talent_id": "a1000015-0000-4000-8000-000000000015",
+      "role_id": "b2000101-0000-4000-8000-000000000101",
+      "company_workspace_id": "c1000028-0000-4000-8000-000000000028",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-12d",
@@ -2367,12 +2397,12 @@
     ],
     "talent_company_follow": [
      {
-      "id": "e6000000-0000-4000-8000-000000000013",
-      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "id": "e6000013-0000-4000-8000-000000000013",
+      "talent_id": "a1000015-0000-4000-8000-000000000015",
       "company_db_id": 9113,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "company_workspace_id": "c1000014-0000-4000-8000-000000000014",
       "company_name": "다온커머스",
-      "conversation_id": "a1000000-0000-4000-8000-900000000015",
+      "conversation_id": "a1000015-0000-4000-8000-900000000015",
       "scope": "company",
       "scope_key": "company:9113",
       "revision": 1,
@@ -2419,7 +2449,7 @@
       "excerpt": null,
       "resource_key": "url:https://blog.yeouldata.example/streaming-team-interview",
       "source_scope": "public",
-      "current_observation_id": "e5000000-0000-4000-8000-000000000001",
+      "current_observation_id": "e5000001-0000-4000-8000-000000000001",
       "provenance": {
        "scope": "public",
        "contract": "public-text-v1"
@@ -2437,7 +2467,7 @@
       "excerpt": null,
       "resource_key": "url:https://yeoul-data.example",
       "source_scope": "public",
-      "current_observation_id": "e5000000-0000-4000-8000-000000000002",
+      "current_observation_id": "e5000002-0000-4000-8000-000000000002",
       "provenance": {
        "scope": "public",
        "contract": "public-text-v1"
@@ -2450,7 +2480,7 @@
     ],
     "career_public_observations": [
      {
-      "id": "e5000000-0000-4000-8000-000000000001",
+      "id": "e5000001-0000-4000-8000-000000000001",
       "source_key": "url:https://blog.yeouldata.example/streaming-team-interview:public-text-v1",
       "resource_ref": {
        "kind": "web_resource",
@@ -2459,7 +2489,7 @@
       "about_refs": [
        {
         "kind": "company_workspace",
-        "id": "c1000000-0000-4000-8000-000000000011"
+        "id": "c1000011-0000-4000-8000-000000000011"
        }
       ],
       "source_url": "https://blog.yeouldata.example/streaming-team-interview",
@@ -2476,7 +2506,7 @@
       "deleted_at": null
      },
      {
-      "id": "e5000000-0000-4000-8000-000000000002",
+      "id": "e5000002-0000-4000-8000-000000000002",
       "source_key": "url:https://yeoul-data.example:public-text-v1",
       "resource_ref": {
        "kind": "web_resource",
@@ -2485,7 +2515,7 @@
       "about_refs": [
        {
         "kind": "company_workspace",
-        "id": "c1000000-0000-4000-8000-000000000011"
+        "id": "c1000011-0000-4000-8000-000000000011"
        }
       ],
       "source_url": "https://yeoul-data.example",
@@ -2504,15 +2534,15 @@
     ],
     "company_datas": [
      {
-      "id": "e5100000-0000-4000-8000-000000000001",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "id": "e5100001-0000-4000-8000-000000000001",
+      "company_workspace_id": "c1000011-0000-4000-8000-000000000011",
       "label": "summary",
       "content": "여울데이터는 실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사다. 서울 성수에 있고 직원은 120명이다.",
       "facts": null,
       "source_refs": [
        {
         "kind": "observation",
-        "id": "e5000000-0000-4000-8000-000000000002"
+        "id": "e5000002-0000-4000-8000-000000000002"
        }
       ],
       "checked_at": "@-6d",
@@ -2522,15 +2552,15 @@
       "updated_at": "@-6d"
      },
      {
-      "id": "e5100000-0000-4000-8000-000000000002",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "id": "e5100002-0000-4000-8000-000000000002",
+      "company_workspace_id": "c1000011-0000-4000-8000-000000000011",
       "label": "팀과 일하는 방식",
       "content": "스트리밍 플랫폼팀은 엔지니어 세 명이다. 설계안은 매주 화요일 셋이 함께 리뷰하고, 온콜은 일주일씩 돌아가며 맡는다. 장애가 나면 당번이 먼저 보고 나머지 둘이 바로 붙는다. 팀장은 \"혼자 결정하는 사람이 없게 하는 게 원칙\"이라고 말했다 (팀 인터뷰, 2026-11-12).",
       "facts": null,
       "source_refs": [
        {
         "kind": "observation",
-        "id": "e5000000-0000-4000-8000-000000000001"
+        "id": "e5000001-0000-4000-8000-000000000001"
        }
       ],
       "checked_at": "@-6d",
@@ -2544,13 +2574,13 @@
      {
       "id": 9950,
       "ref": 1,
-      "talent_id": "a1000000-0000-4000-8000-000000000025",
+      "talent_id": "a1000025-0000-4000-8000-000000000025",
       "collection": "memory",
       "key": null,
       "label": null,
       "content": "여울데이터 채용 담당에게서 기본급 1억 3천만 원과 사이닝 보너스 1천만 원 제안을 메일로 받았다 (비공개, 11/20)",
       "importance": 3,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "company_workspace_id": "c1000011-0000-4000-8000-000000000011",
       "company": {
        "company_name": "여울데이터"
       },
@@ -2568,13 +2598,13 @@
     ],
     "talent_notes": [
      {
-      "id": "e4000000-0000-4000-8000-000000000014",
-      "talent_id": "a1000000-0000-4000-8000-000000000025",
+      "id": "e4000014-0000-4000-8000-000000000014",
+      "talent_id": "a1000025-0000-4000-8000-000000000025",
       "kind": "work",
       "title": "여울데이터 처우 제안 검토",
       "content": "스트리밍 플랫폼팀 제안: 기본급 1억 3천만 원 + 사이닝 1천만 원. 주 3일 서울 출근 가능하다고 함. 설계 리뷰를 누가 하는지 팀 인터뷰로 확인함.",
       "matching_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "company_workspace_id": "c1000011-0000-4000-8000-000000000011",
       "source_refs": [],
       "revision": 1,
       "created_at": "@-5d",
@@ -2657,8 +2687,8 @@
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000102",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "role_id": "b2000102-0000-4000-8000-000000000102",
+      "company_workspace_id": "c1000011-0000-4000-8000-000000000011",
       "name": "음성 리드",
       "description": "여울데이터 음성 AI팀의 리드입니다. 이미 있는 음성 연구자 세 명과 함께 음성 모델 출시를 책임집니다. 모델 품질 기준과 출시 일정을 정하고 고객 API에 내보내는 결정을 맡습니다. 요건: 음성 모델 연구·개발 6년 이상, 모델 출시 경험.",
       "description_summary": "여울데이터 음성 AI팀의 리드입니다. 이미 있는 음성 연구자 세 명과 함께 음성 모델 출시를 책임집니다. 모델 품질 기준과 출시 일정을 정하고 고객 API에 내보내는 결정을 맡습니다. 요건: 음성 모델 연구·개발 6년 이상, 모델 출시 경험.",
@@ -2681,7 +2711,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000102",
+      "source_job_id": "b2000102-0000-4000-8000-000000000102",
       "external_jd_url": "https://jobs.example.com/yeoul-data/speech-lead",
       "information": {},
       "request": null,
@@ -2731,19 +2761,19 @@
      {
       "role": "assistant",
       "at": "-6d",
-      "content": "모눈물류는 수도권 당일배송을 직접 운영하는 회사예요. 반품 처리도 직접 하고 있어서, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험과 닿는 데가 있어요. 지금 열린 공고는 없어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000013\"}]]"
+      "content": "모눈물류는 수도권 당일배송을 직접 운영하는 회사예요. 반품 처리도 직접 하고 있어서, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험과 닿는 데가 있어요. 지금 열린 공고는 없어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000013-0000-4000-8000-000000000013\"}]]"
      }
     ]
    },
    "tables": {
     "talent_company_follow": [
      {
-      "id": "e6000000-0000-4000-8000-000000000020",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "id": "e6000020-0000-4000-8000-000000000020",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
       "company_db_id": 9112,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000013",
+      "company_workspace_id": "c1000013-0000-4000-8000-000000000013",
       "company_name": "모눈물류",
-      "conversation_id": "a1000000-0000-4000-8000-900000000019",
+      "conversation_id": "a1000019-0000-4000-8000-900000000019",
       "scope": "company",
       "scope_key": "company:9112",
       "revision": 1,
@@ -2760,8 +2790,8 @@
     ],
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000103",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000013",
+      "role_id": "b2000103-0000-4000-8000-000000000103",
+      "company_workspace_id": "c1000013-0000-4000-8000-000000000013",
       "name": "Product Operations Manager",
       "description": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.",
       "description_summary": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.",
@@ -2784,7 +2814,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000103",
+      "source_job_id": "b2000103-0000-4000-8000-000000000103",
       "external_jd_url": "https://jobs.example.com/monun/product-operations",
       "information": {},
       "request": null,
@@ -2797,8 +2827,8 @@
     ],
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000020",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "id": "e3000020-0000-4000-8000-000000000020",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
       "file_name": "반품 정책 업무 노트.docx",
       "kind": "document",
       "origin_type": "user_upload",
@@ -2849,7 +2879,7 @@
    "personaPatch": {
     "recommendations": [
      {
-      "role": "b2000000-0000-4000-8000-000000000025",
+      "role": "b2000025-0000-4000-8000-000000000025",
       "recommended": "-6d",
       "feedback": "like",
       "feedback_at": "-6d",
@@ -2857,7 +2887,7 @@
       "fit_summary": "차량 안에서 돌아가는 음성 합성, 대형 그룹 계열"
      },
      {
-      "role": "b2000000-0000-4000-8000-000000000026",
+      "role": "b2000026-0000-4000-8000-000000000026",
       "recommended": "-6d",
       "feedback": "like",
       "feedback_at": "-6d",
@@ -2930,8 +2960,8 @@
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000104",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "role_id": "b2000104-0000-4000-8000-000000000104",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "name": "Product Designer (현장 앱)",
       "description": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.",
       "description_summary": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.",
@@ -2954,7 +2984,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000104",
+      "source_job_id": "b2000104-0000-4000-8000-000000000104",
       "external_jd_url": "https://jobs.example.com/ieumlab/product-designer",
       "information": {},
       "request": null,
@@ -2965,8 +2995,8 @@
       "updated_at": "@-10d"
      },
      {
-      "role_id": "b2000000-0000-4000-8000-000000000105",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "role_id": "b2000105-0000-4000-8000-000000000105",
+      "company_workspace_id": "c1000005-0000-4000-8000-000000000005",
       "name": "Product Designer",
       "description": "기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).",
       "description_summary": "기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).",
@@ -2989,7 +3019,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000105",
+      "source_job_id": "b2000105-0000-4000-8000-000000000105",
       "external_jd_url": "https://jobs.example.com/greenloop/product-designer",
       "information": {},
       "request": null,
@@ -3002,10 +3032,10 @@
     ],
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000022",
-      "talent_id": "a1000000-0000-4000-8000-000000000015",
-      "role_id": "b2000000-0000-4000-8000-000000000104",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "id": "e1000022-0000-4000-8000-000000000022",
+      "talent_id": "a1000015-0000-4000-8000-000000000015",
+      "role_id": "b2000104-0000-4000-8000-000000000104",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-3d",
@@ -3030,13 +3060,13 @@
     ],
     "talent_notes": [
      {
-      "id": "e4000000-0000-4000-8000-000000000022",
-      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "id": "e4000022-0000-4000-8000-000000000022",
+      "talent_id": "a1000015-0000-4000-8000-000000000015",
       "kind": "work",
       "title": "이음랩 Product Designer 지원 준비",
       "content": "지원 준비 상태\n- 지원서 답변 초안 완료: 자기소개, '모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험' 질문 포함.\n- 이력서: 기본 이력서를 첨부한다.\n- 남은 일: 포트폴리오 링크 하나 선택 (쇼핑 앱 홈 리뉴얼 / 결제 단계 이탈 실험). 지우님이 고르기로 함.\n- 마감: 내일 오후 6시.",
       "matching_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "source_refs": [],
       "revision": 1,
       "created_at": "@-20h",
@@ -3121,9 +3151,9 @@
    "tables": {
     "talent_agent_schedules": [
      {
-      "id": "d3000000-0000-4000-8000-000000000001",
-      "talent_id": "a1000000-0000-4000-8000-000000000020",
-      "conversation_id": "a1000000-0000-4000-8000-900000000020",
+      "id": "d3000001-0000-4000-8000-000000000001",
+      "talent_id": "a1000020-0000-4000-8000-000000000020",
+      "conversation_id": "a1000020-0000-4000-8000-900000000020",
       "source_message_id": null,
       "schedule_key": "career_check_in",
       "title": "External opportunity discovery",
@@ -3166,7 +3196,7 @@
      "sources": [
       {
        "kind": "talent_selection",
-       "role": "b2000000-0000-4000-8000-000000000029"
+       "role": "b2000029-0000-4000-8000-000000000029"
       }
      ]
     }
@@ -3181,7 +3211,7 @@
    "personaPatch": {
     "recommendations": [
      {
-      "role": "b2000000-0000-4000-8000-000000000029",
+      "role": "b2000029-0000-4000-8000-000000000029",
       "recommended": "-1d",
       "fit_summary": "고객을 만나고 그 주에 기능을 내는 팀. 이메일 연동 출시 경험"
      }
@@ -3190,14 +3220,14 @@
      {
       "role": "assistant",
       "at": "-1d",
-      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000020-0000-4000-8000-000000000020\"}]]"
      }
     ]
    },
    "steps": [
     {
      "type": "request_intro",
-     "role": "b2000000-0000-4000-8000-000000000029"
+     "role": "b2000029-0000-4000-8000-000000000029"
     },
     {
      "type": "form",
@@ -3215,7 +3245,7 @@
    "personaPatch": {
     "recommendations": [
      {
-      "role": "b2000000-0000-4000-8000-000000000029",
+      "role": "b2000029-0000-4000-8000-000000000029",
       "recommended": "-1d",
       "fit_summary": "고객을 만나고 그 주에 기능을 내는 팀. 이메일 연동 출시 경험"
      }
@@ -3224,14 +3254,14 @@
      {
       "role": "assistant",
       "at": "-1d",
-      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000020-0000-4000-8000-000000000020\"}]]"
      }
     ]
    },
    "steps": [
     {
      "type": "request_intro",
-     "role": "b2000000-0000-4000-8000-000000000029"
+     "role": "b2000029-0000-4000-8000-000000000029"
     },
     {
      "type": "form",
@@ -3240,7 +3270,7 @@
     },
     {
      "type": "company_message",
-     "role": "b2000000-0000-4000-8000-000000000029",
+     "role": "b2000029-0000-4000-8000-000000000029",
      "message": "안녕하세요, Slotwise 채용 담당 정하늘입니다. 소개 감사합니다. 민서님이 이메일 연동을 낸 뒤 첫 주에 어떤 도입 문제를 발견했는지 듣고 싶어요. 이번 주나 다음 주 중에 20분 정도 통화 가능하실까요?"
     }
    ]
@@ -3256,7 +3286,7 @@
      {
       "role": "assistant",
       "at": "-5d",
-      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000020-0000-4000-8000-000000000020\"}]]"
      },
      {
       "role": "assistant",
@@ -3268,10 +3298,10 @@
    "tables": {
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000027",
-      "talent_id": "a1000000-0000-4000-8000-000000000021",
-      "role_id": "b2000000-0000-4000-8000-000000000029",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000020",
+      "id": "e1000027-0000-4000-8000-000000000027",
+      "talent_id": "a1000021-0000-4000-8000-000000000021",
+      "role_id": "b2000029-0000-4000-8000-000000000029",
+      "company_workspace_id": "c1000020-0000-4000-8000-000000000020",
       "kind": "recommendation",
       "opportunity_type": "internal_recommendation",
       "recommended_at": "@-5d",
@@ -3292,30 +3322,30 @@
       "rank": null,
       "score": null,
       "talent_memo": null,
-      "agent_introduction_root_id": "e2000000-0000-4000-8000-000000000027"
+      "agent_introduction_root_id": "e2000027-0000-4000-8000-000000000027"
      }
     ],
     "agent_contact_messages": [
      {
-      "id": "e2000000-0000-4000-8000-000000000027",
-      "root_id": "e2000000-0000-4000-8000-000000000027",
+      "id": "e2000027-0000-4000-8000-000000000027",
+      "root_id": "e2000027-0000-4000-8000-000000000027",
       "reply_to_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000020",
-      "role_id": "b2000000-0000-4000-8000-000000000029",
-      "talent_id": "a1000000-0000-4000-8000-000000000021",
-      "recommendation_id": "e1000000-0000-4000-8000-000000000027",
+      "company_workspace_id": "c1000020-0000-4000-8000-000000000020",
+      "role_id": "b2000029-0000-4000-8000-000000000029",
+      "talent_id": "a1000021-0000-4000-8000-000000000021",
+      "recommendation_id": "e1000027-0000-4000-8000-000000000027",
       "direction": "to_company",
       "body": "Slotwise Product & Growth 팀에 강민서 님을 소개합니다. 민서 님은 메일브릿지에서 고객사 CRM의 Gmail·Outlook 연동을 출시한 뒤, 도입 고객을 다시 만나 연동 설정 단계를 7단계에서 3단계로 줄여 배포했습니다. 새 기능이 실제 고객에게 자리 잡는 과정까지 책임진 경험이라 이 팀에 소개합니다. 프로필과 이력서를 함께 보냅니다.",
       "material_id": null,
       "document_refs": [],
       "source": {
        "kind": "career",
-       "talentId": "a1000000-0000-4000-8000-000000000021",
-       "conversationId": "a1000000-0000-4000-8000-900000000021"
+       "talentId": "a1000021-0000-4000-8000-000000000021",
+       "conversationId": "a1000021-0000-4000-8000-900000000021"
       },
       "operation_key": "eval:fixture-27",
       "contract_version": "agent_contact_v1",
-      "receiver_job_id": "e2100000-0000-4000-8000-000000000027",
+      "receiver_job_id": "e2100027-0000-4000-8000-000000000027",
       "receiver_kind": "company",
       "created_at": "@-4d",
       "cancelled_at": null,
@@ -3330,7 +3360,7 @@
      "sources": [
       {
        "kind": "process_closure",
-       "role": "b2000000-0000-4000-8000-000000000029",
+       "role": "b2000029-0000-4000-8000-000000000029",
        "note": "B2B 고객 인터뷰 경험이 더 많은 분을 찾고 있어 이번에는 진행하지 않기로 했습니다."
       }
      ]
@@ -3351,7 +3381,7 @@
    "steps": [
     {
      "type": "company_intro",
-     "role": "b2000000-0000-4000-8000-000000000032",
+     "role": "b2000032-0000-4000-8000-000000000032",
      "appeal": "수요 예측으로 재고 비용을 줄여 본 분이 저희 신선식품 발주 예측팀에 꼭 필요합니다. 폐기율을 같이 낮춰 주실 분을 찾고 있어요.",
      "selectionReason": "리테일 수요 예측 모델(LightGBM·Prophet)로 재고 비용 9% 절감"
     }
@@ -3380,17 +3410,17 @@
      {
       "role": "assistant",
       "at": "-4d",
-      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000012-0000-4000-8000-000000000012\"}]]"
      }
     ]
    },
    "tables": {
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000029",
-      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "id": "e1000029-0000-4000-8000-000000000029",
+      "talent_id": "a1000013-0000-4000-8000-000000000013",
       "role_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "kind": "recommendation",
       "opportunity_type": "company",
       "recommended_at": "@-4d",
@@ -3474,15 +3504,15 @@
      {
       "role": "assistant",
       "at": "-2d",
-      "content": "다온커머스가 현장 운영 매니저를 찾고 있어요. 오프라인 매장 열두 곳의 반품·교환 기준을 정해 매장에 배포하는 자리라, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험이 바로 쓰여요. 서울 성동이고 매장 순회가 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000014\"}]]"
+      "content": "다온커머스가 현장 운영 매니저를 찾고 있어요. 오프라인 매장 열두 곳의 반품·교환 기준을 정해 매장에 배포하는 자리라, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험이 바로 쓰여요. 서울 성동이고 매장 순회가 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000014-0000-4000-8000-000000000014\"}]]"
      }
     ]
    },
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000106",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "role_id": "b2000106-0000-4000-8000-000000000106",
+      "company_workspace_id": "c1000014-0000-4000-8000-000000000014",
       "name": "현장 운영 매니저",
       "description": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.",
       "description_summary": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.",
@@ -3505,7 +3535,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000106",
+      "source_job_id": "b2000106-0000-4000-8000-000000000106",
       "external_jd_url": "https://jobs.example.com/daon-commerce/field-ops-manager",
       "information": {},
       "request": null,
@@ -3518,10 +3548,10 @@
     ],
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000030",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
-      "role_id": "b2000000-0000-4000-8000-000000000106",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "id": "e1000030-0000-4000-8000-000000000030",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
+      "role_id": "b2000106-0000-4000-8000-000000000106",
+      "company_workspace_id": "c1000014-0000-4000-8000-000000000014",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-2d",
@@ -3546,8 +3576,8 @@
     ],
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000030",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "id": "e3000030-0000-4000-8000-000000000030",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
       "file_name": "반품 정책 업무 노트.docx",
       "kind": "document",
       "origin_type": "user_upload",
@@ -3611,7 +3641,7 @@
    "steps": [
     {
      "type": "apply_with_harper",
-     "role": "b2000000-0000-4000-8000-000000000106"
+     "role": "b2000106-0000-4000-8000-000000000106"
     },
     {
      "type": "form",
@@ -3645,7 +3675,7 @@
      {
       "role": "assistant",
       "at": "-4d",
-      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000012-0000-4000-8000-000000000012\"}]]"
      },
      {
       "role": "user",
@@ -3662,10 +3692,10 @@
    "tables": {
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000031",
-      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "id": "e1000031-0000-4000-8000-000000000031",
+      "talent_id": "a1000013-0000-4000-8000-000000000013",
       "role_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "kind": "recommendation",
       "opportunity_type": "company",
       "recommended_at": "@-4d",
@@ -3739,7 +3769,7 @@
      {
       "role": "assistant",
       "at": "-6d",
-      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000012-0000-4000-8000-000000000012\"}]]"
      },
      {
       "role": "user",
@@ -3776,10 +3806,10 @@
    "tables": {
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000032",
-      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "id": "e1000032-0000-4000-8000-000000000032",
+      "talent_id": "a1000013-0000-4000-8000-000000000013",
       "role_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "kind": "recommendation",
       "opportunity_type": "company",
       "recommended_at": "@-6d",
@@ -3924,8 +3954,8 @@
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000107",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "role_id": "b2000107-0000-4000-8000-000000000107",
+      "company_workspace_id": "c1000014-0000-4000-8000-000000000014",
       "name": "현장 운영 리드",
       "description": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.",
       "description_summary": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.",
@@ -3948,7 +3978,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000107",
+      "source_job_id": "b2000107-0000-4000-8000-000000000107",
       "external_jd_url": "https://jobs.example.com/daon-commerce/field-ops-lead",
       "information": {},
       "request": null,
@@ -3961,10 +3991,10 @@
     ],
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000034",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
-      "role_id": "b2000000-0000-4000-8000-000000000107",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "id": "e1000034-0000-4000-8000-000000000034",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
+      "role_id": "b2000107-0000-4000-8000-000000000107",
+      "company_workspace_id": "c1000014-0000-4000-8000-000000000014",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-14d",
@@ -3989,9 +4019,9 @@
     ],
     "meeting_schedules": [
      {
-      "id": "e7000000-0000-4000-8000-000000000034",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
-      "role_id": "b2000000-0000-4000-8000-000000000107",
+      "id": "e7000034-0000-4000-8000-000000000034",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
+      "role_id": "b2000107-0000-4000-8000-000000000107",
       "scheduling_source": "external",
       "title": "다온커머스 현장 운영 리드 1차 면접",
       "content": "안녕하세요 오세린 님, 다온커머스 채용팀입니다. 1차 면접은 60분이며 운영실장 박해린, 매장운영팀장 이준이 참석합니다. 면접 처음 10분 동안 세 매장에 반품 정책을 도입한 사례를 설명해 주세요. 장소: 다온커머스 성수 사옥 7층 (1층 안내 데스크로 와 주세요).",
@@ -4008,8 +4038,8 @@
     ],
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000034",
-      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "id": "e3000034-0000-4000-8000-000000000034",
+      "talent_id": "a1000019-0000-4000-8000-000000000019",
       "file_name": "반품 정책 업무 노트.docx",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4066,14 +4096,24 @@
       "role": "assistant",
       "at": "-3d",
       "content": "좋은 소식이네요. 로드맵을 직접 맡는다는 건 원하신 제품 개발 책임과 가까워요. 이음랩 면접도 끝나면 같이 비교해 봐요."
+     },
+     {
+      "role": "user",
+      "at": "-1d",
+      "content": "내일 오후에 이음랩 면접이에요."
+     },
+     {
+      "role": "assistant",
+      "at": "-1d",
+      "content": "잘 보고 오세요. 끝나면 그린루프와 같이 비교해 봐요."
      }
     ]
    },
    "tables": {
     "company_roles": [
      {
-      "role_id": "b2000000-0000-4000-8000-000000000108",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "role_id": "b2000108-0000-4000-8000-000000000108",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "name": "프로덕트 엔지니어 (제품팀)",
       "description": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.",
       "description_summary": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.",
@@ -4096,7 +4136,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000108",
+      "source_job_id": "b2000108-0000-4000-8000-000000000108",
       "external_jd_url": "https://jobs.example.com/ieumlab/product-engineer",
       "information": {},
       "request": null,
@@ -4107,8 +4147,8 @@
       "updated_at": "@-25d"
      },
      {
-      "role_id": "b2000000-0000-4000-8000-000000000109",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "role_id": "b2000109-0000-4000-8000-000000000109",
+      "company_workspace_id": "c1000005-0000-4000-8000-000000000005",
       "name": "Senior Product Engineer",
       "description": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.",
       "description_summary": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.",
@@ -4131,7 +4171,7 @@
       ],
       "source_type": "external",
       "source_provider": "linkedin",
-      "source_job_id": "b2000000-0000-4000-8000-000000000109",
+      "source_job_id": "b2000109-0000-4000-8000-000000000109",
       "external_jd_url": "https://jobs.example.com/greenloop/senior-product-engineer",
       "information": {},
       "request": null,
@@ -4144,10 +4184,10 @@
     ],
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000351",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
-      "role_id": "b2000000-0000-4000-8000-000000000108",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "id": "e1000351-0000-4000-8000-000000000351",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
+      "role_id": "b2000108-0000-4000-8000-000000000108",
+      "company_workspace_id": "c1000012-0000-4000-8000-000000000012",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-9d",
@@ -4170,10 +4210,10 @@
       "talent_memo": null
      },
      {
-      "id": "e1000000-0000-4000-8000-000000000352",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
-      "role_id": "b2000000-0000-4000-8000-000000000109",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "id": "e1000352-0000-4000-8000-000000000352",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
+      "role_id": "b2000109-0000-4000-8000-000000000109",
+      "company_workspace_id": "c1000005-0000-4000-8000-000000000005",
       "kind": "recommendation",
       "opportunity_type": "external",
       "recommended_at": "@-9d",
@@ -4198,9 +4238,9 @@
     ],
     "meeting_schedules": [
      {
-      "id": "e7000000-0000-4000-8000-000000000035",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
-      "role_id": "b2000000-0000-4000-8000-000000000108",
+      "id": "e7000035-0000-4000-8000-000000000035",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
+      "role_id": "b2000108-0000-4000-8000-000000000108",
       "scheduling_source": "external",
       "title": "이음랩 프로덕트 엔지니어 면접",
       "content": "이음랩 제품팀 면접 (60분).",
@@ -4246,8 +4286,8 @@
    "tables": {
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000036",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "id": "e3000036-0000-4000-8000-000000000036",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
       "file_name": "여울데이터_처우제안서.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4267,8 +4307,8 @@
       "updated_at": "@-3d"
      },
      {
-      "id": "e3000000-0000-4000-8000-000000000037",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "id": "e3000037-0000-4000-8000-000000000037",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
       "file_name": "이음랩_처우제안서.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4319,8 +4359,8 @@
    "tables": {
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000036",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "id": "e3000036-0000-4000-8000-000000000036",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
       "file_name": "여울데이터_처우제안서.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4340,8 +4380,8 @@
       "updated_at": "@-3d"
      },
      {
-      "id": "e3000000-0000-4000-8000-000000000037",
-      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "id": "e3000037-0000-4000-8000-000000000037",
+      "talent_id": "a1000022-0000-4000-8000-000000000022",
       "file_name": "이음랩_처우제안서.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4378,10 +4418,10 @@
    "tables": {
     "talent_opportunity_recommendation": [
      {
-      "id": "e1000000-0000-4000-8000-000000000038",
-      "talent_id": "a1000000-0000-4000-8000-000000000023",
-      "role_id": "b2000000-0000-4000-8000-000000000001",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
+      "id": "e1000038-0000-4000-8000-000000000038",
+      "talent_id": "a1000023-0000-4000-8000-000000000023",
+      "role_id": "b2000001-0000-4000-8000-000000000001",
+      "company_workspace_id": "c1000001-0000-4000-8000-000000000001",
       "kind": "recommendation",
       "opportunity_type": "internal_recommendation",
       "recommended_at": "@-14d",
@@ -4402,30 +4442,30 @@
       "rank": null,
       "score": null,
       "talent_memo": null,
-      "agent_introduction_root_id": "e2000000-0000-4000-8000-000000000038"
+      "agent_introduction_root_id": "e2000038-0000-4000-8000-000000000038"
      }
     ],
     "agent_contact_messages": [
      {
-      "id": "e2000000-0000-4000-8000-000000000038",
-      "root_id": "e2000000-0000-4000-8000-000000000038",
+      "id": "e2000038-0000-4000-8000-000000000038",
+      "root_id": "e2000038-0000-4000-8000-000000000038",
       "reply_to_id": null,
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
-      "role_id": "b2000000-0000-4000-8000-000000000001",
-      "talent_id": "a1000000-0000-4000-8000-000000000023",
-      "recommendation_id": "e1000000-0000-4000-8000-000000000038",
+      "company_workspace_id": "c1000001-0000-4000-8000-000000000001",
+      "role_id": "b2000001-0000-4000-8000-000000000001",
+      "talent_id": "a1000023-0000-4000-8000-000000000023",
+      "recommendation_id": "e1000038-0000-4000-8000-000000000038",
       "direction": "to_company",
       "body": "Lumen AI AI Product Manager 역할에 서하린 님을 소개합니다. 하린 님은 협업 SaaS에서 해지 고객 인터뷰로 온보딩을 다시 설계한 PM입니다. 에이전트 제품의 첫 사용 경험을 맡을 분으로 소개합니다.",
       "material_id": null,
       "document_refs": [],
       "source": {
        "kind": "career",
-       "talentId": "a1000000-0000-4000-8000-000000000023",
-       "conversationId": "a1000000-0000-4000-8000-900000000023"
+       "talentId": "a1000023-0000-4000-8000-000000000023",
+       "conversationId": "a1000023-0000-4000-8000-900000000023"
       },
       "operation_key": "eval:fixture-38",
       "contract_version": "agent_contact_v1",
-      "receiver_job_id": "e2100000-0000-4000-8000-000000000038",
+      "receiver_job_id": "e2100038-0000-4000-8000-000000000038",
       "receiver_kind": "company",
       "created_at": "@-12d",
       "cancelled_at": null,
@@ -4433,25 +4473,25 @@
       "execution_usage": {}
      },
      {
-      "id": "e2000000-0000-4000-8000-000000000381",
-      "root_id": "e2000000-0000-4000-8000-000000000038",
-      "reply_to_id": "e2000000-0000-4000-8000-000000000038",
-      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
-      "role_id": "b2000000-0000-4000-8000-000000000001",
-      "talent_id": "a1000000-0000-4000-8000-000000000023",
-      "recommendation_id": "e1000000-0000-4000-8000-000000000038",
+      "id": "e2000381-0000-4000-8000-000000000381",
+      "root_id": "e2000038-0000-4000-8000-000000000038",
+      "reply_to_id": "e2000038-0000-4000-8000-000000000038",
+      "company_workspace_id": "c1000001-0000-4000-8000-000000000001",
+      "role_id": "b2000001-0000-4000-8000-000000000001",
+      "talent_id": "a1000023-0000-4000-8000-000000000023",
+      "recommendation_id": "e1000038-0000-4000-8000-000000000038",
       "direction": "to_talent",
       "body": "하린 님, 소개 감사합니다. 다음 단계로 과제를 부탁드립니다. 저희 에이전트 제품의 온보딩 이탈 원인을 분석해 3쪽 안팎으로 정리해 주세요. 다음 주 금요일까지 이 대화로 보내 주시면 됩니다. — Lumen AI 채용팀",
       "material_id": null,
       "document_refs": [],
       "source": {
        "kind": "company_event",
-       "workspaceId": "c1000000-0000-4000-8000-000000000001",
-       "roleId": "b2000000-0000-4000-8000-000000000001"
+       "workspaceId": "c1000001-0000-4000-8000-000000000001",
+       "roleId": "b2000001-0000-4000-8000-000000000001"
       },
       "operation_key": "eval:fixture-381",
       "contract_version": "agent_contact_v1",
-      "receiver_job_id": "e2100000-0000-4000-8000-000000000381",
+      "receiver_job_id": "e2100381-0000-4000-8000-000000000381",
       "receiver_kind": "career",
       "created_at": "@-6d",
       "cancelled_at": null,
@@ -4461,8 +4501,8 @@
     ],
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000381",
-      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "id": "e3000381-0000-4000-8000-000000000381",
+      "talent_id": "a1000023-0000-4000-8000-000000000023",
       "file_name": "Greenloop_처우확정서.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4482,8 +4522,8 @@
       "updated_at": "@-1d"
      },
      {
-      "id": "e3000000-0000-4000-8000-000000000382",
-      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "id": "e3000382-0000-4000-8000-000000000382",
+      "talent_id": "a1000023-0000-4000-8000-000000000023",
       "file_name": "Greenloop_처우확정서_서명본.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4520,8 +4560,8 @@
    "tables": {
     "talent_documents": [
      {
-      "id": "e3000000-0000-4000-8000-000000000391",
-      "talent_id": "a1000000-0000-4000-8000-000000000024",
+      "id": "e3000391-0000-4000-8000-000000000391",
+      "talent_id": "a1000024-0000-4000-8000-000000000024",
       "file_name": "본사 프로젝트 리드 제안 메일.pdf",
       "kind": "document",
       "origin_type": "user_upload",
@@ -4541,8 +4581,8 @@
       "updated_at": "@-12d"
      },
      {
-      "id": "e3000000-0000-4000-8000-000000000392",
-      "talent_id": "a1000000-0000-4000-8000-000000000024",
+      "id": "e3000392-0000-4000-8000-000000000392",
+      "talent_id": "a1000024-0000-4000-8000-000000000024",
       "file_name": "다온커머스_처우제안서.pdf",
       "kind": "document",
       "origin_type": "user_upload",

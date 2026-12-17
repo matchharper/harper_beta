@@ -74,7 +74,7 @@ function adminFor(rows:RoleEvaluation[],{privateIds=[],talentIds=[],storedRun=nu
     company_readable_role_evaluations_v1:rows.map(row=>({...row,role_id:role,company_workspace_id:workspace})),
     talent_users:ids.map(user_id=>({user_id,deleted_at:null,name:user_id,created_at:'2026-10-22T01:00:00Z'})),
     talent_experiences:[],talent_educations:[],
-    talent_setting:ids.map(user_id=>({user_id,is_onboarding_done:true,profile_visibility:privateIds.includes(user_id)?'dont_share':'open_to_matches',get_internal_recommendation:true,blocked_companies:[]})),
+    talent_setting:ids.map(user_id=>({user_id,is_onboarding_done:true,profile_visibility:privateIds.includes(user_id)?'dont_share':'open_to_matches',blocked_companies:[]})),
     talent_progress:progress,company_intro_candidates:intros,talent_opportunity_recommendation:recommendations,talent_opportunity_tag:tags,
   };
   return {queries,rpc:async(name:string)=>({data:name==='company_role_search_inventory_v1'?{shareable:ids.length,unassessed:0,newUnassessed:0}:name==='company_first_pair_is_available_v1'?true:'v1',error:null}),from(table:string){

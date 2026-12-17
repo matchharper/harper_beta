@@ -70,7 +70,7 @@ export async function readOrgCandidateDetail(args: CandidateReference): Promise<
   // above retain their existing visibility contract after preference changes.
   const [talentState, setting, workspace, candidateLinkIntroIds] = await Promise.all([
     admin.from("talent_users").select("user_id,deleted_at").eq("user_id", args.talentId).maybeSingle(),
-    admin.from("talent_setting").select("is_onboarding_done,profile_visibility,get_internal_recommendation,blocked_companies")
+    admin.from("talent_setting").select("is_onboarding_done,profile_visibility,blocked_companies")
       .eq("user_id", args.talentId).maybeSingle(),
     admin.from("company_workspace").select("company_name,published_name").eq("company_workspace_id", args.workspaceId).maybeSingle(),
     // 후보자 링크 (#1): a card from the candidate's own link, with their consent, for this company.

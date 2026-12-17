@@ -58,6 +58,11 @@ const CareerProfileMenu = ({
   onNavigate,
   onOpenSettings,
   onOpenProfile,
+  current = false,
+  triggerClassName: triggerClassNameProp,
+  avatarClassName,
+  nameClassName,
+  emailClassName,
 }: {
   profileImageUrl?: string | null;
   profileName: string;
@@ -68,8 +73,17 @@ const CareerProfileMenu = ({
   onNavigate?: (tab: CareerWorkspaceTab) => void;
   /** Adds 설정 as the last row of the account group, in place of a separate gear button. */
   onOpenSettings?: () => void;
+  /** The sidebar trigger's own look in another theme (theme B's rail and drawer); merged over this one's. */
+  triggerClassName?: string;
+  /** The sidebar avatar's own look in another theme; merged over this one's. */
+  avatarClassName?: string;
+  /** The sidebar trigger's name and email lines in another theme; merged over this one's. */
+  nameClassName?: string;
+  emailClassName?: string;
   /** Opens a full profile screen from the avatar instead of the dropdown. */
   onOpenProfile?: () => void;
+  /** The screen the avatar opens is in view (with onOpenProfile). */
+  current?: boolean;
 }) => {
   const t = useCareerT();
   // Theme B calls the person's profile 프로필 everywhere: its card in 자료, its page title and this menu.
@@ -236,6 +250,45 @@ const CareerProfileMenu = ({
     </>
   );
 
+  const sidebarTriggerBody = (
+    <>
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-1000-a10 bg-surface-inverse text-neutral-00",
+          sidebarCollapsed ? "size-7" : "size-8",
+          avatarClassName
+        )}
+      >
+        {avatarBody}
+      </span>
+      {!sidebarCollapsed && (
+        <span className="min-w-0 flex-1">
+          <span className={cn("block truncate text-sm font-medium", nameClassName)}>
+            {profileName}
+          </span>
+          <span className={cn("block truncate text-[12px] font-light text-neutral-soft", emailClassName)}>
+            {profileEmail}
+          </span>
+        </span>
+      )}
+    </>
+  );
+
+  if (onOpenProfile && isSidebar) {
+    return (
+      <MuteButton
+        variant="transparent"
+        aria-label={profileName}
+        aria-current={current ? "page" : undefined}
+        title={sidebarCollapsed ? profileName : undefined}
+        className={cn(triggerClassName, triggerClassNameProp)}
+        onClick={onOpenProfile}
+      >
+        {sidebarTriggerBody}
+      </MuteButton>
+    );
+  }
+
   if (onOpenProfile) {
     return (
       <BareButton
@@ -280,28 +333,9 @@ const CareerProfileMenu = ({
               variant="transparent"
               aria-label={"프로필 메뉴"}
               title={sidebarCollapsed ? profileName : undefined}
-              className={cn(triggerClassName, !isSidebar && "career-avatar")}
+              className={cn(triggerClassName, !isSidebar && "career-avatar", triggerClassNameProp)}
             >
-              <>
-                <span
-                  className={cn(
-                    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-1000-a10 bg-surface-inverse text-neutral-00",
-                    sidebarCollapsed ? "size-7" : "size-8"
-                  )}
-                >
-                  {avatarBody}
-                </span>
-                {!sidebarCollapsed && (
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {profileName}
-                    </span>
-                    <span className="block truncate text-[12px] font-light text-neutral-soft">
-                      {profileEmail}
-                    </span>
-                  </span>
-                )}
-              </>
+              {sidebarTriggerBody}
             </MuteButton>
           ) : (
             <BareButton

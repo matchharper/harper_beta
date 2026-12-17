@@ -15,10 +15,7 @@ import { cn } from "@/lib/utils";
 import { CareerSwipeRow } from "./CareerSwipeRow";
 import { useCareerWorkspaceNavigation } from "./CareerWorkspaceNavigationContext";
 import { useCareerFormPanel } from "./chat/CareerFormPanel";
-import {
-  useCareerChatActivityContext,
-  useCareerChatPanelContext,
-} from "./CareerChatPanelContext";
+import { useCareerChatActivityContext, useCareerConversationId } from "./CareerChatPanelContext";
 import {
   sortCareerActionItems,
   type CareerActionItem,
@@ -331,7 +328,7 @@ export function CareerActionItemsPanel({
   };
   const { sessionPending, chatAdmissionPending, inputMode } =
     useCareerChatActivityContext();
-  const { conversationId } = useCareerChatPanelContext();
+  const conversationId = useCareerConversationId();
   return (
     <section aria-label={t("career.tasks.title", "할 일")}>
       {items.isError && (

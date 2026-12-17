@@ -73,8 +73,10 @@ import { useRouter } from "next/router";
 import React from "react";
 import {
   careerTimelineMetaTextClassName,
-  careerTimelineTypographyStyle,
+  useCareerTimelineTypography,
 } from "./careerTimelineTypography";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import { DOTS_CHAT } from "../dots/dotsChat";
 import { OnboardingCompletionNotice } from "./elements/OnboardingCompletionNotice";
 import { OnboardingCompletionWrapup } from "./elements/OnboardingCompletionWrapup";
 import { OpportunityPreviewCards } from "./elements/OpportunityPreviewCards";
@@ -100,7 +102,6 @@ import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/docu
 
 const BOTTOM_THRESHOLD_PX = 120;
 const TIMELINE_SCROLL_STYLE: React.CSSProperties = {
-  ...careerTimelineTypographyStyle,
   paddingBottom: "var(--career-timeline-bottom-padding, 192px)",
   scrollPaddingBottom: "var(--career-timeline-bottom-padding, 192px)",
 };
@@ -281,6 +282,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
   onReactToMessage,
 }: TimelineMessageRowProps) {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const isUser = message.role === "user";
   const { latestStatus, textLogs } = useMemo(
     () => splitRecommendJobPostingStatusLogs(thinkingLogs),
@@ -361,7 +363,12 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
       data-career-message-role={message.role}
       data-career-input-pending={isUser ? Boolean(message.inputPending) : undefined}
       aria-busy={isUser && message.inputPending ? true : undefined}
-      className={cn("group relative flex flex-col gap-2", isUser && "career-user-message", startsNewSpeaker && "mt-3")}
+      className={cn(
+        "group relative flex flex-col gap-2",
+        dots && [DOTS_CHAT.rows, DOTS_CHAT.messageRow],
+        isUser && "career-user-message",
+        startsNewSpeaker && "mt-3"
+      )}
     >
       {!isUser && (textLogs.length > 0 || message.workEvents || message.workStartedAt || message.workPending) && (
         <ThinkingLogPanel
@@ -762,6 +769,9 @@ const CareerTimelineSection = ({
 }: CareerTimelineSectionProps) => {
   const t = useCareerT();
   const friendly = useCareerWorkspaceUiStore(state => state.conversationVersion === "friendly");
+  const dots = useCareerDotsSkin();
+  const typography = useCareerTimelineTypography();
+  const timelineStyle = useMemo(() => ({ ...typography.style, ...TIMELINE_SCROLL_STYLE }), [typography.style]);
 
   const router = useRouter();
   const { m } = useMessages();
@@ -1055,14 +1065,17 @@ const CareerTimelineSection = ({
   const projectTurns = useMemo(() => createCareerTurnProjection(), [conversationId]);
   const [deletedReplyIds, setDeletedReplyIds] = useState<string[]>([]);
   const projectedMessages = useMemo(() => projectTurns(projectCareerInputDelivery(messages, workStatus.data), friendly ? undefined : workStatus.data, deletedReplyIds), [messages, workStatus.data, projectTurns, friendly, deletedReplyIds]);
+  // Read when a delete is asked for, so the handler every row holds does not change with each token.
+  const projectedMessagesRef = useRef(projectedMessages);
+  projectedMessagesRef.current = projectedMessages;
   const handleDeleteTimelineMessage = useCallback(async (messageId: string | number) => {
-    const replyId = projectedMessages.find(message => String(message.id) === String(messageId))?.workReplyId;
+    const replyId = projectedMessagesRef.current.find(message => String(message.id) === String(messageId))?.workReplyId;
     const deleted = await onDeleteMessage?.(messageId);
     if (deleted && replyId) {
       setDeletedReplyIds(ids => [...ids, replyId]);
     }
     return Boolean(deleted);
-  }, [onDeleteMessage, projectedMessages]);
+  }, [onDeleteMessage]);
   // The signup screen's first message (profile_submit, a greeting sent for them) opens the conversation like any of theirs.
   const timelineMessages = projectedMessages;
   const hasTimelineMessages = timelineMessages.length > 0;
@@ -1319,10 +1332,10 @@ const CareerTimelineSection = ({
     return (
       <div
         data-career-timeline
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent"
-        style={TIMELINE_SCROLL_STYLE}
+        className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent", typography.className)}
+        style={timelineStyle}
       >
-        <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-4 px-5 py-1", friendly && "md:px-8")}>
+        <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-4 px-5 py-1", friendly && "md:px-8", dots && DOTS_CHAT.rows)}>
           <div className="mt-1 flex flex-col gap-2">
             <CareerMessageBubble
               message={{
@@ -1440,8 +1453,8 @@ const CareerTimelineSection = ({
       ref={scrollRef}
       data-career-timeline
       onScroll={handleTimelineScroll}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent"
-      style={TIMELINE_SCROLL_STYLE}
+      className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent", typography.className)}
+      style={timelineStyle}
     >
       {hasOlderMessages && (
         <div ref={historyStartRef} className="pointer-events-none relative h-px">
@@ -1461,7 +1474,7 @@ const CareerTimelineSection = ({
           )}
         </div>
       )}
-      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1")}>
+      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1", dots && DOTS_CHAT.rows)}>
         {sessionPending && !hasTimelineMessages && (
           <div className="flex min-h-[52vh] items-center justify-center">
             <FaceLoading

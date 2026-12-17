@@ -2,12 +2,12 @@ import {
   isCareerTextChatModelId,
   resolveCareerTextChatModel,
 } from "@/lib/career/textChatModelConfig";
-import { CLAUDE_HAIKU_MODEL, GPT_61_TERRA_MODEL } from "@/lib/llm/modelConfig";
+import { CLAUDE_HAIKU_MODEL, GPT_61_TERRA_MODEL, OPENROUTER_GEMINI_38_FLASH_MODEL } from "@/lib/llm/modelConfig";
 import { isOpsEmailTest } from "./opsTest";
 import { asObject, type EmailRow } from "./types";
 
-/** Harper's email replies run on Haiku 5.5 at effort high (2026-11-27), apart from the chat default. */
-export const EMAIL_ASSISTANT_MODEL = CLAUDE_HAIKU_MODEL;
+/** Harper's email replies run on Gemini 3.8 Flash low (2026-12-17; Haiku 5.5 at effort high from 2026-11-27). */
+export const EMAIL_ASSISTANT_MODEL: string = `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`;
 
 export function emailAssistantModel(job?: EmailRow) {
   const override = job && isOpsEmailTest(job)

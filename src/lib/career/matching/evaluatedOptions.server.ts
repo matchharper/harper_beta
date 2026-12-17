@@ -21,12 +21,17 @@ export type EvaluatedRole = {
   title: string | null;
   companyName: string | null;
   companyLogoUrl: string | null;
+  /** The posting's company, so the list can show a company's postings together. */
+  companyWorkspaceId: string | null;
   companyDbId: number | null;
   companyFoundedYear: number | null;
   companyHeadcount: EvaluatedHeadcount | null;
   /** Every name the company is listed under (LinkedIn, job sites), so a search in either language finds it. */
   companyNames: string | null;
   location: string | null;
+  /** ISO country of the posting, and when it was posted, for the page's filters. */
+  countryCode: string | null;
+  postedAt: string | null;
   recommended: boolean;
   feedback: string | null;
 };
@@ -58,6 +63,8 @@ type Row = {
   company_workspace_id: string;
   title: string | null;
   location_text: string | null;
+  posted_at: string | null;
+  country_code: string | null;
   company_name: string | null;
   logo_url: string | null;
   company_db_logo: string | null;
@@ -143,7 +150,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       order by coalesce(c.role_id::text, 'company:' || c.company_workspace_id::text), c.latest_score desc
     )
     select p.role_id, w.company_workspace_id,
-      r.name as title, r.location_text,
+      r.name as title, r.location_text, r.posted_at, r.country_code,
       coalesce(nullif(trim(w.published_name), ''), w.company_name) as company_name, w.logo_url, cd.logo as company_db_logo, w.company_db_id,
       t.id as recommendation_id, t.feedback
     from pool p
@@ -188,11 +195,14 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       title: row.title,
       companyName: row.company_name,
       companyLogoUrl: logoOf(row),
+      companyWorkspaceId: row.company_workspace_id ?? null,
       companyDbId: row.company_db_id,
       companyFoundedYear: Number(fact?.founded_year) || null,
       companyHeadcount: headcountOf(fact),
       companyNames: fact?.names ?? null,
       location: row.location_text,
+      countryCode: row.country_code,
+      postedAt: row.posted_at,
       recommended: Boolean(row.recommendation_id),
       feedback: row.feedback ?? null,
     };

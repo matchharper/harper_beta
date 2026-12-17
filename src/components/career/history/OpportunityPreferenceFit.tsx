@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { cn } from "@/lib/utils";
 import { Tooltips } from "@/components/ui/tooltip";
+import { dotsText } from "../dots/DotsText";
 
 const PREFERENCE_FIT_ICON: Record<CareerPreferenceFitKey, LucideIcon> = {
   next_scope: Briefcase,
@@ -68,19 +69,28 @@ const OpportunityPreferenceFit = ({
 
   if (variant === "plain") {
     return (
-      <dl className={cn("career-dots-detail-fit", className)}>
+      <dl className={cn("grid gap-2.5", className)}>
         {visibleItems.map((item) => (
           <div
             key={`${item.key}-${item.status}-${item.note}`}
+            className="group/fit flex flex-wrap gap-x-4 gap-y-0.5"
             data-status={item.status}
           >
-            <dt>
-              <span className="career-dots-detail-fit-mark" aria-hidden>
+            <dt className={dotsText("description", "flex h-6 flex-[0_0_132px] items-center gap-1.5")}>
+              <span
+                className={cn(
+                  "grid size-4 flex-none place-items-center [&>svg]:size-3.5",
+                  "group-data-[status=Satisfied]/fit:text-dots-positive",
+                  "group-data-[status=Neutral]/fit:text-dots-attention",
+                  "group-data-[status=Dissatisfied]/fit:text-critical"
+                )}
+                aria-hidden
+              >
                 {PREFERENCE_FIT_STATUS_META[item.status].label}
               </span>
               {item.label}
             </dt>
-            <dd>{item.note}</dd>
+            <dd className="min-w-0 flex-[1_1_260px] break-keep">{item.note}</dd>
           </div>
         ))}
       </dl>

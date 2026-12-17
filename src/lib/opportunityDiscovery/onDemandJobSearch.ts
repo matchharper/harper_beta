@@ -100,10 +100,7 @@ export type OnDemandJobSearchNoRunResult = {
   };
   newRunCreated: false;
   ok: boolean;
-  outcome:
-    | "external_recommendations_disabled"
-    | "enqueue_failed"
-    | "enqueue_status_unknown";
+  outcome: "enqueue_failed" | "enqueue_status_unknown";
   requestedRequest: {
     kind: "bulk";
     maxResults: number;
@@ -151,7 +148,6 @@ const ASYNC_RECEIPT_OUTCOMES = new Set<
   "active_same_request",
   "active_different_request",
   "stale_replaced",
-  "external_recommendations_disabled",
   "enqueue_failed",
   "enqueue_status_unknown",
 ]);
@@ -366,11 +362,6 @@ function getNoRunCopy(args: {
   const english = String(args.locale ?? "")
     .toLowerCase()
     .startsWith("en");
-  if (args.outcome === "external_recommendations_disabled") {
-    return english
-      ? "I did not schedule a search because external job recommendations are currently disabled. If you want to receive external roles again, tell me to turn them back on; after the setting is updated, I can schedule this search."
-      : "현재 외부 공고 추천 설정이 꺼져 있어 이번 검색은 접수하지 않았어요. 외부 공고를 다시 받고 싶다고 말씀해 주시면 먼저 설정을 켠 뒤, 같은 조건으로 검색을 접수하겠습니다.";
-  }
   if (args.outcome === "enqueue_status_unknown") {
     return english
       ? "I could not confirm whether the search request was registered. I did not immediately create another one to avoid a duplicate. If no search status appears, please send a new message shortly and ask again."
@@ -412,7 +403,7 @@ function buildNoRunResult(args: {
       reactivationExpected: false,
     },
     newRunCreated: false,
-    ok: args.outcome === "external_recommendations_disabled",
+    ok: false,
     outcome: args.outcome,
     requestedRequest: {
       kind: "bulk",
@@ -710,14 +701,6 @@ export async function enqueueOnDemandJobSearch(args: {
     admin: args.admin,
     userId: args.userId,
   });
-  if (setting?.get_external_recommendation === false) {
-    return buildNoRunResult({
-      locale: args.responseLocale,
-      maxResults: normalizedCount.maxResults,
-      outcome: "external_recommendations_disabled",
-      requestText,
-    });
-  }
   const { data: talent, error: talentError } = await args.admin
     .from("talent_users")
     .select("email")
@@ -769,9 +752,7 @@ export async function enqueueOnDemandJobSearch(args: {
       p_dedupe_key: dedupeKey,
       p_fingerprint: fingerprint,
       p_settings_snapshot: {
-        getExternalRecommendation: setting?.get_external_recommendation ?? true,
         profileVisibility: setting?.profile_visibility ?? null,
-        recommendationBatchSize: setting?.recommendation_batch_size ?? null,
       },
       p_talent_id: args.userId,
       p_target_recommendation_count: normalizedCount.maxResults,
@@ -808,14 +789,6 @@ export async function enqueueOnDemandJobSearch(args: {
 
   const rpcResult = (asRecord(data) ?? {}) as RpcResult;
   const rpcOutcome = String(rpcResult.outcome ?? "");
-  if (rpcOutcome === "external_recommendations_disabled") {
-    return buildNoRunResult({
-      locale: args.responseLocale,
-      maxResults: normalizedCount.maxResults,
-      outcome: "external_recommendations_disabled",
-      requestText,
-    });
-  }
   const outcome = rpcOutcome as OnDemandJobSearchOutcome;
   if (
     outcome !== "queued" &&

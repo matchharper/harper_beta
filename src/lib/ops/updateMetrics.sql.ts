@@ -889,14 +889,15 @@ order by visits.first_seen_at
 `;
 
 /**
- * For each talent who signed up in [$1, $2): when they were first connected (the /ops/metrics rule: a 대신 지원 that
- * was really submitted, or an introduction delivered to the company) and when they first applied (connected, a
- * 맡김 by the /ops/metrics rule, or their own '직접 지원했어요'). $4 / $5 are SUBMITTED_SENTENCE /
- * NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts). Talents who never applied have no row.
+ * For each talent who signed up in [$1, $2): when they were first connected (the /ops/metrics rule: a 'Harper와
+ * 지원하기' the talent confirmed and saw submitted, or an introduction delivered to the company) and when they first
+ * applied (connected, a 맡김 by the /ops/metrics rule, or their own '직접 지원했어요'). $4 / $5 are SUBMITTED_SENTENCE /
+ * NOT_SUBMITTED_SENTENCE and $6 / $7 APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL (talentMetricsOverview.server.ts).
+ * Talents who never applied have no row.
  */
 export const UPDATE_METRICS_CONNECTIONS_SQL = String.raw`
 with ${BASE_CTES},
-${applicationCtes({ submitted: "$4", notSubmitted: "$5" })},
+${applicationCtes({ submitted: "$4", notSubmitted: "$5", approval: "$6", notApproval: "$7" })},
 signups as materialized (
   select users.user_id
   from included_users users
@@ -904,7 +905,7 @@ signups as materialized (
     and users.created_at < $2::timestamptz
 ),
 steps as (
-  -- 연결 (the /ops/metrics rule): a submitted 대신 지원 or a delivered introduction.
+  -- 연결 (the /ops/metrics rule): a confirmed and submitted 'Harper와 지원하기' or a delivered introduction.
   select user_id, connected_at as at, true as connected from external_connections
   union all
   select user_id, connected_at, true from internal_connections

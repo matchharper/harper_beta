@@ -85,6 +85,8 @@ export type TalentDocumentResponse = {
   originType: string | null;
   originId: string | null;
   downloadUrl: string | null;
+  /** The first lines of a body kept as text, for a list's preview; null for files. */
+  previewText?: string | null;
 };
 
 export type TalentExtraItem = {
@@ -264,13 +266,9 @@ export type TalentSettingRow = {
   profile_visibility: TalentProfileVisibility;
   blocked_companies: string[];
   engagement_types: TalentNetworkEngagementOptionId[];
-  get_external_recommendation: boolean;
-  get_internal_recommendation: boolean;
   is_onboarding_done: boolean;
-  periodic_interval_days: number;
   preferred_locale: string | null;
   setting_locale: string | null;
-  recommendation_batch_size: number;
   status: "active" | "passive" | "stopped";
   created_at: string;
   updated_at: string;
@@ -289,4 +287,4 @@ export type TalentInsightRow = {
 export const TALENT_RESUME_BUCKET = "talent-resumes";
 export const TALENT_PENDING_QUESTION_PREFIX = "__PENDING_Q__::";
 export const TALENT_SETTING_SELECT_QUERY =
-  "user_id, profile_visibility, blocked_companies, engagement_types, get_external_recommendation, get_internal_recommendation, is_onboarding_done, periodic_interval_days, preferred_locale, setting_locale, recommendation_batch_size, status, created_at, updated_at";
+  "user_id, profile_visibility, blocked_companies, engagement_types, is_onboarding_done, preferred_locale, setting_locale, status, created_at, updated_at";

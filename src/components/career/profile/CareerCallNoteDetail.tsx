@@ -22,6 +22,7 @@ import { useMessages } from "@/i18n/useMessage";
 import { formatCareerDate } from "@/lib/career/dateFormat";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import Image from "next/image";
+import { DotsButton } from "../dots/CareerDotsControls";
 
 type CareerCallNoteDetailProps = {
   document?: CareerTalentDocument | null;
@@ -217,10 +218,8 @@ const CareerCallNoteDetail = ({
         {callNote ? (
           <CareerPanelActions>
             <div className="career-dots-doc-actions">
-              <BareButton
-                type="button"
-                className="career-dots-button"
-                data-variant="primary"
+              <DotsButton
+                variant="primary"
                 disabled={!onStartCallMode || callStartPending}
                 aria-busy={callStartPending || undefined}
                 onClick={handleResumeCall}
@@ -230,7 +229,7 @@ const CareerCallNoteDetail = ({
                   "career.profile.documents.call_note_resume",
                   "콜 이어서 하기"
                 )}
-              </BareButton>
+              </DotsButton>
             </div>
           </CareerPanelActions>
         ) : null}
@@ -255,14 +254,12 @@ const CareerCallNoteDetail = ({
                 "통화 기록을 불러오지 못했어요."
               )}
             </p>
-            <BareButton
-              type="button"
-              className="career-dots-button"
-              data-size="sm"
+            <DotsButton
+              size="sm"
               onClick={handleRetry}
             >
               {t("career.dots.document.retry", "다시 시도")}
-            </BareButton>
+            </DotsButton>
           </div>
         ) : callNote ? (
           <div className="career-dots-doc-sheet" data-call-note="">

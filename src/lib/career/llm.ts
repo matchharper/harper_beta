@@ -2,7 +2,7 @@ import { renderCareerImageMessages, type CareerDocumentImage } from "@/lib/talen
 import Anthropic from "@anthropic-ai/sdk";
 import { formatToolResultText } from "@/lib/llm/promptText";
 import { tracedLlmFetch } from "@/lib/llm/providerTrace";
-import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerTextAssistantModelOptions, isCareerTextChatModelId, type CareerTextChatModelId } from "./textChatModelConfig";
+import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerTextAssistantModelOptions, isCareerTextChatModelId, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import {
   runToolCall,
@@ -1701,15 +1701,65 @@ function withKeptReply<T extends {
   };
 }
 
+/**
+ * When the default chat model is not Claude and its call fails before the turn ran a tool or showed any text,
+ * the turn runs again on Claude Sonnet 5.5 low through the native Anthropic API (2026-12-17). Nothing happened
+ * yet, so running it again repeats nothing. After a tool ran, the error stands as before: a second run would
+ * repeat what the first did, and a saved transcript cannot move from one transport to the other.
+ */
+const PRIMARY_FAILURE_FALLBACK = resolveCareerTextChatModel(`${CLAUDE_MODEL}-low`);
+
+type FallbackArgs = {
+  abortSignal?: AbortSignal;
+  anthropicEffort?: AnthropicEffort | null;
+  chatCompletionReasoningEffort?: ChatCompletionReasoningEffort;
+  executeTool: (...args: any[]) => any;
+  modelConfig?: CareerAssistantModelConfig;
+  onAssistantMessage?: (...args: any[]) => any;
+  onTextDelta?: (delta: string) => void | Promise<void>;
+  primaryModel?: string;
+  toolRuntime?: CareerCapabilityRuntime;
+  usageLabel?: string;
+};
+
+async function withPrimaryFailureFallback<A extends FallbackArgs, T>(args: A, run: (args: A) => Promise<T>): Promise<T> {
+  const primary = args.toolRuntime?.resumedModel ?? args.primaryModel ?? (args.modelConfig ?? assistantModelConfig()).primaryModel;
+  if (args.toolRuntime?.resumedTransport || shouldUseAnthropicNativeMessages(primary)) return run(args);
+  let acted = false;
+  const tracked: A = {
+    ...args,
+    executeTool: (...callArgs: any[]) => { acted = true; return args.executeTool(...callArgs); },
+    ...(args.onTextDelta ? { onTextDelta: (delta: string) => { if (delta) acted = true; return args.onTextDelta!(delta); } } : {}),
+    ...(args.onAssistantMessage ? { onAssistantMessage: (...messageArgs: any[]) => { acted = true; return args.onAssistantMessage!(...messageArgs); } } : {}),
+  };
+  try {
+    return await run(tracked);
+  } catch (error) {
+    if (acted || isAbortLikeError(error) || args.abortSignal?.aborted || args.toolRuntime?.abortSignal?.aborted) throw error;
+    console.error("[career-chat:primary-failure-fallback]", {
+      error: error instanceof Error ? error.message : String(error),
+      fromModel: primary,
+      toModel: PRIMARY_FAILURE_FALLBACK.model,
+      usageLabel: args.usageLabel ?? null,
+    });
+    return run({
+      ...args,
+      primaryModel: PRIMARY_FAILURE_FALLBACK.model,
+      anthropicEffort: PRIMARY_FAILURE_FALLBACK.anthropicEffort ?? null,
+      chatCompletionReasoningEffort: undefined,
+    });
+  }
+}
+
 export async function runCareerChatAssistant(
   args: Parameters<typeof runCareerChatAssistantImpl>[0]
 ) {
   const closed = withKeptReply({ ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal });
   return closed.run(() => closed.args.toolRuntime
     ? closed.args.toolRuntime.runWithUsageContext(() =>
-        runCareerChatAssistantImpl(closed.args)
+        withPrimaryFailureFallback(closed.args, runCareerChatAssistantImpl)
       )
-    : runCareerChatAssistantImpl(closed.args));
+    : withPrimaryFailureFallback(closed.args, runCareerChatAssistantImpl));
 }
 
 async function runCareerChatAssistantImpl(args: {
@@ -2321,9 +2371,9 @@ export async function runCareerChatAssistantStream(
   const closed = withKeptReply({ ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal });
   return closed.run(() => closed.args.toolRuntime
     ? closed.args.toolRuntime.runWithUsageContext(() =>
-        runCareerChatAssistantStreamImpl(closed.args)
+        withPrimaryFailureFallback(closed.args, runCareerChatAssistantStreamImpl)
       )
-    : runCareerChatAssistantStreamImpl(closed.args));
+    : withPrimaryFailureFallback(closed.args, runCareerChatAssistantStreamImpl));
 }
 
 async function runCareerChatAssistantStreamImpl(args: {

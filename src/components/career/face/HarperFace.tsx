@@ -399,31 +399,41 @@ export function runFaceRig(element: Element, rig: FaceRig) {
 
 /** Draws a pose as the flat face, by moving the parts of the drawing above. */
 function flatPainter(e: Parts) {
+  // A face at rest only breathes: most parts keep their values frame after frame, and writing an attribute again,
+  // even unchanged, makes the browser restyle that part. Each value is written only when it changes.
+  const written = new WeakMap<Element, Record<string, string>>();
+  const set = (element: Element, name: string, value: string) => {
+    let values = written.get(element);
+    if (!values) written.set(element, (values = {}));
+    if (values[name] === value) return;
+    values[name] = value;
+    element.setAttribute(name, value);
+  };
   return ({ now, reduced, at: P }: FacePose) => {
     const breath = reduced ? 0 : Math.sin((now / 3600) * Math.PI * 2) * 0.3;
     const ex = P("ex"), ey = P("ey"), lid = clamp(P("lid"), 0, 1), happy = clamp(P("happy"), 0, 1);
-    e.root.setAttribute("transform", `translate(${f2(P("hx"))} ${f2(P("hy") + breath)}) rotate(${f2(P("hr"))} 23 26) translate(23 26) scale(${f2(P("sx"))} ${f2(P("sy"))}) translate(-23 -26)`);
+    set(e.root, "transform", `translate(${f2(P("hx"))} ${f2(P("hy") + breath)}) rotate(${f2(P("hr"))} 23 26) translate(23 26) scale(${f2(P("sx"))} ${f2(P("sy"))}) translate(-23 -26)`);
     const ry = String(f2(Math.max(0.45, 4.5 * (1 - lid))));
     const cy = String(f2(12.67 + lid * 1.3));
-    e.eL.setAttribute("ry", ry); e.eR.setAttribute("ry", ry); e.eL.setAttribute("cy", cy); e.eR.setAttribute("cy", cy);
-    e.eyes.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)})`);
-    e.eyes.setAttribute("opacity", String(f2(1 - happy)));
-    e.happy.setAttribute("opacity", String(f2(happy)));
-    e.happy.setAttribute("transform", `translate(${f2(ex * 0.8)} ${f2(ey * 0.6 - (1 - happy) * 1.5)})`);
-    e.bL.setAttribute("transform", `translate(${f2(ex * 0.55)} ${f2(ey * 0.3 + P("bLy"))}) rotate(${f2(P("bLr"))} 10 3.5)`);
-    e.bR.setAttribute("transform", `translate(${f2(ex * 0.55)} ${f2(ey * 0.3 + P("bRy"))}) rotate(${f2(P("bRr"))} 36 3.5)`);
-    e.nose.setAttribute("transform", `translate(${f2(ex * 0.45)} ${f2(ey * 0.25)})`);
+    set(e.eL, "ry", ry); set(e.eR, "ry", ry); set(e.eL, "cy", cy); set(e.eR, "cy", cy);
+    set(e.eyes, "transform", `translate(${f2(ex)} ${f2(ey)})`);
+    set(e.eyes, "opacity", String(f2(1 - happy)));
+    set(e.happy, "opacity", String(f2(happy)));
+    set(e.happy, "transform", `translate(${f2(ex * 0.8)} ${f2(ey * 0.6 - (1 - happy) * 1.5)})`);
+    set(e.bL, "transform", `translate(${f2(ex * 0.55)} ${f2(ey * 0.3 + P("bLy"))}) rotate(${f2(P("bLr"))} 10 3.5)`);
+    set(e.bR, "transform", `translate(${f2(ex * 0.55)} ${f2(ey * 0.3 + P("bRy"))}) rotate(${f2(P("bRr"))} 36 3.5)`);
+    set(e.nose, "transform", `translate(${f2(ex * 0.45)} ${f2(ey * 0.25)})`);
     const curve = P("curve"), open = clamp(P("open"), 0, 1.2), center = 40.6 + 6.4 * curve;
-    e.mouth.setAttribute("d", `M16.4 42.4 Q27.5 ${f2(center - open * 4.6)} 36.1 38.8 Q27.5 ${f2(center + open * 5.6)} 16.4 42.4Z`);
-    e.mouth.setAttribute("transform", `translate(${f2(ex * 0.4)} ${f2(ey * 0.2)})`);
+    set(e.mouth, "d", `M16.4 42.4 Q27.5 ${f2(center - open * 4.6)} 36.1 38.8 Q27.5 ${f2(center + open * 5.6)} 16.4 42.4Z`);
+    set(e.mouth, "transform", `translate(${f2(ex * 0.4)} ${f2(ey * 0.2)})`);
     const glasses = P("glasses"), laptop = P("laptop"), headset = P("headset");
-    e.gl.setAttribute("transform", `translate(${f2(ex * 0.75)} ${f2(ey * 0.4 - (1 - glasses) * 9)})`);
-    e.gl.setAttribute("opacity", String(f2(clamp(glasses * 1.3, 0, 1))));
-    e.lap.setAttribute("transform", `translate(0 ${f2((1 - laptop) * 26 + P("lj"))})`);
-    e.lap.setAttribute("opacity", String(f2(clamp(laptop * 1.6, 0, 1))));
-    e.hs.setAttribute("transform", `translate(${f2(ex * 0.25)} ${f2(-(1 - headset) * 10)})`);
-    e.hs.setAttribute("opacity", String(f2(clamp(headset * 1.5, 0, 1))));
-    for (const key of ["dots", "zzz", "spark", "sweat", "waves"] as const) e[key].setAttribute("opacity", String(f2(clamp(P(key), 0, 1))));
+    set(e.gl, "transform", `translate(${f2(ex * 0.75)} ${f2(ey * 0.4 - (1 - glasses) * 9)})`);
+    set(e.gl, "opacity", String(f2(clamp(glasses * 1.3, 0, 1))));
+    set(e.lap, "transform", `translate(0 ${f2((1 - laptop) * 26 + P("lj"))})`);
+    set(e.lap, "opacity", String(f2(clamp(laptop * 1.6, 0, 1))));
+    set(e.hs, "transform", `translate(${f2(ex * 0.25)} ${f2(-(1 - headset) * 10)})`);
+    set(e.hs, "opacity", String(f2(clamp(headset * 1.5, 0, 1))));
+    for (const key of ["dots", "zzz", "spark", "sweat", "waves"] as const) set(e[key], "opacity", String(f2(clamp(P(key), 0, 1))));
   };
 }
 

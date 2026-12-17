@@ -1,7 +1,7 @@
 # Settling the direction with real examples
 
 **When:** you have a picture of who they want, and you aren't sure it is theirs. Reactions to concrete people surface criteria no question will.
-**Look at:** what is least certain in the brief and in what you wrote the company wants on each criterion, and public profiles that stand in different places exactly there.
+**Look at:** what is least certain in the brief and in what you wrote of how much each criterion counts here, and public profiles that stand in different places exactly there.
 
 This is not bringing candidates. You are asking "is this the kind of person?", so that a profile the company likes is an answer about direction and not a promise you may have to take back. That only holds if the company reads it that way, so say it before the first name, in plain words:
 - you guessed they would like people of this kind and brought a few to check the direction;

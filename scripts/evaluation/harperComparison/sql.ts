@@ -375,6 +375,31 @@ export class SqlSide {
     await this.db.exec("set session_replication_role = replica");
     try { await this.pushRows(admin); }
     finally { await this.db.exec("set session_replication_role = origin"); }
+    await this.fillDerived();
+  }
+
+  /**
+   * Tables production keeps from company_roles by trigger, which the replica copy skipped: role_search is what every
+   * posting search reads, so without it each search came back with no postings (12/17 model comparison). Filled the
+   * way production backfills it (role_search_fill, migration 20261130190000), one role-id prefix at a time.
+   */
+  private async fillDerived() {
+    const exists = await this.db.query<{ ok: boolean }>("select to_regclass('public.role_search') is not null as ok");
+    if (!exists.rows[0]?.ok || !this.schema.functions.has("role_search_fill")) return;
+    for (const name of ["external_role_has_type", "role_search_fill"]) if (!this.functions.has(name)) {
+      await this.replaceFunction(name).catch(error => this.errors.push(`replace ${name}: ${error.message}`));
+      this.functions.add(name);
+    }
+    // The fill reads the keyword vector the posting writers keep; a store copied without it gets it as push makes it.
+    if (!this.columns.get("company_roles")?.has("opportunity_search_tsv")) {
+      await this.db.exec(`alter table public.company_roles add column if not exists opportunity_search_tsv tsvector;
+        update public.company_roles set opportunity_search_tsv=to_tsvector('simple',coalesce(name,'')||' '||coalesce(description,'')||' '||coalesce(location_text,''))`)
+        .then(() => this.columns.get("company_roles")?.set("opportunity_search_tsv", "tsvector"))
+        .catch(error => this.errors.push(`company_roles keyword vector: ${error.message}`));
+    }
+    await this.db.exec("delete from public.role_search");
+    for (const prefix of "0123456789abcdef")
+      await this.db.query("select public.role_search_fill($1)", [prefix]).catch(error => this.errors.push(`role_search fill ${prefix}: ${error.message}`));
   }
 
   private async pushRows(admin: EvalAdmin) {

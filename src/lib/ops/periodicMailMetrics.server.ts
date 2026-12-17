@@ -38,6 +38,13 @@ export const CHAT_MESSAGE_TYPES = [
 /** Harper가 search_opportunities를 부를 때마다 남는 로그(사람·시각만 있고 실행 ID는 없다). */
 export const SEARCH_LOG_TYPE = buildTalentToolUsageLogType("search_opportunities");
 
+/**
+ * Career 메일 수신 거부: 메일의 수신 거부 링크가 Harper 정기 실행을 일시 중지한 변경(careerEmailSubscription.server.ts).
+ * 별칭 o인 talent_external_operations 줄에 붙이는 조건이다.
+ */
+export const EMAIL_UNSUBSCRIBE_PAUSE_SQL = `o.kind = 'career_schedule_mutation' and o.status = 'completed'
+  and o.request ->> 'action' = 'pause' and o.request ->> 'reason' = 'email unsubscribe'`;
+
 export const INCLUDED_USERS_SQL = `
   select u.user_id
   from public.talent_users u
@@ -101,10 +108,10 @@ events as materialized (
   where e.direction = 'inbound' and e.mail_type = 'inbound_reply' and e.occurred_at >= $1::timestamptz
 
   union all
-  select s.user_id, s.career_email_unsubscribed_at, 'unsubscribe'
-  from public.talent_setting s
+  select o.user_id, o.created_at, 'unsubscribe'
+  from public.talent_external_operations o
   join mailed_users using (user_id)
-  where s.career_email_unsubscribed_at >= $1::timestamptz
+  where ${EMAIL_UNSUBSCRIBE_PAUSE_SQL} and o.created_at >= $1::timestamptz
 )`;
 
 const WINDOWS = PERIODIC_MAIL_REACTION_WINDOWS.map(Number);

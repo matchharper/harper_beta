@@ -121,9 +121,9 @@ export const tw = {
     "data-[scrolled=true]:backdrop-blur-[24px] data-[scrolled=true]:backdrop-saturate-[1.6]",
   ].join(" "),
   navLink: [
-    `inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-pub-ink/75 transition-colors duration-180 ${EASE}`,
-    "hover:bg-pub-ink/[0.045] hover:text-pub-ink",
-    "data-[open=true]:bg-pub-ink/[0.045] data-[open=true]:text-pub-ink",
+    `inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-black transition-colors duration-180 ${EASE}`,
+    "hover:bg-pub-ink/[0.045]",
+    "data-[open=true]:bg-pub-ink/[0.045]",
   ].join(" "),
   // 상단 바가 스크롤 뒤 자체 blur를 갖기 때문에 그 안의 메뉴는 뒤를 흐리게 할 수 없다. 불투명한 흰 바탕을 쓴다.
   navMenu: [

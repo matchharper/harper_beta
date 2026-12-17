@@ -12,6 +12,23 @@ const PanelPageContext = createContext<HTMLElement | null>(null);
  */
 export function CareerPanelPageHost({ children }: { children: ReactNode }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
+  // The scroller says when a page is open (`data-career-panel-page-open`), so the rule that hides the rest names it
+  // directly; a `:has()` with no subject of its own would be tested against every element on every change.
+  useLayoutEffect(() => {
+    const scroller = host?.parentElement;
+    if (!host || !scroller || typeof MutationObserver === "undefined") return;
+    const mark = () => {
+      if (host.childNodes.length) scroller.setAttribute("data-career-panel-page-open", "");
+      else scroller.removeAttribute("data-career-panel-page-open");
+    };
+    mark();
+    const observer = new MutationObserver(mark);
+    observer.observe(host, { childList: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeAttribute("data-career-panel-page-open");
+    };
+  }, [host]);
   return (
     <PanelPageContext.Provider value={host}>
       {children}

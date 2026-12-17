@@ -1,19 +1,26 @@
-import { Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useIsMobile } from "@/hooks/useMediaQuery";
 import { HarperFace } from "@/components/career/face/HarperFace";
-import { BareButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
-import { useMessages } from "@/i18n/useMessage";
-import { formatRelativeTime } from "@/lib/utils";
-import { useCareerChatPanelContext } from "../CareerChatPanelContext";
-import { useCareerProfileContext } from "../CareerSidebarContext";
+import { useMessages, type Locale } from "@/i18n/useMessage";
+import { cn, formatRelativeTime } from "@/lib/utils";
+import { useCareerChatActions } from "../CareerChatPanelContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import type { CareerHistoryOpportunity } from "../types";
 import CareerDotsOpportunityCard, {
   type CareerDotsOpportunityActions,
 } from "./CareerDotsOpportunityCard";
 import { DotsListItem } from "./opportunities/DotsListItem";
+import { DotsButton } from "./CareerDotsControls";
+import { dotsText } from "./DotsText";
+import {
+  DOTS_LIST,
+  DOTS_RECOMMENDED_PAGE,
+  DOTS_RECOMMENDED_UNHUNG,
+  DotsEmpty,
+  DotsLoadMore,
+} from "./opportunities/DotsFeed";
 
 type Props = CareerDotsOpportunityActions & {
   hasMore?: boolean;
@@ -41,10 +48,39 @@ const byAnswerOrder = (
   Number(isInternalItem(right)) - Number(isInternalItem(left)) ||
   Date.parse(right.recommendedAt) - Date.parse(left.recommendedAt);
 
+const dayStart = (time: number) => {
+  const date = new Date(time);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+};
+
+/** The day a recommendation came, as a phone's list names it between items: 오늘, 어제, a weekday this week, a date. */
+function dayHeading(time: number, locale: Locale) {
+  const language = locale === "ko" ? "ko" : "en";
+  const days = Math.round((dayStart(Date.now()) - dayStart(time)) / 86_400_000);
+  const date = new Date(time);
+  const words =
+    days <= 1
+      ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(-Math.max(days, 0), "day")
+      : days < 7
+        ? new Intl.DateTimeFormat(language, { weekday: "long" }).format(date)
+        : new Intl.DateTimeFormat(language, {
+            month: "long",
+            day: "numeric",
+            ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const }),
+          }).format(date);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A phone's list: the name of the group that starts here, outside the items. */
+const GROUP_HEADING = dotsText("overline", "pt-6 pb-0.5 first:pt-1");
+
 /**
  * Theme B's 새 추천: every recommendation still waiting for an answer, in one list like muse.ai's feed. Companies
  * waiting on an answer come first, then Harper's picks from the newest; when each came is on the item itself, so
- * older ones are not put away under a fold. While Harper is searching, one line above the list says so.
+ * older ones are not put away under a fold. On a phone the items drop their time and the list names the day between
+ * them instead (the companies waiting on an answer under one name of their own). While Harper is searching, one line
+ * above the list says so.
  */
 export default function CareerDotsRecommendedList({
   hasMore = false,
@@ -59,7 +95,38 @@ export default function CareerDotsRecommendedList({
   ...actions
 }: Props) {
   const t = useCareerT();
+  const { locale } = useMessages();
+  const phone = useIsMobile();
   const sorted = useMemo(() => [...items].sort(byAnswerOrder), [items]);
+  const rows: ReactNode[] = [];
+  let group: string | null = null;
+  sorted.forEach((item, index) => {
+    if (phone) {
+      const internal = isInternalItem(item);
+      const time = Date.parse(item.recommendedAt);
+      const key = internal ? "internal" : String(dayStart(time));
+      if (key !== group) {
+        group = key;
+        rows.push(
+          <li key={`day:${key}`} className={GROUP_HEADING} role="presentation">
+            {internal
+              ? t("career.history.new_opportunity_list.internal_connection_label", "Harper 연결")
+              : dayHeading(time, locale)}
+          </li>
+        );
+      }
+    }
+    rows.push(
+      <DotsListItem key={item.id} enter="rise" index={index} opportunityId={item.id}>
+        <CareerDotsOpportunityCard
+          item={item}
+          pending={Boolean(pendingOpportunityIds?.has(item.id))}
+          phone={phone}
+          {...actions}
+        />
+      </DotsListItem>
+    );
+  });
 
   if (!items.length && !(totalCount ?? 0)) {
     return (
@@ -72,9 +139,12 @@ export default function CareerDotsRecommendedList({
   }
 
   return (
-    <div className="career-dots-recommended">
+    <div className={DOTS_RECOMMENDED_PAGE}>
       {searching ? (
-        <p className="career-dots-opp-searching" role="status">
+        <p
+          className={dotsText("description", cn("mb-2 flex items-center gap-2", DOTS_RECOMMENDED_UNHUNG))}
+          role="status"
+        >
           <HarperFace state="browsing" size={20} compact />
           {t(
             "career.dots.opportunities.searching",
@@ -83,23 +153,8 @@ export default function CareerDotsRecommendedList({
         </p>
       ) : null}
       {/* The list stays mounted when its last item is answered, so that item still folds away. */}
-      <ul className="career-dots-opp-list">
-        <AnimatePresence>
-          {sorted.map((item, index) => (
-            <DotsListItem
-              key={item.id}
-              enter="rise"
-              index={index}
-              opportunityId={item.id}
-            >
-              <CareerDotsOpportunityCard
-                item={item}
-                pending={Boolean(pendingOpportunityIds?.has(item.id))}
-                {...actions}
-              />
-            </DotsListItem>
-          ))}
-        </AnimatePresence>
+      <ul className={DOTS_LIST}>
+        <AnimatePresence>{rows}</AnimatePresence>
       </ul>
       {hasMore && onLoadMore ? (
         <LoadMore loading={loadingMore} onLoadMore={onLoadMore} />
@@ -115,7 +170,6 @@ function LoadMore({
   loading: boolean;
   onLoadMore: () => void;
 }) {
-  const t = useCareerT();
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -129,20 +183,7 @@ function LoadMore({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [loading, onLoadMore]);
-  return (
-    <div ref={sentinelRef} className="career-dots-load-more">
-      <BareButton
-        type="button"
-        className="career-dots-button"
-        data-variant="ghost"
-        disabled={loading}
-        onClick={onLoadMore}
-      >
-        {loading ? <Loader2 aria-hidden className="animate-spin" /> : null}
-        {t("career.dots.opportunities.more", "더 보기")}
-      </BareButton>
-    </div>
-  );
+  return <DotsLoadMore ref={sentinelRef} loading={loading} onLoadMore={onLoadMore} />;
 }
 
 /**
@@ -160,8 +201,8 @@ export function CareerDotsRecommendedEmpty({
 }) {
   const t = useCareerT();
   const { locale } = useMessages();
-  const { talentPreferences } = useCareerProfileContext();
-  const { onSendChatMessage } = useCareerChatPanelContext();
+  // The chat's actions, not the whole chat context, which changes with every streamed word.
+  const { onSendChatMessage } = useCareerChatActions();
   const navigation = useCareerWorkspaceNavigation();
   const lastSearchAgo = formatRelativeTime(lastSearchAt, locale);
   const suggestions = notStarted
@@ -203,47 +244,33 @@ export function CareerDotsRecommendedEmpty({
         : null;
 
   return (
-    <section className="career-dots-opp-empty">
-      <HarperFace
-        state={searching ? "browsing" : notStarted ? "listening" : "idle"}
-        size={56}
-      />
-      <h2>{title}</h2>
-      {body ? <p>{body}</p> : null}
-      {!searching && talentPreferences?.getExternalRecommendation === false ? (
-        <p>
-          {t(
-            "career.history.new_opportunity_list.external_recommendations_off",
-            "직접 지원 기회 받기가 꺼져 있어요. Harper에게 요청하면 채용 페이지에서 지원할 수 있는 기회도 찾아드려요."
-          )}
-        </p>
-      ) : null}
+    <DotsEmpty
+      face={<HarperFace state={searching ? "browsing" : notStarted ? "listening" : "idle"} size={56} />}
+      title={title}
+      body={body}
+    >
       {notStarted ? (
-        <BareButton
-          type="button"
-          className="career-dots-button"
-          data-variant="primary"
+        <DotsButton
+          variant="primary"
           onClick={() => navigation?.openChat()}
         >
           {t("career.common.career_history_panel.11oeye3", "Harper와 대화하기")}
-        </BareButton>
+        </DotsButton>
       ) : !searching ? (
-        <div className="career-dots-opp-suggestions">
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
           {suggestions.map((text) => (
-            <BareButton
+            <DotsButton
               key={text}
-              type="button"
-              className="career-dots-button"
               onClick={() => {
                 void onSendChatMessage({ text });
                 navigation?.openChat();
               }}
             >
               {text}
-            </BareButton>
+            </DotsButton>
           ))}
         </div>
       ) : null}
-    </section>
+    </DotsEmpty>
   );
 }

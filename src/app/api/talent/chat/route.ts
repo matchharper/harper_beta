@@ -53,10 +53,6 @@ import {
   serializeTalentDocuments,
   toTalentMessageResponse,
 } from "@/lib/talentOnboarding/server";
-import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { TALENT_INTERVIEW_FINAL_STEP } from "@/lib/talentOnboarding/progress";
 import {
   TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST,
@@ -166,8 +162,9 @@ import {
 import { buildFirstTurnUploadedDocumentContext } from "@/lib/talentOnboarding/documentPromptContext";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { canUseCareerDevControls } from "@/lib/internalAccess";
+import { careerThemeExperimentArm } from "@/lib/career/themeExperiment";
 import { resolveCareerDevSkill } from "@/lib/career/devSkill";
-import { resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModelConfig";
+import { careerTextChatModelRecord, resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModelConfig";
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
 import { resolveCareerRequestBrowserServiceTier } from "@/lib/career/browserServiceTier.server";
 import { resolveCareerConversationVersion } from "@/lib/career/conversationVersion";
@@ -223,6 +220,8 @@ type Body = {
   textChatModel?: unknown;
   promptVariant?: unknown;
   conversationVersion?: unknown;
+  /** The chat on screen splits a reply into bubbles on [[bubble]] (theme B). */
+  messageBubbles?: unknown;
   recommendationPace?: unknown;
   decisionsModel?: unknown;
   devSkill?: unknown;
@@ -380,15 +379,7 @@ async function buildTalentProfileSnapshot(args: {
       engagementTypes: normalizeTalentEngagementTypes(
         setting?.engagement_types ?? []
       ),
-      getExternalRecommendation: setting?.get_external_recommendation ?? true,
-      getInternalRecommendation: true,
       isOnboardingDone: Boolean(setting?.is_onboarding_done),
-      periodicIntervalDays: normalizeTalentPeriodicIntervalDays(
-        setting?.periodic_interval_days
-      ),
-      recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-        setting?.recommendation_batch_size
-      ),
     },
     talentInsights: normalizedInsights,
     talentBrief: brief.map(toTalentContextResponse),
@@ -728,6 +719,9 @@ export async function POST(req: NextRequest) {
     const browserServiceTier = resolveCareerRequestBrowserServiceTier(req, user);
     const conversationVersion = resolveCareerConversationVersion(body.conversationVersion,
       requestChannel === "chat" && canUseCareerDevControls(user.email));
+    // Only theme B's users (staff who picked it, and its half of the theme A/B) see replies split into bubbles.
+    const messageBubbles = body.messageBubbles === true && requestChannel === "chat"
+      && (canUseCareerDevControls(user.email) || careerThemeExperimentArm(user) === "dots");
     const recommendationPace = resolveCareerRecommendationPace(body.recommendationPace,
       requestChannel === "chat" && canUseCareerDevControls(user.email));
     const decisionsModel = resolveCareerDecisionsModel(body.decisionsModel,
@@ -926,13 +920,14 @@ export async function POST(req: NextRequest) {
       const input = {
         p_user_id: user.id, p_conversation_id: conversationId, p_content: normalizedContent,
         p_message_type: userMessageType, p_is_mobile: isMobile,
-        p_payload: { ...initialCareerCapabilityPayload(capabilityMode), careerTextChatModel: textChatModel.model,
+        p_payload: { ...initialCareerCapabilityPayload(capabilityMode), ...careerTextChatModelRecord(textChatModel.model),
           careerBrowserServiceTier: browserServiceTier,
           careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id),
             ...(body.applyRequest === true && opportunityMentions.length ? { applyRequest: true } : {}),
             ...(exploreCard ? { exploreCard } : {}) },
           ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
           careerConversationVersion: conversationVersion, careerRecommendationPace: recommendationPace,
+          ...(messageBubbles ? { careerMessageBubbles: true } : {}),
           ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
           clientRequestId: body.clientRequestId ?? crypto.randomUUID(),
           ...(devSkill ? { careerDevSkill: devSkill } : {}),
@@ -1150,10 +1145,11 @@ export async function POST(req: NextRequest) {
             payload: {
               ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
               ...(trackCapabilities ? initialCareerCapabilityPayload(capabilityMode) : {}),
-              careerTextChatModel: textChatModel.model,
+              ...careerTextChatModelRecord(textChatModel.model),
               careerBrowserServiceTier: browserServiceTier,
               careerConversationVersion: conversationVersion,
               careerRecommendationPace: recommendationPace,
+              ...(messageBubbles ? { careerMessageBubbles: true } : {}),
               ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
               ...(devSkill ? { careerDevSkill: devSkill } : {}),
               ...(selectedMatchingId ? { selectedMatchingId } : {}),
@@ -1206,10 +1202,11 @@ export async function POST(req: NextRequest) {
       const storedPayload = (insertedUserMessage as TalentMessageRow).payload;
       const payload = {
         ...(storedPayload && typeof storedPayload === "object" && !Array.isArray(storedPayload) ? storedPayload : {}),
-        careerTextChatModel: textChatModel.model,
+        ...careerTextChatModelRecord(textChatModel.model),
         careerBrowserServiceTier: browserServiceTier,
         careerConversationVersion: conversationVersion,
         careerRecommendationPace: recommendationPace,
+        ...(messageBubbles ? { careerMessageBubbles: true } : {}),
         ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
         ...(body.clientRequestId ? { clientRequestId: body.clientRequestId } : {}),
         careerPromptExperiment: promptExperiment ?? null,
@@ -1329,21 +1326,8 @@ export async function POST(req: NextRequest) {
       : ("not_connected" as const);
     let toolDefinitions = toolSelection.tools;
     const currentPreferences = {
-      getExternalRecommendation:
-        talentSetting?.get_external_recommendation ?? true,
-      periodicIntervalDays: talentSetting
-        ? normalizeTalentPeriodicIntervalDays(
-            talentSetting.periodic_interval_days
-          )
-        : null,
       preferredLocale: responseLocale,
       profileVisibility: talentSetting?.profile_visibility ?? null,
-      recommendationBatchSize: talentSetting
-        ? normalizeTalentRecommendationBatchSize(
-            talentSetting.recommendation_batch_size
-          )
-        : null,
-      talentSettingStatus: talentSetting?.status ?? null,
     };
     const serializedActiveRun = serializeOpportunityRun(activeRun);
     const opportunityStatus = activeRun

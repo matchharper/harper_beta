@@ -103,10 +103,10 @@ export function AuthPersonaGate({
       <main
         className={cn(
           "flex min-h-svh items-center justify-center",
-          // Career and company screens open on the sky canvas; their own loaders continue on it.
+          // Career and company screens open on the loading background their own loaders continue on.
           router.pathname.startsWith("/career") ||
             router.pathname.startsWith("/org")
-            ? "career-sky-canvas"
+            ? "bg-dots-page"
             : "bg-bg-default"
         )}
       >

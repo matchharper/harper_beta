@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
+import { readPeriodicContact } from "@/lib/career/schedules/server";
 import type {
   OrgInternalRecommendationStats,
   OrgInternalTalentSystemResponse,
@@ -68,6 +69,7 @@ export async function fetchOrgInternalTalentSystem(args: {
     messageResult,
     recentRecommendationsResult,
     activityRecommendationsResult,
+    periodic,
   ] = await Promise.all([
     (admin.from("talent_users" as any) as any)
       .select("user_id, created_at, updated_at, last_logined_at")
@@ -76,7 +78,7 @@ export async function fetchOrgInternalTalentSystem(args: {
       .maybeSingle(),
     (admin.from("talent_setting" as any) as any)
       .select(
-        "status, status_updated_at, updated_at, is_onboarding_done, get_external_recommendation, get_internal_recommendation, profile_visibility"
+        "status, status_updated_at, updated_at, is_onboarding_done, profile_visibility"
       )
       .eq("user_id", talentId)
       .maybeSingle(),
@@ -105,6 +107,7 @@ export async function fetchOrgInternalTalentSystem(args: {
       .eq("talent_id", talentId)
       .order("updated_at", { ascending: false })
       .limit(100),
+    readPeriodicContact(admin as any, talentId),
   ]);
 
   for (const result of [
@@ -148,8 +151,6 @@ export async function fetchOrgInternalTalentSystem(args: {
   };
   const setting = settingResult.data as
     | {
-        get_external_recommendation?: boolean | null;
-        get_internal_recommendation?: boolean | null;
         is_onboarding_done?: boolean | null;
         profile_visibility?: string | null;
         status?: string | null;
@@ -161,10 +162,7 @@ export async function fetchOrgInternalTalentSystem(args: {
   return {
     account: {
       createdAt: talent.created_at ?? null,
-      externalRecommendationsEnabled:
-        setting?.get_external_recommendation === true,
-      internalRecommendationsEnabled:
-        setting?.get_internal_recommendation === true,
+      periodicContactOn: periodic.on,
       isOnboardingDone: setting?.is_onboarding_done === true,
       lastActiveAt: latestIso([
         talent.last_logined_at,

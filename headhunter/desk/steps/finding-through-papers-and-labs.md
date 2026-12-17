@@ -16,7 +16,7 @@ A profile says "로봇 제어 연구원". A paper says this person got a legged 
 
 **Leave behind**
 - In `library/`, for any later search: `library/labs/<lab>.md` with everyone you found there, one line each (name, where they trained before, what they work on, their best work with where it appeared and their place among the authors, when they came and left, where they are now, a link), what you read it from and on what day; `library/fields/<field>.md` for what you learned about who works on a problem and which labs matter. Write down all of them, not only those who fit: the next company may need the one you pass over today. Only public facts, and never which company you were looking for. When a file is already there, start from it and bring it up to date.
-- `save_people` for everyone whose work you actually looked into, right for this search or not.
+- A file in `pool/` for everyone whose work you actually looked into, right for this search or not.
 - In the search folder: which problems, labs and years you covered, and which you did not.
 
 **Done when:** new searches bring up names you already have, and you can say of each lab that matters who in it was considered and why the rest were not.

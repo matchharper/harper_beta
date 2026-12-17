@@ -1,5 +1,5 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
-import { resolveCompanyNames } from "./companyNames";
+import { HARPER_CONNECTED_NOTE, resolveCompanyNames } from "./companyNames";
 import { resolvePoolNumbers } from "./candidatePool";
 import { companyForTalent, companyIdentityOf, identityTarget, looksLikeCompanyUrl } from "@/lib/career/companies/linked";
 import { writtenTargetRef } from "@/lib/career/companies/publicTarget";
@@ -54,7 +54,7 @@ export async function resolveCompanyRefs(admin: TalentAdminClient, matchingId: s
  * LinkedIn company page resolves to the shared company it matches; one that
  * matches none is added for this talent alone, so a team found on the web is
  * compared with everything else without being shown to other talents.
- * Harper-connected companies are not covered and are reported without saying why.
+ * Harper-connected companies are left out (recommendation doc 2.11), and the note says so, so the search is not retried for them.
  */
 export async function resolveNamed(admin: TalentAdminClient, entries: string[], talentId: string) {
   const ids: string[] = [], notes: string[] = [], registered: string[] = [];
@@ -63,7 +63,7 @@ export async function resolveNamed(admin: TalentAdminClient, entries: string[], 
     let identity;
     try { identity = companyIdentityOf(value); } catch (error) { notes.push(`${value}: ${(error as Error).message}`); continue; }
     const found = await companyForTalent(admin, identityTarget(identity), talentId, identity.canAdd);
-    if (found?.isInternal) { notes.push(`${value}: not covered by this search`); continue; }
+    if (found?.isInternal) { notes.push(`${value}: ${HARPER_CONNECTED_NOTE}`); continue; }
     if (found) {
       ids.push(found.id);
       if (found.isPrivate) {
@@ -77,7 +77,7 @@ export async function resolveNamed(admin: TalentAdminClient, entries: string[], 
   }
   if (names.length) {
     for (const item of await resolveCompanyNames(admin, names, talentId)) {
-      if (item.excluded) notes.push(`${item.query}: not covered by this search`);
+      if (item.excluded) notes.push(`${item.query}: ${HARPER_CONNECTED_NOTE}`);
       else if (!item.matches.length) notes.push(`${item.query}: not in Harper's company directory; name its official website or LinkedIn page to add it`);
       else {
         ids.push(...item.matches.map(m => m.companyWorkspaceId));

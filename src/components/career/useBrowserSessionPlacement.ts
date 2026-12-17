@@ -83,8 +83,9 @@ function observePlacement(
   >
 ) {
   const viewport = inlineAnchor?.closest<HTMLElement>("[data-career-timeline]");
-  const topbar = layout.closest("main")?.querySelector<HTMLElement>(".career-topbar")
-    ?? document.querySelector<HTMLElement>(".career-topbar");
+  const topbarSelector = ".career-topbar, [data-career-topbar]";
+  const topbar = layout.closest("main")?.querySelector<HTMLElement>(topbarSelector)
+    ?? document.querySelector<HTMLElement>(topbarSelector);
   let wasInline: boolean | undefined;
   let animation: Animation | undefined;
   const update = () => {

@@ -97,11 +97,16 @@ export function meetingDeliveryBlock(
     return "candidate_email_changed";
   return null;
 }
+/**
+ * periodicContactOn: Harper's default periodic run is on (readPeriodicContact). Group emails skip people whose run is
+ * paused, as queue_crm_email_broadcast does; profile sharing is only about companies.
+ */
 export function crmRecipientBlock(
   broadcast: EmailRow | null,
   profile: EmailRow | null,
   setting: EmailRow | null,
-  recipient: string
+  recipient: string,
+  periodicContactOn: boolean
 ) {
   if (!broadcast || !profile || !setting)
     return "broadcast_or_recipient_not_found";
@@ -109,11 +114,7 @@ export function crmRecipientBlock(
   if (!profile.email) return "missing_talent_email";
   if (String(profile.email).trim().toLowerCase() !== recipient.toLowerCase())
     return "talent_email_changed";
-  if (
-    setting.profile_visibility === "dont_share" ||
-    (!setting.get_external_recommendation &&
-      !setting.get_internal_recommendation)
-  )
+  if (!periodicContactOn)
     return "all_harper_contact_stopped";
   return null;
 }

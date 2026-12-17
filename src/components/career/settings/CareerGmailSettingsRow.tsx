@@ -16,7 +16,7 @@ import {
   useGmailIntegration,
 } from "@/hooks/career/useGmailIntegration";
 import { useCareerT } from "@/i18n/useCareerT";
-import CareerProfileSourceCard from "./CareerProfileSourceCard";
+import CareerProfileSourceCard, { CareerProfileSourceCardCta } from "./CareerProfileSourceCard";
 import GmailIntegrationOverview from "../integrations/GmailIntegrationOverview";
 
 const CareerGmailSettingsRow = () => {
@@ -185,9 +185,7 @@ const CareerGmailSettingsRow = () => {
               {statusText}
             </Badge>
           ) : showPrimaryConnectAction ? (
-            <span className="inline-flex rounded-md bg-primary px-2 py-1 text-[11px] font-medium leading-none text-neutral-00">
-              {statusText}
-            </span>
+            <CareerProfileSourceCardCta>{statusText}</CareerProfileSourceCardCta>
           ) : null
         }
         onActivate={connected || busy || gmailIntegration.status === "loading" ? undefined : activate}

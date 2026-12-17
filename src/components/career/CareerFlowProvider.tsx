@@ -876,21 +876,6 @@ export const CareerFlowProvider = ({
     fetchWithAuth,
   });
 
-  const handleAccountSubscriptionsUpdated = useCallback(
-    (args: {
-      harperEnabled: boolean;
-      preferences: Parameters<typeof applyPersistedTalentPreferences>[0];
-      preferencesUpdatedAt: string | null;
-    }) => {
-      applyPersistedTalentPreferences(
-        args.preferences,
-        args.preferencesUpdatedAt
-      );
-      void onReloadTalentSettings();
-    },
-    [applyPersistedTalentPreferences, onReloadTalentSettings]
-  );
-
   const isVoiceInteractionLocked =
     !user ||
     !conversationId ||
@@ -2500,7 +2485,6 @@ export const CareerFlowProvider = ({
       onTalentPreferencesChange,
       onSaveTalentPreferences,
       onResetTalentPreferences,
-      onAccountSubscriptionsUpdated: handleAccountSubscriptionsUpdated,
       onTalentInsightsChange,
       onSaveTalentInsights,
       onResetTalentInsights,
@@ -2525,7 +2509,6 @@ export const CareerFlowProvider = ({
       blockedCompanies,
       engagementTypes,
       handleAddProfileLink,
-      handleAccountSubscriptionsUpdated,
       handleDeleteTalentDocument,
       handleReadTalentCallNote,
       handleProfileLinkChange,

@@ -1,5 +1,6 @@
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCareerT } from "@/i18n/useCareerT";
+import { cn } from "@/lib/utils";
 import { CAREER_DOTS_PANEL_MIN_RATIO } from "@/store/useCareerWorkspaceUiStore";
 
 /** The chat keeps at least this much room beside the panel. */
@@ -62,8 +63,19 @@ export function CareerDotsPanelResizer({
     const offset = start.width - (start.right - event.clientX);
     let width = start.width;
     let closing: DragEnd = null;
+    // The width goes on the panel column, the one element that reads it: a custom property set on the workspace
+    // restyles everything under it. Pointer moves come faster than frames, so it is written once a frame.
+    const column = handle.closest<HTMLElement>(".career-right-column") ?? workspace;
+    let frame = 0;
+    const draw = () => {
+      frame = 0;
+      column.style.setProperty("--career-dots-panel-basis", `${width}px`);
+      if (closing) workspace.dataset.careerPanelClosing = closing;
+      else delete workspace.dataset.careerPanelClosing;
+    };
     handle.setPointerCapture(event.pointerId);
     workspace.dataset.careerPanelResizing = "true";
+    handle.dataset.resizing = "";
     const move = (moveEvent: PointerEvent) => {
       const wanted = start.right - moveEvent.clientX + offset;
       closing =
@@ -73,17 +85,17 @@ export function CareerDotsPanelResizer({
             ? "chat"
             : null;
       width = start.clamp(wanted);
-      workspace.style.setProperty("--career-dots-panel-basis", `${width}px`);
-      if (closing) workspace.dataset.careerPanelClosing = closing;
-      else delete workspace.dataset.careerPanelClosing;
+      if (!frame) frame = window.requestAnimationFrame(draw);
     };
     const end = () => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
       delete workspace.dataset.careerPanelResizing;
+      delete handle.dataset.resizing;
+      if (frame) window.cancelAnimationFrame(frame);
       delete workspace.dataset.careerPanelClosing;
-      workspace.style.removeProperty("--career-dots-panel-basis");
+      column.style.removeProperty("--career-dots-panel-basis");
       if (closing === "panel") return onClosePanel();
       if (closing === "chat") return onCloseChat();
       onResize(width / start.total);
@@ -108,7 +120,13 @@ export function CareerDotsPanelResizer({
       aria-orientation="vertical"
       aria-label={t("career.workspace.resize_panel", "패널 너비 조절")}
       tabIndex={0}
-      className="career-dots-panel-resizer"
+      // A 16px grip astride the column's edge; its 2px line shows on hover, on focus and while dragged.
+      className={cn(
+        "absolute inset-y-0 -left-2 z-5 w-4 cursor-col-resize touch-none outline-none",
+        "after:absolute after:inset-y-0 after:left-1.75 after:w-0.5 after:bg-transparent after:content-['']",
+        "after:transition-colors after:duration-(--career-dots-base) after:ease-dots",
+        "hover:after:bg-dots-border-heavy focus-visible:after:bg-dots-tertiary data-resizing:after:bg-dots-tertiary"
+      )}
       onPointerDown={handlePointerDown}
       onDoubleClick={() => onResize(null)}
       onKeyDown={handleKeyDown}

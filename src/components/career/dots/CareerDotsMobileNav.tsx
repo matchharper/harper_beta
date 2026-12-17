@@ -1,5 +1,5 @@
-import { Menu } from "lucide-react";
 import { AnimateIcon } from "@animate-ui/react/icons";
+import Image from "next/image";
 import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
 import { MessageCircle } from "@/components/animate-ui/icons/hugeicons/message-circle";
 import { PanelLeftOpen } from "@/components/animate-ui/icons/hugeicons/panel-left-open";
@@ -9,14 +9,63 @@ import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { PushNavigationContent, usePushNavigation } from "@/components/ui/push-navigation";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
+import { cn } from "@/lib/utils";
 import { CareerDotsChatHeader } from "./CareerDotsChatHeader";
 import {
   ChatUnreadDot,
+  DotsMark,
   DotsProfileMenu,
   useDotsPlaces,
   type CareerDotsPlace,
 } from "./CareerDotsRail";
 import { DotsKeptNoticeAnchor } from "./opportunities/DotsKeptNotice";
+import { Menu01 } from "@/components/animate-ui/icons/hugeicons/menu-01";
+import { DotsIcon } from "./DotsIcon";
+
+/** Where a place's dot (DotsMark) sits on the bar's 40px buttons and on the drawer's 24px icons. */
+const MENU_MARK = "[&>[data-dots-mark]]:top-[9px] [&>[data-dots-mark]]:right-[9px]";
+const DRAWER_MARK =
+  "[&>[data-dots-mark=unread]]:-top-0.5 [&>[data-dots-mark=unread]]:-right-[3px] [&>[data-dots-mark=new]]:-top-px [&>[data-dots-mark=new]]:-right-0.5";
+
+/**
+ * The top bar's look. `career-dots-mobile-bar` is a name only, for the page's own back button that takes the menu's
+ * corner (career-dots.css); `data-career-topbar` is what the browser dock measures (useBrowserSessionPlacement).
+ * The page's color fades out under the bar, so what scrolls under it shows through as it rises.
+ */
+const BAR = cn(
+  "career-dots-mobile-bar pointer-events-none absolute inset-x-0 top-0 isolate z-30 grid flex-none items-center gap-2",
+  "h-(--career-mobile-header-height) min-h-(--career-topbar-height) grid-cols-[44px_minmax(0,1fr)_44px]",
+  "px-2 pt-[max(0px,calc(env(safe-area-inset-top)-6px))] pb-3",
+  // The menu and chat buttons keep to the top, whatever the middle holds (Harper's face and tag are taller).
+  "*:pointer-events-auto [&>:not([data-bar-middle])]:self-start",
+  "before:absolute before:inset-x-0 before:top-0 before:-bottom-6 before:-z-1 before:content-['']",
+  "before:bg-[linear-gradient(180deg,var(--career-dots-page)_0%,color-mix(in_srgb,var(--career-dots-page)_85%,transparent)_30%,color-mix(in_srgb,var(--career-dots-page)_45%,transparent)_65%,transparent_100%)]"
+);
+// `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+const BAR_BUTTON = cn(
+  "relative grid size-11 place-items-center rounded-full text-dots-ink [&>svg]:size-[22px]",
+  "!transition-colors !duration-(--career-dots-fast) !ease-dots active:bg-dots-fill-faint"
+);
+const BAR_MIDDLE = "flex min-w-0 justify-center";
+const BAR_TITLE = "truncate text-base leading-[22px] font-medium text-dots-ink";
+
+/** The drawer's look: the Harper logo at the top left, the close button at the right, places in bold black/90. */
+const DRAWER = {
+  content:
+    "bg-dots-page px-3 pt-[max(8px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] text-black/90",
+  head: "flex h-12 items-center justify-between pl-3",
+  logo: "h-auto w-[68px]",
+  close: "grid size-11 place-items-center rounded-full text-black/90",
+  places: "mt-2 grid gap-0.5",
+  foot: "mt-auto grid gap-0.5 border-t border-dots-border pt-3",
+  // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+  place: cn(
+    "flex h-12 items-center gap-3.5 rounded-[14px] px-3 text-left text-base font-semibold text-black/90",
+    "!transition-[background-color,color] !duration-(--career-dots-fast) !ease-dots",
+    "aria-[current=page]:bg-dots-fill-selected active:bg-dots-fill-faint"
+  ),
+  icon: "relative grid size-6 place-items-center",
+} as const;
 
 /**
  * Theme B on a phone, in place of the top tabs: a menu button at the top left opens the rail's places in a drawer
@@ -56,11 +105,11 @@ export function CareerDotsMobileNav({
 
   return (
     <>
-      <header className="career-topbar career-dots-mobile-bar">
+      <header className={BAR} data-career-topbar="">
         <DotsKeptNoticeAnchor side="bottom" onOpenProgress={() => onSelect("progress")}>
           <BareButton
             type="button"
-            className="career-dots-mobile-menu"
+            className={cn(BAR_BUTTON, MENU_MARK)}
             aria-label={t("career.dots.mobile.open_menu", "메뉴 열기")}
             aria-expanded={open}
             onClick={() => {
@@ -68,90 +117,91 @@ export function CareerDotsMobileNav({
               setOpen(true);
             }}
           >
-            <Menu aria-hidden />
-            {marked ? <span className="career-dots-rail-dot" data-mark="unread" aria-hidden /> : null}
+            <DotsIcon icon={Menu01} variant="control" />
+            {marked ? <DotsMark mark="unread" /> : null}
           </BareButton>
         </DotsKeptNoticeAnchor>
         {/* Harper's open panel shows the face large itself, so the bar keeps only a close button at the right. */}
-        <div className="career-dots-mobile-middle">
+        <div className={BAR_MIDDLE} data-bar-middle="">
           {harper?.open ? null : harper ? (
             <CareerDotsChatHeader open={harper.open} onToggle={harper.onToggle} />
           ) : (
-            <h1 className="career-dots-mobile-title">{title}</h1>
+            <h1 className={BAR_TITLE}>{title}</h1>
           )}
         </div>
         {/* Every page but the chat itself has the chat one tap away at the top right, with its unread dot. */}
         {harper?.open ? (
           <BareButton
             type="button"
-            className="career-dots-mobile-menu"
+            className={cn(BAR_BUTTON, MENU_MARK)}
             aria-label={t("career.dots.harper.close", "Harper 닫기")}
             onClick={harper.onToggle}
           >
-            <Cancel01 size={22} aria-hidden />
+            <DotsIcon icon={Cancel01} variant="control" />
           </BareButton>
         ) : harper ? (
           <span aria-hidden />
         ) : (
           <BareButton
             type="button"
-            className="career-dots-mobile-menu"
+            className={cn(BAR_BUTTON, MENU_MARK)}
             aria-label={t("career.dots.mobile.open_chat", "채팅 열기")}
             onClick={() => {
               logCareerEvent("click_dots_mobile_chat", { from: place });
               onSelect("chat");
             }}
           >
-            <MessageCircle size={22} aria-hidden />
+            <DotsIcon icon={MessageCircle} variant="control" />
             <ChatUnreadDot chatShown={chatShown} />
           </BareButton>
         )}
       </header>
       <Dialog open={open} onOpenChange={setOpen}>
-        <PushNavigationContent className="career-dots-drawer">
+        <PushNavigationContent className={DRAWER.content}>
           <DialogTitle className="sr-only">{t("career.dots.mobile.menu", "메뉴")}</DialogTitle>
-          <div className="career-dots-drawer-head">
+          <div className={DRAWER.head}>
+            <Image src="/svgs/logov2.svg" alt="Harper" width={68} height={20} className={DRAWER.logo} />
             <AnimateIcon animateOnHover asChild>
               <BareButton
                 type="button"
-                className="career-dots-drawer-close"
+                className={DRAWER.close}
                 aria-label={t("career.dots.mobile.close_menu", "메뉴 닫기")}
                 onClick={() => setOpen(false)}
               >
-                <PanelLeftOpen size={22} />
+                <DotsIcon icon={PanelLeftOpen} variant="control" />
               </BareButton>
             </AnimateIcon>
           </div>
-          <nav className="career-dots-drawer-places" aria-label="Career">
+          <nav className={DRAWER.places} aria-label="Career">
             {items.map((item) => (
               <AnimateIcon key={item.place} animateOnHover asChild>
                 <BareButton
                   type="button"
-                  className="career-dots-drawer-place"
+                  className={DRAWER.place}
                   aria-current={place === item.place ? "page" : undefined}
                   onClick={() => select(item.place)}
                 >
-                  <span className="career-dots-drawer-icon">
-                    <item.Icon size={22} />
+                  <span className={cn(DRAWER.icon, DRAWER_MARK)}>
+                    <DotsIcon icon={item.Icon} variant="control" />
                     {item.badge}
-                    {item.mark ? <span className="career-dots-rail-dot" data-mark={item.mark} aria-hidden /> : null}
+                    {item.mark ? <DotsMark mark={item.mark} /> : null}
                   </span>
                   {item.label}
                 </BareButton>
               </AnimateIcon>
             ))}
           </nav>
-          <div className="career-dots-drawer-foot">
+          <div className={DRAWER.foot}>
             {background ? (
               <BareButton
                 type="button"
-                className="career-dots-drawer-place"
+                className={DRAWER.place}
                 aria-current={place === "background" ? "page" : undefined}
                 onClick={() => select("background")}
               >
-                <span className="career-dots-drawer-icon">
+                <span className={cn(DRAWER.icon, DRAWER_MARK)}>
                   <HarperFace state={background.face} size={22} compact />
-                  {background.mark ? <span className="career-dots-rail-dot" data-mark={background.mark} aria-hidden /> : null}
+                  {background.mark ? <DotsMark mark={background.mark} /> : null}
                 </span>
                 {background.label}
               </BareButton>

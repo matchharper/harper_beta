@@ -21,6 +21,7 @@ import {
   type HarperEmailLocale,
 } from "@/lib/email/harperFooter";
 import { emailLocale } from "@/lib/email/runtime/store";
+import { readPeriodicContact } from "@/lib/career/schedules/server";
 import { createOpportunityDiscoveryRun } from "@/lib/opportunityDiscovery/store";
 import { insertTalentActivityEvent } from "@/lib/talentOnboarding/activityEvents";
 import { createEmailReplyAlias } from "@/lib/email/inbound";
@@ -130,7 +131,8 @@ export type CareerTalentDetailResponse = {
   isOnboardingDone: boolean;
   lastConversationAt: string | null;
   createdAt: string | null;
-  getExternalRecommendation: boolean | null;
+  /** Harper's default periodic run (career_check_in) status; null when the run does not exist yet. */
+  periodicRunStatus: string | null;
   status: string | null;
   /** The language of Harper's own email copy (footer link) for this person. */
   emailLocale: HarperEmailLocale;
@@ -1866,10 +1868,11 @@ export async function fetchCareerTalentDetail(
 ): Promise<CareerTalentDetailResponse> {
   const admin = getTalentSupabaseAdmin();
 
-  const [profile, opsProfileMemos, opsRoleMemos] = await Promise.all([
+  const [profile, opsProfileMemos, opsRoleMemos, periodic] = await Promise.all([
     fetchTalentUserProfile({ admin, userId }),
     fetchCareerTalentOpsProfileMemos({ admin, userId }),
     fetchCareerTalentOpsRoleMemos({ admin, userId }),
+    readPeriodicContact(admin, userId),
   ]);
 
   const { data: conversations } = await admin
@@ -1884,7 +1887,7 @@ export async function fetchCareerTalentDetail(
   const { data: setting } = await admin
     .from("talent_setting")
     .select(
-      "engagement_types, profile_visibility, is_onboarding_done, get_external_recommendation, status, setting_locale, preferred_locale"
+      "engagement_types, profile_visibility, is_onboarding_done, status, setting_locale, preferred_locale"
     )
     .eq("user_id", userId)
     .maybeSingle();
@@ -1899,7 +1902,7 @@ export async function fetchCareerTalentDetail(
     isOnboardingDone: Boolean(setting?.is_onboarding_done),
     lastConversationAt: latestConv?.updated_at ?? null,
     createdAt: profile?.created_at ?? null,
-    getExternalRecommendation: setting?.get_external_recommendation ?? null,
+    periodicRunStatus: periodic.status,
     status: setting?.status ?? null,
     emailLocale: emailLocale(setting),
     preferences: setting

@@ -67,7 +67,7 @@ function FaceParts() {
  * Every instance follows the page clock, so one loading screen handing over
  * to the next keeps the same motion instead of restarting it.
  */
-function FaceLoading({ label = "Loading", size = 56, className }: FaceLoadingProps) {
+function FaceLoading({ label = "Loading", size = 44, className }: FaceLoadingProps) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -78,7 +78,8 @@ function FaceLoading({ label = "Loading", size = 56, className }: FaceLoadingPro
   return (
     <div
       aria-live="polite"
-      className={cn(styles.root, className)}
+      // 60px above the middle of the screen it is centered in.
+      className={cn(styles.root, "-translate-y-15", className)}
       ref={rootRef}
       role="status"
       style={{ width: size }}

@@ -44,7 +44,7 @@ try {
  for(const name of migrations){await exec(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));console.log('PASS migration',name);}
  await exec(`create trigger talent_progress_company_intro_route before insert or update of kind,role_id,talent_id on public.talent_progress for each row when(new.kind='candidate_requested_connection') execute function public.route_candidate_priority_request_v1();`);
  await exec(`insert into public.talent_users(user_id,name) values($1,'Local fixture')`,[talent]);
- await exec(`insert into public.talent_setting(user_id,is_onboarding_done,get_internal_recommendation,profile_visibility) values($1,true,true,'open_to_matches')`,[talent]);
+ await exec(`insert into public.talent_setting(user_id,is_onboarding_done,profile_visibility) values($1,true,'open_to_matches')`,[talent]);
  await exec(`insert into public.company_workspace(company_workspace_id,company_name) values($1,'Local fixture')`,[workspace]);
  await exec(`insert into public.company_roles(role_id,company_workspace_id,name,status,source_type,information) values($1,$2,'Marked fixture','active','internal',$3)`,[role,workspace,JSON.stringify({testOnly:true,testFixture:'unified-matching-db',testTalentIds:[talent]})]);
  await exec(`insert into public.company_internal_roles(role_id,is_company_first_search,is_harper_tailored_role) values($1,false,false)`,[role]);

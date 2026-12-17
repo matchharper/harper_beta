@@ -96,17 +96,17 @@ test("one page serves every state: the status line says where it stands and the 
     );
     const { document } = new JSDOM(html).window;
     return {
-      status: document.querySelector(".career-dots-detail-status")?.textContent?.trim() ?? null,
-      facts: Array.from(document.querySelectorAll(".career-dots-detail-facts > li")).map(
+      status: document.querySelector("[data-detail-status]")?.textContent?.trim() ?? null,
+      facts: Array.from(document.querySelectorAll("[data-detail-facts] > li")).map(
         (fact) => fact.textContent?.trim() ?? ""
       ),
       // ⋯ has no text of its own; its name ends with 더 보기.
       bar: Array.from(document.querySelectorAll(".career-dots-detail-bar button")).map((button) =>
         button.textContent?.trim() || (button.getAttribute("aria-label")?.endsWith("더 보기") ? "⋯" : "")
       ),
-      salary: document.querySelector('[data-detail-section="summary"] .career-dots-detail-salary')?.textContent ?? null,
+      salary: document.querySelector('[data-detail-section="summary"] [data-detail-salary]')?.textContent ?? null,
       sections: Array.from(document.querySelectorAll("[data-detail-section]"))
-        .filter((section) => section.querySelector(".career-dots-detail-body")?.childElementCount)
+        .filter((section) => section.querySelector("[data-detail-body]")?.childElementCount)
         .map((section) => section.getAttribute("data-detail-section")),
     };
   };

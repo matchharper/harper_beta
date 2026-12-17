@@ -11,8 +11,8 @@ import {
   useOpsInternalDataExclusionStore,
 } from "@/store/useOpsInternalDataExclusionStore";
 import {
-  externalRecommendationBadgeClass,
-  externalRecommendationLabel,
+  periodicRunBadgeClass,
+  periodicRunLabel,
   formatRegisteredLinkLabel,
   formatKst,
   getLinkedinProfileUrl,
@@ -309,16 +309,14 @@ export const TalentDetail = memo(function TalentDetail({
             </span>
           </span>
           <span>
-            외부 추천:{" "}
+            정기 실행:{" "}
             <span
               className={cx(
                 "rounded px-1.5 py-0.5 font-medium",
-                externalRecommendationBadgeClass(
-                  detail.getExternalRecommendation
-                )
+                periodicRunBadgeClass(detail.periodicRunStatus)
               )}
             >
-              {externalRecommendationLabel(detail.getExternalRecommendation)}
+              {periodicRunLabel(detail.periodicRunStatus)}
             </span>
           </span>
           <span>

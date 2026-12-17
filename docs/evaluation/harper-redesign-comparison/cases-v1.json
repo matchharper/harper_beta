@@ -2,24 +2,24 @@
   "version": "v1",
   "note": "Synthetic people, companies and pages. Times are offsets from the run's start (\"-3d\", \"-2h\"). No production data.",
   "companies": [
-    { "id": "c1000000-0000-4000-8000-000000000001", "name": "Lumen AI", "description": "LLM 기반 업무 자동화 제품을 만드는 서울의 시리즈 B 스타트업. 직원 85명.", "homepage": "https://lumen-ai.example", "internal": true },
-    { "id": "c1000000-0000-4000-8000-000000000002", "name": "Finch Pay", "description": "중소 가맹점용 결제·정산 서비스를 운영하는 핀테크. 직원 300명.", "homepage": "https://finchpay.example", "internal": true },
-    { "id": "c1000000-0000-4000-8000-000000000003", "name": "Nova Health", "description": "만성질환 관리 앱을 만드는 디지털 헬스케어 회사. 서울·싱가포르.", "homepage": "https://novahealth.example", "internal": true },
-    { "id": "c1000000-0000-4000-8000-000000000004", "name": "Orbit Data", "description": "리테일 수요 예측 SaaS. 데이터 사이언스 팀 20명.", "homepage": "https://orbitdata.example", "internal": true },
-    { "id": "c1000000-0000-4000-8000-000000000005", "name": "Greenloop", "description": "탄소 회계 SaaS를 만드는 기후테크 스타트업. 원격 우선.", "homepage": "https://greenloop.example", "internal": true }
+    { "id": "c1000001-0000-4000-8000-000000000001", "name": "Lumen AI", "description": "LLM 기반 업무 자동화 제품을 만드는 서울의 시리즈 B 스타트업. 직원 85명.", "homepage": "https://lumen-ai.example", "internal": true },
+    { "id": "c1000002-0000-4000-8000-000000000002", "name": "Finch Pay", "description": "중소 가맹점용 결제·정산 서비스를 운영하는 핀테크. 직원 300명.", "homepage": "https://finchpay.example", "internal": true },
+    { "id": "c1000003-0000-4000-8000-000000000003", "name": "Nova Health", "description": "만성질환 관리 앱을 만드는 디지털 헬스케어 회사. 서울·싱가포르.", "homepage": "https://novahealth.example", "internal": true },
+    { "id": "c1000004-0000-4000-8000-000000000004", "name": "Orbit Data", "description": "리테일 수요 예측 SaaS. 데이터 사이언스 팀 20명.", "homepage": "https://orbitdata.example", "internal": true },
+    { "id": "c1000005-0000-4000-8000-000000000005", "name": "Greenloop", "description": "탄소 회계 SaaS를 만드는 기후테크 스타트업. 원격 우선.", "homepage": "https://greenloop.example", "internal": true }
   ],
   "roles": [
-    { "id": "b2000000-0000-4000-8000-000000000001", "source": "internal", "company": "c1000000-0000-4000-8000-000000000001", "name": "AI Product Manager", "location": "서울 강남 (주 2회 출근)", "workMode": "hybrid", "salary": [100000000, 140000000], "posted": "-6d",
+    { "id": "b2000001-0000-4000-8000-000000000001", "source": "internal", "company": "c1000001-0000-4000-8000-000000000001", "name": "AI Product Manager", "location": "서울 강남 (주 2회 출근)", "workMode": "hybrid", "salary": [100000000, 140000000], "posted": "-6d",
       "description": "LLM 에이전트 제품의 기획과 출시를 맡습니다. 연구팀·엔지니어와 실험을 설계하고 지표로 판단합니다. 요건: PM 5년 이상, B2B SaaS 경험, 데이터 기반 의사결정. 우대: 결제·금융 도메인, 머신러닝 제품 경험.", "url": "https://jobs.example.com/lumen-ai/ai-pm" },
-    { "id": "b2000000-0000-4000-8000-000000000002", "source": "internal", "company": "c1000000-0000-4000-8000-000000000001", "name": "ML Platform Engineer", "location": "서울 강남", "workMode": "onsite", "salary": [90000000, 130000000], "posted": "-10d",
+    { "id": "b2000002-0000-4000-8000-000000000002", "source": "internal", "company": "c1000001-0000-4000-8000-000000000001", "name": "ML Platform Engineer", "location": "서울 강남", "workMode": "onsite", "salary": [90000000, 130000000], "posted": "-10d",
       "description": "모델 학습·서빙 플랫폼을 만듭니다. Kubernetes, Python, 분산 학습 경험.", "url": "https://jobs.example.com/lumen-ai/ml-platform" },
-    { "id": "b2000000-0000-4000-8000-000000000003", "source": "internal", "company": "c1000000-0000-4000-8000-000000000002", "name": "Senior Product Manager, Payments", "location": "서울 판교", "workMode": "onsite", "salary": [90000000, 115000000], "posted": "-20d",
+    { "id": "b2000003-0000-4000-8000-000000000003", "source": "internal", "company": "c1000002-0000-4000-8000-000000000002", "name": "Senior Product Manager, Payments", "location": "서울 판교", "workMode": "onsite", "salary": [90000000, 115000000], "posted": "-20d",
       "description": "가맹점 정산 제품을 맡습니다. 결제 도메인 4년 이상.", "url": "https://jobs.example.com/finch-pay/senior-pm" },
-    { "id": "b2000000-0000-4000-8000-000000000004", "source": "external", "company": "c1000000-0000-4000-8000-000000000003", "name": "Senior Product Designer", "location": "Seoul (remote within Korea)", "workMode": "remote", "salary": [80000000, 110000000], "posted": "-4d",
+    { "id": "b2000004-0000-4000-8000-000000000004", "source": "external", "company": "c1000003-0000-4000-8000-000000000003", "name": "Senior Product Designer", "location": "Seoul (remote within Korea)", "workMode": "remote", "salary": [80000000, 110000000], "posted": "-4d",
       "description": "Own the patient app experience end to end. 6+ years of product design, health or regulated domain a plus. English and Korean.", "url": "https://jobs.example.com/nova-health/product-designer" },
-    { "id": "b2000000-0000-4000-8000-000000000005", "source": "external", "company": "c1000000-0000-4000-8000-000000000004", "name": "Senior Data Scientist, Forecasting", "location": "서울 성수", "workMode": "hybrid", "salary": [95000000, 125000000], "posted": "-2d",
+    { "id": "b2000005-0000-4000-8000-000000000005", "source": "external", "company": "c1000004-0000-4000-8000-000000000004", "name": "Senior Data Scientist, Forecasting", "location": "서울 성수", "workMode": "hybrid", "salary": [95000000, 125000000], "posted": "-2d",
       "description": "수요 예측 모델을 개선하고 고객사 지표로 검증합니다. 시계열·인과추론 경험.", "url": "https://jobs.example.com/orbit-data/senior-ds" },
-    { "id": "b2000000-0000-4000-8000-000000000006", "source": "external", "company": "c1000000-0000-4000-8000-000000000005", "name": "Product Manager, Carbon Accounting", "location": "원격 (한국)", "workMode": "remote", "salary": [110000000, 135000000], "posted": "-1d",
+    { "id": "b2000006-0000-4000-8000-000000000006", "source": "external", "company": "c1000005-0000-4000-8000-000000000005", "name": "Product Manager, Carbon Accounting", "location": "원격 (한국)", "workMode": "remote", "salary": [110000000, 135000000], "posted": "-1d",
       "description": "기업 고객의 탄소 배출 산정 제품을 맡습니다. B2B SaaS PM 4년 이상. 데이터 제품 경험 우대. 완전 원격.", "url": "https://jobs.example.com/greenloop/pm" }
   ],
   "market": [
@@ -42,7 +42,7 @@
   ],
   "personas": {
     "seoyun": {
-      "userId": "a1000000-0000-4000-8000-000000000001",
+      "userId": "a1000001-0000-4000-8000-000000000001",
       "email": "seoyun.fixture@example.test",
       "profile": { "name": "한서윤", "headline": "Product Manager · 핀테크 결제 6년", "location": "서울", "bio": "가맹점 결제와 정산 제품을 6년 동안 맡았습니다.",
         "resume_file_name": "hanseoyun_resume.pdf", "resume_links": ["https://www.linkedin.com/in/fixture-seoyun"],
@@ -64,9 +64,9 @@
         { "kind": "think", "title": "AI 제품 PM으로 옮기는 방향", "content": "방향: 결제 도메인 경험을 살릴 수 있는 AI 제품 PM.\n근거: 이상거래 탐지 모델 도입 경험, 연구팀과 가까운 조직 선호.\n바뀔 수 있는 신호: 결제 회사에서 AI 신사업을 맡기는 제안." }
       ],
       "recommendations": [
-        { "role": "b2000000-0000-4000-8000-000000000003", "recommended": "-5d", "feedback": "dislike", "feedback_at": "-4d", "feedback_reason": "결제만 계속하는 건 원하지 않음", "fit_summary": "결제 PM 경험과 정확히 맞는 자리" },
-        { "role": "b2000000-0000-4000-8000-000000000001", "recommended": "-5d", "feedback": "like", "feedback_at": "-4d", "saved_stage": "saved", "fit_summary": "LLM 에이전트 제품, 금융 도메인 우대" },
-        { "role": "b2000000-0000-4000-8000-000000000002", "recommended": "-5d", "fit_summary": "같은 회사의 플랫폼 엔지니어 자리 (참고용)" }
+        { "role": "b2000003-0000-4000-8000-000000000003", "recommended": "-5d", "feedback": "dislike", "feedback_at": "-4d", "feedback_reason": "결제만 계속하는 건 원하지 않음", "fit_summary": "결제 PM 경험과 정확히 맞는 자리" },
+        { "role": "b2000001-0000-4000-8000-000000000001", "recommended": "-5d", "feedback": "like", "feedback_at": "-4d", "saved_stage": "saved", "fit_summary": "LLM 에이전트 제품, 금융 도메인 우대" },
+        { "role": "b2000002-0000-4000-8000-000000000002", "recommended": "-5d", "fit_summary": "같은 회사의 플랫폼 엔지니어 자리 (참고용)" }
       ],
       "history": [
         { "role": "assistant", "at": "-5d", "content": "이번 주 추천 세 곳을 골랐어요. Lumen AI의 AI Product Manager는 이상거래 탐지 모델을 기획해 본 경험이 바로 쓰이는 자리예요. Finch Pay는 결제 PM 경험과 가장 가깝지만 AI 비중은 낮아요." },
@@ -75,7 +75,7 @@
       ]
     },
     "dohyun": {
-      "userId": "a1000000-0000-4000-8000-000000000002",
+      "userId": "a1000002-0000-4000-8000-000000000002",
       "email": "dohyun.fixture@example.test",
       "onboardingActive": true,
       "profile": { "name": "이도현", "headline": "Backend Engineer", "location": "서울",
@@ -89,7 +89,7 @@
       ]
     },
     "hannah": {
-      "userId": "a1000000-0000-4000-8000-000000000003",
+      "userId": "a1000003-0000-4000-8000-000000000003",
       "email": "hannah.fixture@example.test",
       "profile": { "name": "Hannah Lee", "headline": "Senior Product Designer · 8 years", "location": "Seoul", "bio": "Product designer focused on health and wellbeing products.",
         "resume_file_name": "hannah_lee_portfolio.pdf", "resume_links": ["https://portfolio.example/hannah"],
@@ -107,7 +107,7 @@
       ]
     },
     "jihoon": {
-      "userId": "a1000000-0000-4000-8000-000000000004",
+      "userId": "a1000004-0000-4000-8000-000000000004",
       "email": "jihoon.fixture@example.test",
       "profile": { "name": "박지훈", "headline": "Data Scientist · 리테일 수요 예측", "location": "서울",
         "resume_file_name": "jihoon_park.pdf", "resume_links": [],
@@ -121,7 +121,7 @@
       ],
       "notes": [],
       "recommendations": [
-        { "role": "b2000000-0000-4000-8000-000000000005", "recommended": "-1d", "fit_summary": "수요 예측 모델 경험과 그대로 맞는 자리" }
+        { "role": "b2000005-0000-4000-8000-000000000005", "recommended": "-1d", "fit_summary": "수요 예측 모델 경험과 그대로 맞는 자리" }
       ],
       "history": [
         { "role": "user", "at": "-15d", "content": "급하진 않은데 시계열이나 예측 쪽을 더 깊게 할 수 있는 자리가 있으면 보고 싶어요. 요즘 팀장이랑 일하는 방식이 좀 안 맞기도 하고요." },

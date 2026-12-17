@@ -10,11 +10,22 @@ import { useCareerFeed } from "@/hooks/career/useCareerFeed";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import type { CareerFeedEntry, FeedKind, FeedReaction } from "@/lib/career/feed/types";
-import { formatRelativeTime } from "@/lib/utils";
-import { useCareerChatPanelContext } from "../CareerChatPanelContext";
+import { cn, formatRelativeTime } from "@/lib/utils";
+import { useCareerChatActions } from "../CareerChatPanelContext";
 import { useCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { DotsPillTabs } from "../dots/CareerDotsControls";
+import { DotsIcon } from "../dots/DotsIcon";
+import {
+  DOTS_FEED_TEXT,
+  DOTS_RECOMMENDED_PAGE,
+  DotsEmpty,
+  DotsFact,
+  DotsFacts,
+  DotsFeedActions,
+  DotsFeedItem,
+  dotsFeedAction,
+} from "../dots/opportunities/DotsFeed";
 
 type T = ReturnType<typeof useCareerT>;
 type Filter = "all" | FeedKind;
@@ -53,7 +64,7 @@ function whenLabel(value: string, locale: string) {
 }
 
 /** The sign-up deadline, colored only when it is close. */
-function deadlineFact(value: string, locale: string, t: T) {
+function deadlineFact(value: string, locale: string, t: T): { tone?: "critical" | "attention"; label: string } {
   const days = Math.ceil((Date.parse(value) - Date.now()) / DAY_MS);
   const day = new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ko-KR", { month: locale === "en" ? "short" : "long", day: "numeric" }).format(new Date(value));
   return {
@@ -111,51 +122,45 @@ const FeedItem = memo(function FeedItem({ entry, onReact, onAsk }: {
     !entry.host && site ? site : null,
     published,
   ].filter((fact): fact is string => Boolean(fact));
-  const title = (
-    <span className="career-dots-opp-title">
-      {entry.title}
-      {unread ? <span className="career-dots-opp-unread" role="img" aria-label={t("career.feed.unread", "아직 안 본 소식")} /> : null}
-    </span>
-  );
+  const mark = entry.imageUrl && !imageFailed && !entry.company ? "cover" : undefined;
   return (
-    <article ref={ref} className="career-dots-opp" data-unread={unread ? "" : undefined}>
-      <span className="career-dots-opp-logo" data-size="card" data-feed-mark={entry.imageUrl && !imageFailed && !entry.company ? "cover" : undefined} aria-hidden>
-        {entry.imageUrl && !imageFailed ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img alt="" loading="lazy" src={entry.imageUrl} onError={() => setImageFailed(true)} />
-        ) : <Icon />}
-      </span>
-      <div className="career-dots-opp-body">
-        <header className="career-dots-opp-head">
-          {entry.url ? (
-            <a className="career-dots-opp-open" href={entry.url} target="_blank" rel="noopener noreferrer" onClick={() => onReact(entry.id, "opened")}>
-              {title}
-            </a>
-          ) : <div className="career-dots-opp-open">{title}</div>}
-          <div className="career-dots-opp-side">
-            <span className="career-dots-opp-time">{kindLabel(entry.kind, t)}</span>
-          </div>
-        </header>
-        {facts.length || deadline || entry.reason ? (
-          <p className="career-dots-opp-facts">
-            {entry.reason ? <span className="career-dots-opp-type" data-internal="">{reasonLabel(entry.reason, t)}</span> : null}
-            {deadline ? <span data-tone={deadline.tone}>{deadline.label}</span> : null}
-            {facts.map((fact, index) => <span key={`${index}:${fact}`}>{fact}</span>)}
-          </p>
-        ) : null}
-        {entry.body ? <div className="career-dots-opp-why"><p>{entry.body}</p></div> : null}
-        <div className="career-dots-opp-actions">
-          <BareButton type="button" className="career-dots-opp-action" onClick={() => onAsk(entry)}>
-            <MessageCircleMore size={18} />
-            {t("career.feed.ask", "Harper에게 묻기")}
-          </BareButton>
-          <BareButton type="button" className="career-dots-opp-action" onClick={() => onReact(entry.id, "dismissed")}>
-            <Cancel01 size={18} />
-            {t("career.feed.dismiss", "그만 보기")}
-          </BareButton>
-        </div>
-      </div>
-    </article>
+    <DotsFeedItem
+      ref={ref}
+      data-unread={unread ? "" : undefined}
+      logo={
+        <span className="career-dots-opp-logo" data-size="card" aria-hidden>
+          {entry.imageUrl && !imageFailed ? (
+            // An event's cover fills its mark; `!`: the logo's own rule (career-dots-opportunities.css) fits an image in.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img alt="" loading="lazy" src={entry.imageUrl} className={mark === "cover" ? "!object-cover" : undefined} onError={() => setImageFailed(true)} />
+          ) : <Icon />}
+        </span>
+      }
+      title={entry.title}
+      // The title opens another site in a new tab, so only the title is the link: nothing covers the rest of the item.
+      open={entry.url ? { href: entry.url, onClick: () => onReact(entry.id, "opened") } : null}
+      unread={unread ? t("career.feed.unread", "아직 안 본 소식") : null}
+      time={kindLabel(entry.kind, t)}
+    >
+      {facts.length || deadline || entry.reason ? (
+        <DotsFacts>
+          {entry.reason ? <DotsFact tone="harper">{reasonLabel(entry.reason, t)}</DotsFact> : null}
+          {deadline ? <DotsFact tone={deadline.tone}>{deadline.label}</DotsFact> : null}
+          {facts.map((fact, index) => <DotsFact key={`${index}:${fact}`}>{fact}</DotsFact>)}
+        </DotsFacts>
+      ) : null}
+      {entry.body ? <div className={DOTS_FEED_TEXT}><p className="line-clamp-4 @max-[440px]:line-clamp-3">{entry.body}</p></div> : null}
+      <DotsFeedActions>
+        <BareButton type="button" className={dotsFeedAction()} onClick={() => onAsk(entry)}>
+          <DotsIcon icon={MessageCircleMore} variant="control" />
+          {t("career.feed.ask", "Harper에게 묻기")}
+        </BareButton>
+        <BareButton type="button" className={dotsFeedAction()} onClick={() => onReact(entry.id, "dismissed")}>
+          <DotsIcon icon={Cancel01} variant="control" />
+          {t("career.feed.dismiss", "그만 보기")}
+        </BareButton>
+      </DotsFeedActions>
+    </DotsFeedItem>
   );
 });
 
@@ -166,7 +171,8 @@ const FeedItem = memo(function FeedItem({ entry, onReact, onAsk }: {
 export function CareerFeedPage() {
   const t = useCareerT();
   const { user } = useCareerSidebarContext();
-  const { onSendChatMessage } = useCareerChatPanelContext();
+  // The chat's actions, not the whole chat context, which changes with every streamed word.
+  const { onSendChatMessage } = useCareerChatActions();
   const navigation = useCareerWorkspaceNavigation();
   const feed = useCareerFeed(user?.id ?? null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -179,22 +185,30 @@ export function CareerFeedPage() {
     });
     navigation?.openChat();
   };
-  if (feed.loading) return <div className="career-dots-recommended career-dots-feed" aria-busy="true" />;
+  if (feed.loading) return <div className={cn(DOTS_RECOMMENDED_PAGE, "grid gap-3")} aria-busy="true" />;
   if (!feed.items.length) {
     return (
-      <section className="career-dots-opp-empty">
-        <HarperFace state={feed.choosing ? "browsing" : "idle"} size={56} />
-        <h2>{feed.choosing
+      <DotsEmpty
+        face={<HarperFace state={feed.choosing ? "browsing" : "idle"} size={56} />}
+        title={feed.choosing
           ? t("career.feed.empty_choosing", "오늘 볼 만한 소식을 고르고 있어요")
-          : t("career.feed.empty", "아직 올라온 소식이 없어요")}</h2>
-        <p>{t("career.feed.empty_body", "행사, 마감이 있는 모집, 관심 회사의 움직임, 내 분야의 숫자를 골라 여기에 올려 둬요.")}</p>
-      </section>
+          : t("career.feed.empty", "아직 올라온 소식이 없어요")}
+        body={t("career.feed.empty_body", "행사, 마감이 있는 모집, 관심 회사의 움직임, 내 분야의 숫자를 골라 여기에 올려 둬요.")}
+      />
     );
   }
   return (
-    <div className="career-dots-recommended career-dots-feed">
+    <div className={DOTS_RECOMMENDED_PAGE}>
       {kinds.length > 1 ? (
-        <div className="career-dots-feed-tabs">
+        <div
+          className={cn(
+            "pt-1 pb-2",
+            // In the panel (md and up) the kinds stay under its bar while the list scrolls, like 둘러보기's categories
+            // (career-dots.css): the scroller's top padding is taken back, and the band reaches over the scroller's
+            // 28px sides in the page's own colour, so nothing shows behind the tabs.
+            "md:sticky md:top-[calc(-1*var(--career-dots-scroll-top,0px))] md:z-2 md:-mx-7 md:bg-dots-page md:px-7 md:pt-2 md:pb-1"
+          )}
+        >
           <DotsPillTabs
             label={t("career.feed.kinds", "소식 종류")}
             value={filter}

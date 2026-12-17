@@ -92,9 +92,10 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         role?.sourceType !== "internal" ? detailLine("Fit reasons", recommendation?.fitReasons) : null,
         role?.sourceType !== "internal" ? detailLine("Tradeoffs", recommendation?.tradeoffs) : null,
         role?.sourceType !== "internal" ? detailLine("Preference fit", recommendation?.preferenceFit) : null,
-        recommendation?.feedback ? `Your feedback: ${recommendation.feedback}` : null,
-        readableFeedbackReason(recommendation?.feedbackReason) ? `Your feedback reason: ${readableFeedbackReason(recommendation?.feedbackReason)}` : null,
+        recommendation?.feedback ? `Their reaction: ${recommendation.feedback}` : null,
+        readableFeedbackReason(recommendation?.feedbackReason) ? `Their reason: ${readableFeedbackReason(recommendation?.feedbackReason)}` : null,
         recommendation?.savedStage ? `Saved stage: ${recommendation.savedStage}` : null,
+        recommendation?.progress ? `Harper-connected progress: ${recommendation.progress}` : null,
         recommendation?.upcomingMeeting ? String(recommendation.upcomingMeeting) : null,
         recommendation?.recentActivity ? `Recent activity:\n${recommendation.recentActivity}` : null,
         activityPage

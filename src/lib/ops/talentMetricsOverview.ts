@@ -328,7 +328,9 @@ export function buildOpsTalentMetricsOverview(args: {
     (time(startAt) ?? Number.NEGATIVE_INFINITY) >= trackedSince(sources);
   const signedUpSince = (signups: OverviewSignupRow[], sources: OverviewTrackedSource[]) =>
     signups.filter((row) => (time(row.signedUpAt) ?? 0) >= trackedSince(sources));
-  const CONNECTION_SOURCES: OverviewTrackedSource[] = ["applications", "introductions"];
+  // 외부 연결 starts from a 'Harper와 지원하기' click and ends in a 대신 지원 run or mail.
+  const EXTERNAL_CONNECTION_SOURCES: OverviewTrackedSource[] = ["applications", "harperClicks"];
+  const CONNECTION_SOURCES: OverviewTrackedSource[] = [...EXTERNAL_CONNECTION_SOURCES, "introductions"];
 
   const currentSignups = args.signups.filter((row) => row.isCurrent);
   const comparisonSignups = args.signups.filter((row) => row.isComparison);
@@ -372,7 +374,7 @@ export function buildOpsTalentMetricsOverview(args: {
     return {
       activeTalents: row?.activeTalents ?? 0,
       connectedTalents: measured(CONNECTION_SOURCES) ? row?.connectedTalents ?? 0 : null,
-      externalConnections: measured(["applications"]) ? row?.externalConnections ?? 0 : null,
+      externalConnections: measured(EXTERNAL_CONNECTION_SOURCES) ? row?.externalConnections ?? 0 : null,
       internalConnections: measured(["introductions"]) ? row?.internalConnections ?? 0 : null,
       jobsSignupShare:
         jobsSignups === null ? null : rate(jobsSignups, signups.length),
@@ -448,7 +450,7 @@ export function buildOpsTalentMetricsOverview(args: {
         applyFunnelStarted: funnelCount(),
         applyFunnelSubmitted: funnelCount("submitted"),
         bucketStart: row.key,
-        externalConnections: applicationsCounted ? row.externalConnections : null,
+        externalConnections: counted(EXTERNAL_CONNECTION_SOURCES) ? row.externalConnections : null,
         gmailRate24h: reachedShare(bucketSignups, ["gmail"], "gmailAt", GMAIL_FAST_WINDOW_MS).rate,
         gmailRate7d: reachedShare(bucketSignups, ["gmail"], "gmailAt", FUNNEL_WINDOW_MS).rate,
         internalConnections: counted(["introductions"]) ? row.internalConnections : null,

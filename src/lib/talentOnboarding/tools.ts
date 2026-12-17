@@ -7,7 +7,7 @@ import { normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
 import { careerOpportunityUrl } from "@/lib/career/opportunityLinks";
 import { readPendingInternalProposals } from "@/lib/career/internalSelections";
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
-import { resolveAccountSubscriptionUpdate } from "@/lib/career/accountSubscriptions";
+import { randomUUID } from "node:crypto";
 import { assertCareerTurnActive, careerTurnIsStopped, cancelCareerTurnWork } from "@/lib/career/turnCancellation.server";
 import { formatOpportunityDecisionReceipt } from "@/lib/career/opportunityFeedbackEvent";
 import { CAREER_GENERAL_TOOLS, CAREER_AGENTIC_TOOLS } from "@/lib/career/generalTools";
@@ -42,6 +42,8 @@ import { formatRoleContextForModel } from "./roleContextFormat";
 import { applicationFormProvider, readPublicApplicationPage } from "@/lib/career/applicationForms";
 import {
   canAnnounceInternalCompanyClosure,
+  describeInternalProgress,
+  normalizeFeedback,
   formatWithheldClosureNoticeFact,
   fetchTalentOpportunityHistory,
   fetchTalentOpportunityHistoryByIds,
@@ -84,11 +86,6 @@ import {
   type TalentContextAgentChange,
   type TalentMemoryImportance,
 } from "./server";
-import {
-  TALENT_RECOMMENDATION_BATCH_SIZE_MAX,
-  TALENT_RECOMMENDATION_BATCH_SIZE_MIN,
-  normalizeTalentRecommendationBatchSize,
-} from "./recommendationSettings";
 import {
   buildPreferenceActivitySummary,
   buildRowMemoActivitySummary,
@@ -1129,11 +1126,12 @@ export async function runGetRoleContext(args: {
               preferenceFit: latestRecommendation.preference_fit ?? null,
             } : {}),
             recommendedAt: optionalToolString(latestRecommendation.created_at),
-            feedback: optionalToolString(latestRecommendation.feedback),
+            feedback: normalizeFeedback(latestRecommendation.feedback),
             feedbackReason: optionalToolString(
               latestRecommendation.feedback_reason
             ),
             savedStage: optionalToolString(latestRecommendation.saved_stage),
+            ...(detailedRecommendation?.internalProgress ? { progress: describeInternalProgress(detailedRecommendation, value => formatCompactToolDate(value) ?? value) } : {}),
             ...(upcomingMeeting ? { upcomingMeeting } : {}),
             ...(recentActivity ? { recentActivity } : {}),
             activityPage: {
@@ -3956,9 +3954,9 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
       properties: {
         action: {
           type: "string",
-          enum: ["stop_external", "stop_all", "resume"],
+          enum: ["stop_all", "resume"],
           description:
-            "stop_external disables good-fit external/public postings. stop_all turns off both good-fit external/public postings and profile sharing (dont_share), the same as pausing all Harper contact in account settings. resume sets profile visibility to exceptional_only and enables external/public postings.",
+            "stop_all pauses Harper's periodic run, so Harper no longer contacts them first, and stops sharing their profile with companies (dont_share), the same as pausing all contact in account settings. resume restarts the periodic run and, if the profile was not shared at all, sets it to exceptional_only, where Harper asks them before introducing them to a company.",
         },
         reasonText: {
           type: "string",
@@ -3977,125 +3975,44 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         throw new TalentToolError("update_setting requires user context.");
       }
 
-      const existingSetting = await fetchTalentSetting({ admin, userId });
       const interactionLabel = getTalentToolCareerInteractionLabel(context);
-      const updatePayload: Parameters<typeof upsertTalentSetting>[0] = {
-        admin,
-        userId,
-      };
-      const updatedSettingFields: string[] = [];
-      const settingActivityChanges: TalentActivityChange[] = [];
       const action = optionalToolString(input.action);
-      let summary: string | null = null;
-
-      if (action === "stop_external") {
-        const nextGetExternalRecommendation = false;
-        updatePayload.getExternalRecommendation = false;
-        updatedSettingFields.push("getExternalRecommendation");
-        if (
-          !isSameActivityValue(
-            existingSetting?.get_external_recommendation ?? true,
-            nextGetExternalRecommendation,
-          )
-        ) {
-          settingActivityChanges.push({
-            field: "getExternalRecommendation",
-            from: existingSetting?.get_external_recommendation ?? true,
-            to: nextGetExternalRecommendation,
-          });
-        }
-        summary = `사용자가 ${interactionLabel}에서 외부 공개 포지션 추천 중단을 요청했습니다.`;
-      } else if (action === "stop_all") {
-        // Same values as pausing all Harper contact in account settings:
-        // external/public postings and profile sharing both stop.
-        const next = resolveAccountSubscriptionUpdate({
-          currentGetExternalRecommendation:
-            existingSetting?.get_external_recommendation !== false,
-          currentProfileVisibility: sanitizeTalentProfileVisibility(
-            existingSetting?.profile_visibility ?? "exceptional_only",
-          ),
-          harperEnabled: false,
-        });
-        updatePayload.getExternalRecommendation = next.getExternalRecommendation;
-        updatePayload.profileVisibility = next.profileVisibility;
-        updatedSettingFields.push(
-          "getExternalRecommendation",
-          "profileVisibility",
-        );
-        if (
-          !isSameActivityValue(
-            existingSetting?.get_external_recommendation ?? true,
-            next.getExternalRecommendation,
-          )
-        ) {
-          settingActivityChanges.push({
-            field: "getExternalRecommendation",
-            from: existingSetting?.get_external_recommendation ?? true,
-            to: next.getExternalRecommendation,
-          });
-        }
-        if (
-          !isSameActivityValue(
-            existingSetting?.profile_visibility ?? "exceptional_only",
-            next.profileVisibility,
-          )
-        ) {
-          settingActivityChanges.push({
-            field: "profileVisibility",
-            from: existingSetting?.profile_visibility ?? "exceptional_only",
-            to: next.profileVisibility,
-          });
-        }
-        summary = `사용자가 ${interactionLabel}에서 모든 Harper 매칭 연락 중단을 요청했습니다.`;
-      } else if (action === "resume") {
-        const nextGetExternalRecommendation = true;
-        const nextProfileVisibility = "exceptional_only";
-        updatePayload.getExternalRecommendation = nextGetExternalRecommendation;
-        updatePayload.profileVisibility = nextProfileVisibility;
-        updatedSettingFields.push(
-          "getExternalRecommendation",
-          "profileVisibility",
-        );
-        if (
-          !isSameActivityValue(
-            existingSetting?.get_external_recommendation ?? true,
-            nextGetExternalRecommendation,
-          )
-        ) {
-          settingActivityChanges.push({
-            field: "getExternalRecommendation",
-            from: existingSetting?.get_external_recommendation ?? true,
-            to: nextGetExternalRecommendation,
-          });
-        }
-        if (
-          !isSameActivityValue(
-            existingSetting?.profile_visibility ?? "exceptional_only",
-            nextProfileVisibility,
-          )
-        ) {
-          settingActivityChanges.push({
-            field: "profileVisibility",
-            from: existingSetting?.profile_visibility ?? "exceptional_only",
-            to: nextProfileVisibility,
-          });
-        }
-        summary = `사용자가 ${interactionLabel}에서 Harper 추천 연락 재개를 요청했습니다.`;
-      } else {
+      if (action !== "stop_all" && action !== "resume") {
         throw new TalentToolError("update_setting requires a valid action.");
       }
+      const { setAllCareerContact } = await import("./contactSettings.server");
+      const messageId = Number(context?.userMessageId);
+      const { before, after } = await setAllCareerContact({
+        admin,
+        userId,
+        on: action === "resume",
+        requestId: `update-setting:${context?.userMessageId ?? randomUUID()}:${action}`,
+        conversationId: context?.conversationId ?? null,
+        sourceMessageId: Number.isSafeInteger(messageId) && messageId > 0 ? messageId : undefined,
+        actor: "user",
+        reason:
+          action === "resume"
+            ? "the person asked Harper to contact them again"
+            : "the person asked Harper to stop contacting them",
+      });
 
-      await upsertTalentSetting(updatePayload);
-
-      const settingChanges = compactActivityChanges(settingActivityChanges);
-      const settingSummary =
-        summary ?? buildPreferenceActivitySummary(settingChanges);
-      if (settingSummary && settingChanges.length > 0) {
+      const settingChanges = compactActivityChanges([
+        {
+          field: "periodicContact",
+          from: before.periodicContact.on,
+          to: after.periodicContact.on,
+        },
+        {
+          field: "profileVisibility",
+          from: before.profileVisibility,
+          to: after.profileVisibility,
+        },
+      ]);
+      if (settingChanges.length > 0) {
         await insertTalentActivityEvent({
           admin,
           changedDomains: [
             "preferences",
-            "email_subscription",
             ...settingChanges.map((change) => change.field),
           ],
           conversationId: context?.conversationId ?? null,
@@ -4103,7 +4020,10 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
           impactLevel: "high",
           messageId: context?.userMessageId ?? null,
           source: getTalentToolActivitySource(context),
-          summary: settingSummary,
+          summary:
+            action === "resume"
+              ? `사용자가 ${interactionLabel}에서 Harper 연락 재개를 요청했습니다.`
+              : `사용자가 ${interactionLabel}에서 모든 Harper 연락 중단을 요청했습니다.`,
           userId,
         });
       }
@@ -4136,16 +4056,9 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         action,
         impactLevel: "high",
         ok: true,
-        updatedSettingFields,
         settings: {
-          getExternalRecommendation:
-            updatePayload.getExternalRecommendation ??
-            existingSetting?.get_external_recommendation ??
-            true,
-          profileVisibility:
-            updatePayload.profileVisibility ??
-            existingSetting?.profile_visibility ??
-            "exceptional_only",
+          periodicContact: after.periodicContact.on,
+          profileVisibility: after.profileVisibility,
         },
       };
     },

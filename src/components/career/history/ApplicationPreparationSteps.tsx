@@ -21,6 +21,9 @@ import { ApplicationReviewPanel } from "../chat/ApplicationReviewPanel";
 import { useCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import type { CareerHistoryOpportunity } from "../types";
+import { DotsButton } from "../dots/CareerDotsControls";
+import { DotsText, dotsText } from "../dots/DotsText";
+import { DetailSubheading } from "../dots/opportunities/detail/DetailParts";
 
 type ApplicationPreparationRowsProps = {
   application: ApplicationReviewView;
@@ -272,16 +275,20 @@ function DotsApplicationPreparationRows(
   } = useApplicationPreparationModel(props);
   const title = t("career.dots.detail.materials.title", "Harper가 준비한 자료");
   return (
-    <div className="career-dots-detail-materials">
-      <h3 className="career-dots-detail-sub">{title}</h3>
+    <div>
+      <DetailSubheading>{title}</DetailSubheading>
       <ul aria-label={title}>
         {rows.map((row) => (
-          <li key={row.title} className="career-dots-detail-material">
-            <span className="career-dots-detail-material-name">
-              {row.title}
-            </span>
+          <li
+            key={row.title}
+            className="flex min-h-11 items-center gap-3 border-dots-border not-first:border-t"
+          >
+            <DotsText variant="item">{row.title}</DotsText>
             <span
-              className="career-dots-detail-material-status"
+              className={dotsText(
+                "meta",
+                "mr-auto data-complete:text-dots-positive"
+              )}
               data-busy={row.busy || undefined}
               data-complete={row.complete || undefined}
               role="status"
@@ -289,22 +296,24 @@ function DotsApplicationPreparationRows(
               {row.status}
             </span>
             {row.action ? (
-              <BareButton
-                type="button"
-                className="career-dots-button"
-                data-variant="ghost"
-                data-size="sm"
+              <DotsButton
+                variant="ghost"
+                size="sm"
                 onClick={row.action}
               >
                 {row.label}
-              </BareButton>
+              </DotsButton>
             ) : null}
           </li>
         ))}
       </ul>
-      <div className="career-dots-detail-material-next">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         {status ? (
           <p
+            className={dotsText(
+              "label",
+              "text-dots-secondary data-complete:text-dots-positive"
+            )}
             role="status"
             data-busy={running || undefined}
             data-complete={confirmed || undefined}
@@ -313,21 +322,17 @@ function DotsApplicationPreparationRows(
           </p>
         ) : null}
         {confirmed || uncertain ? (
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-size="sm"
+          <DotsButton
+            size="sm"
             onClick={resultAvailable ? onReview : onOpenChat}
           >
             {resultAvailable
               ? t("career.application.steps.result", "결과 보기")
               : t("career.application.steps.open_chat", "대화로 이동")}
-          </BareButton>
+          </DotsButton>
         ) : (
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-size="sm"
+          <DotsButton
+            size="sm"
             disabled={!direct && !openChat && continuationDisabled}
             onClick={
               direct
@@ -355,7 +360,7 @@ function DotsApplicationPreparationRows(
             ) : (
               <ArrowRight aria-hidden data-trailing="" />
             )}
-          </BareButton>
+          </DotsButton>
         )}
       </div>
     </div>
@@ -459,7 +464,7 @@ export default function ApplicationPreparationSteps({
       role="alert"
       className={
         dots
-          ? "career-dots-detail-load-error"
+          ? dotsText("description", "flex flex-wrap items-center gap-2")
           : "flex flex-wrap items-center gap-2 text-sm text-neutral-muted"
       }
     >

@@ -1,6 +1,6 @@
 // The yardstick of a search and where each person stands on it. The criteria are Harper's own
 // file, searches/<id>/CRITERIA.md: one `## ` heading each, the scale right under it, and below
-// that `### ` parts that may change freely (people who mark the scale, what the company wants).
+// that `### ` parts that may change freely (people who mark the scale, how much it counts here).
 // A placing says how much of something a person has, never how well that suits the company, so it
 // stays true when the company's wish changes. It is a memory: nothing here adds placings up,
 // orders people by them, or picks anyone. The runner (headhunter/) and the ops screen both read it.
@@ -43,7 +43,7 @@ export function criteriaOf(criteria: Criterion[], rows: Placing[]) {
 const reworded = (c: { scale: string; dropped: boolean }, r: Placing) => !c.dropped && flat(r.scale) !== c.scale;
 export const mark = (score: number | null) => (score === null ? "?" : String(score));
 
-const SAY = "How much of it each person has, as Harper last saw it. This is a memory, not a ranking or a verdict: what this company wants of it is in CRITERIA.md, and nobody is chosen or dropped by a number.";
+const SAY = "How much of it each person has, as Harper last saw it. This is a memory, not a ranking or a verdict: how much it counts here is in CRITERIA.md, and nobody is chosen or dropped by a number.";
 
 // scores/: one file for each criterion with everyone on it, and one with everyone by name.
 export function scoreFiles(criteria: Criterion[], rows: Placing[], answers: Map<string, string>) {

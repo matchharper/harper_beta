@@ -40,10 +40,6 @@ import {
   TALENT_MESSAGE_TYPE_ONBOARDING_COMPLETION_NOTICE,
   TALENT_MESSAGE_TYPE_ONBOARDING_COMPLETION_WRAPUP,
 } from "@/lib/talentOnboarding/onboarding";
-import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { TALENT_TOOL_NAMES } from "@/lib/talentOnboarding/tools";
 import {
   fetchRecentRecommendedOpportunitiesForPrompt,
@@ -312,21 +308,8 @@ export async function buildCareerTextChatDebugPrompt(args: {
     responseLocale,
   });
   const currentPreferences = {
-    getExternalRecommendation:
-      talentSetting?.get_external_recommendation ?? true,
-    periodicIntervalDays: talentSetting
-      ? normalizeTalentPeriodicIntervalDays(
-          talentSetting.periodic_interval_days
-        )
-      : null,
     preferredLocale: responseLocale,
     profileVisibility: talentSetting?.profile_visibility ?? null,
-    recommendationBatchSize: talentSetting
-      ? normalizeTalentRecommendationBatchSize(
-          talentSetting.recommendation_batch_size
-        )
-      : null,
-    talentSettingStatus: talentSetting?.status ?? null,
   };
   const serializedActiveRun = serializeOpportunityRun(activeRun);
   const opportunityStatus = activeRun

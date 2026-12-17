@@ -227,8 +227,8 @@ async function main() {
       const excluded = old.map((c: any) => literal(c.userId) + "::uuid").join(",");
       const selectionSql = `SELECT u.user_id::text, count(*) over() AS eligible_count
         FROM public.talent_users u JOIN public.talent_setting s ON s.user_id=u.user_id
-        WHERE u.deleted_at IS NULL AND s.is_onboarding_done=true AND s.status<>'stopped'
-        AND s.get_external_recommendation IS DISTINCT FROM false
+        WHERE u.deleted_at IS NULL AND s.is_onboarding_done=true
+        AND NOT EXISTS(SELECT 1 FROM public.talent_agent_schedules p WHERE p.talent_id=u.user_id AND p.schedule_key='career_check_in' AND p.status IN ('paused','cancelled'))
         AND u.user_id NOT IN (${excluded})
         AND EXISTS(SELECT 1 FROM public.talent_experiences e WHERE e.talent_id=u.user_id)
         AND EXISTS(SELECT 1 FROM public.talent_contexts c WHERE c.talent_id=u.user_id AND c.collection='brief' AND c.deleted_at IS NULL)
@@ -261,8 +261,8 @@ async function main() {
     const ids =
       await readOnly(`SELECT user_id::text FROM public.talent_users WHERE lower(email)='daniel@matchharper.com' AND deleted_at IS NULL
       UNION ALL SELECT user_id::text FROM (SELECT u.user_id FROM public.talent_users u JOIN public.talent_setting s ON s.user_id=u.user_id
-      WHERE u.deleted_at IS NULL AND lower(coalesce(u.email,''))<>'daniel@matchharper.com' AND s.is_onboarding_done=true AND s.status<>'stopped'
-      AND s.get_external_recommendation IS DISTINCT FROM false
+      WHERE u.deleted_at IS NULL AND lower(coalesce(u.email,''))<>'daniel@matchharper.com' AND s.is_onboarding_done=true
+      AND NOT EXISTS(SELECT 1 FROM public.talent_agent_schedules p WHERE p.talent_id=u.user_id AND p.schedule_key='career_check_in' AND p.status IN ('paused','cancelled'))
       AND EXISTS(SELECT 1 FROM public.talent_experiences e WHERE e.talent_id=u.user_id)
       AND EXISTS(SELECT 1 FROM public.talent_contexts c WHERE c.talent_id=u.user_id AND c.collection='brief' AND c.deleted_at IS NULL)
       AND EXISTS(SELECT 1 FROM public.talent_behavior_contexts b WHERE b.talent_id=u.user_id AND b.context_text IS NOT NULL)
@@ -718,7 +718,6 @@ async function main() {
         titles: plan.plan.roleTitles,
         searchIntent: plan.plan.searchIntentSummary,
         countries: plan.plan.countries,
-        defaultAction: plan.defaultAction,
         poolRows: pool.length,
         overlaid: overlay.length,
         poolMs,

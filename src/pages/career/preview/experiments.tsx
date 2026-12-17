@@ -41,6 +41,9 @@ const role = (
   recommended,
   feedback: null,
   companyNames: null,
+  countryCode: "KR",
+  postedAt: null,
+  companyWorkspaceId: `preview-company-${id}`,
 });
 
 const ROLES: EvaluatedRole[] = [

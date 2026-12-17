@@ -1,8 +1,8 @@
 /**
  * The model behind every Decisions API call, chosen in one place.
  *
- * `DECISIONS_MODEL` names the primary model (default PPLX_DECIDER_MODEL) and `DECISIONS_FALLBACK_MODEL`
- * the one tried when the primary call fails (default gpt-6-luna; set it empty to turn fallback off).
+ * DEFAULT_DECISIONS_MODEL is the primary model and DECISIONS_FALLBACK_MODEL the one tried when the primary
+ * call fails. Both are chosen here in code, never by environment variables (2026-12-17).
  * An OpenRouter id ("vendor/model") is sent to OpenRouter's Decisions API; any other id to OpenAI's.
  * Callers build OpenAI's request shape and read OpenAI's answer shape: `input` plus a `questions` array
  * in, an `answers` array of predicate/score/choice answers out. This module translates both directions
@@ -19,6 +19,7 @@ export const PPLX_DECIDER_MODEL = "perplexity/pplx-decider-v1.3:free";
  */
 export const PPLX_DECIDER_FLASH_MODEL = "perplexity/pplx-decider-flash-v1.2";
 export const DEFAULT_DECISIONS_MODEL = PPLX_DECIDER_MODEL;
+export const DECISIONS_FALLBACK_MODEL = OPENAI_DECISIONS_MODEL;
 
 const OPENAI_URL = "https://api.openai.com/v1/decisions";
 const OPENROUTER_URL = "https://openrouter.ai/api/alpha/decisions";
@@ -28,14 +29,18 @@ export type DecisionsTransport = "openai" | "openrouter";
 type Row = Record<string, any>;
 type DecisionsOptions = { apiKey?: string; openrouterRequest?: Row };
 
-export function decisionsModel(): string {
-  return process.env.DECISIONS_MODEL?.trim() || DEFAULT_DECISIONS_MODEL;
+/** Set only by the unit-test preload (scripts/lib/serverOnlyTestPreload.cjs): its fixtures are in OpenAI's shape. */
+function unitTestModel(): string | undefined {
+  return (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
 }
 
-/** Tried once when the primary model's call fails; null when unset to empty or equal to the primary. */
+export function decisionsModel(): string {
+  return unitTestModel() ?? DEFAULT_DECISIONS_MODEL;
+}
+
+/** Tried once when the primary model's call fails; null when it is the primary. */
 export function decisionsFallbackModel(): string | null {
-  const model = (process.env.DECISIONS_FALLBACK_MODEL ?? OPENAI_DECISIONS_MODEL).trim();
-  return model && model !== decisionsModel() ? model : null;
+  return DECISIONS_FALLBACK_MODEL !== decisionsModel() ? DECISIONS_FALLBACK_MODEL : null;
 }
 
 export function decisionsTransport(model = decisionsModel()): DecisionsTransport {
@@ -77,7 +82,7 @@ export async function sendDecisions(
   request: Row,
   options: DecisionsOptions & {
     signal?: AbortSignal; timeoutMs: number; fetch?: typeof fetch;
-    /** This call's primary model instead of DECISIONS_MODEL (dev controls); the fallback stays the configured one. */
+    /** This call's primary model instead of DEFAULT_DECISIONS_MODEL (dev controls); the fallback stays DECISIONS_FALLBACK_MODEL. */
     model?: string;
     /** This call's fallback model instead of DECISIONS_FALLBACK_MODEL. */
     fallbackModel?: string;

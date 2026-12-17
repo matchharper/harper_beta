@@ -1,3 +1,22 @@
+// Made once per language: the chat lays out its dividers again with every streamed word, and building an Intl
+// formatter costs far more than using one.
+const formatters = new Map<
+  string,
+  { day: Intl.DateTimeFormat; relative: Intl.RelativeTimeFormat; time: Intl.DateTimeFormat }
+>();
+function formattersFor(language: string) {
+  let found = formatters.get(language);
+  if (!found) {
+    found = {
+      day: new Intl.DateTimeFormat(language, { month: "long", day: "numeric", weekday: "long" }),
+      relative: new Intl.RelativeTimeFormat(language, { numeric: "auto" }),
+      time: new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit", hour12: true }),
+    };
+    formatters.set(language, found);
+  }
+  return found;
+}
+
 export function formatChatDateDividerLabel(
   createdAt: string,
   locale: "ko" | "en",
@@ -15,25 +34,15 @@ export function formatChatDateDividerLabel(
       : date.toDateString() === yesterday.toDateString()
         ? -1
         : null;
+  const format = formattersFor(language);
   let dateLabel =
     relativeDay === null
-      ? new Intl.DateTimeFormat(language, {
-          month: "long",
-          day: "numeric",
-          weekday: "long",
-        }).format(date)
-      : new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
-          relativeDay,
-          "day"
-        );
+      ? format.day.format(date)
+      : format.relative.format(relativeDay, "day");
   if (locale === "en") {
     dateLabel = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
   }
-  const timeLabel = new Intl.DateTimeFormat(language, {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  const timeLabel = format.time.format(date);
 
   return `${dateLabel}${locale === "en" ? " at " : " "}${timeLabel}`;
 }

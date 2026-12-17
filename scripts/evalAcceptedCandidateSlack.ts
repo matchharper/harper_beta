@@ -72,8 +72,7 @@ with c:
       fixture.recommendations[item.packet.talent_id] = Object.keys(item.packet.accepted_recommendations).length ? crypto.randomUUID() : undefined;
       must(await admin.from("talent_users").insert({user_id:user.id,email:user.email,name:`합성 후보 ${item.id}`,headline:item.packet.company_visible_headline,
         bio:item.packet.profile_text,resume_text:item.packet.profile_text,location:"서울"}));
-      must(await admin.from("talent_setting").insert({user_id:user.id,is_onboarding_done:true,profile_visibility:"open_to_matches",
-        get_internal_recommendation:true,get_external_recommendation:false,status:"stopped"}));
+      must(await admin.from("talent_setting").insert({user_id:user.id,is_onboarding_done:true,profile_visibility:"open_to_matches"}));
       must(await admin.from("talent_experiences").insert({talent_id:user.id,company_name:"Synthetic Product Co",role:"Backend Engineer",
         description:item.packet.profile_text,start_date:"2020-10-01"}));
       for (const [index,content] of item.packet.search_brief.entries())

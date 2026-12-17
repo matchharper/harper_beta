@@ -30,9 +30,9 @@ export function getCareerToolStartThinkingLog(
         : "";
     case "update_language_setting":
       return getCareerLanguageSettingToolStatus(input?.language);
-    // update_settings (Harper) changes the language, the recommendation scope or the cadence.
+    // update_settings (Harper) changes the language, profile sharing or blocked companies.
     case "update_settings":
-      return input?.language !== undefined && input.recommendations === undefined && input.every_days === undefined
+      return input?.language !== undefined && input.profile_sharing === undefined && input.blocked_companies === undefined
         ? getCareerLanguageSettingToolStatus(input.language)
         : careerT(locale, "career.chat.tool.update_setting.start", "추천 발송 설정을 업데이트하고 있습니다.");
     case "update_setting":

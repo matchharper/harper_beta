@@ -84,7 +84,5 @@ export type SerializedOpportunityRun = {
 };
 
 export type RecommendationSettings = {
-  getExternalRecommendation: boolean;
   profileVisibility: string;
-  recommendationBatchSize: number;
 };

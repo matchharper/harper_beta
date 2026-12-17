@@ -69,11 +69,14 @@ export function Tooltips({
   text,
   side = "bottom",
   variant = "dark",
+  contentClassName,
 }: {
   children: React.ReactNode;
   text: string;
   side?: TooltipSide;
   variant?: "dark" | "light";
+  /** The bubble's own type or spacing where one place wants it different; merged last. */
+  contentClassName?: string;
 }) {
   return (
     <TooltipProvider delayDuration={100}>
@@ -85,7 +88,8 @@ export function Tooltips({
             align="start"
             className={cn(
               "mb-px max-w-[400px] whitespace-pre-wrap wrap-break-word",
-              variant === "light" && lightTooltipContentClassName
+              variant === "light" && lightTooltipContentClassName,
+              contentClassName
             )}
           >
             <p>{text}</p>

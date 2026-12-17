@@ -141,11 +141,7 @@ test("routes legacy initial requests to the original agent without a recommendat
                 return {
                   async maybeSingle() {
                     return {
-                      data: {
-                        get_external_recommendation: true,
-                        profile_visibility: "anonymous",
-                        recommendation_batch_size: 3,
-                      },
+                      data: { profile_visibility: "anonymous" },
                       error: null,
                     };
                   },
@@ -191,9 +187,7 @@ test("routes legacy initial requests to the original agent without a recommendat
   assert.equal((savedPayload.trigger_payload as any).runContract, "career_agent_v1");
   assert.equal((savedPayload.trigger_payload as any).locksConversationInput, false);
   assert.deepEqual(savedPayload.settings_snapshot, {
-    getExternalRecommendation: true,
     profileVisibility: "exceptional_only",
-    recommendationBatchSize: 3,
   });
 });
 
@@ -209,7 +203,7 @@ test("new invocations leave recommendation quantity to the original agent", asyn
                 return {
                   async maybeSingle() {
                     return {
-                      data: { recommendation_batch_size: 3 },
+                      data: { profile_visibility: "dont_share" },
                       error: null,
                     };
                   },
@@ -251,11 +245,9 @@ test("new invocations leave recommendation quantity to the original agent", asyn
   assert.ok(savedPayload);
   assert.equal(savedPayload.target_recommendation_count, 0);
   assert.equal((savedPayload.trigger_payload as any).runContract, "career_agent_v1");
-  assert.equal(
-    (savedPayload.settings_snapshot as Record<string, unknown>)
-      .recommendationBatchSize,
-    3
-  );
+  assert.deepEqual(savedPayload.settings_snapshot, {
+    profileVisibility: "dont_share",
+  });
 });
 
 test("serializes a career chat run as active without locking conversation input", () => {

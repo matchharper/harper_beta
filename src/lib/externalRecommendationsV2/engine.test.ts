@@ -256,62 +256,6 @@ test("rerank sees only top twenty-five with requested-language summary and consu
     return { selectedRoles: [] };
   }, "control");
 });
-test("daily current-context default reuses the complete plan and vectors without a planner call", async () => {
-  const saved = {
-    version: SEARCH_PLAN_VERSION,
-    contextFingerprint: "same",
-    plan: {
-      roleTitles: ["Backend Engineer", "백엔드 엔지니어"],
-      searchIntentSummary: "Backend", ftsKeywords: [],
-      includeContract: false, includeIntern: false, includeParttime: false,
-      includeRemote: true, remoteOnly: false, isPreferEntry: 0, postingRecency: null,
-      locations: [], // Legacy saved default must not reintroduce this field.
-      countries: [{ countryCode: "KR", weight: 1, remoteOnly: false }],
-    },
-    titleVectors: [Array.from({ length: 1536 }, (_, i) => i === 0 ? 1 : 0)],
-    targetSalaryKrw: 70,
-
-    sql: "SQL template",
-  };
-  let calls = 0;
-  const result = await getSearchPlan(
-    { ...args, reuseDefault: true },
-    {
-      setting: { external_search_default: saved },
-      contextFingerprint: "same",
-      blockedCompanies: [],
-    } as any,
-    async () => {
-      calls++;
-      throw new Error("Should not plan");
-    }
-  );
-  assert.equal(calls, 0);
-  assert.equal(result.planCall, false);
-  assert.match(result.sql, /LIMIT 3000/);
-  assert.ok(result.sql.endsWith("LIMIT 500"));
-  assert.equal("locations" in result.plan, false);
-  assert.equal(result.targetSalaryKrw, 70);
-  assert.ok(!PLAN_PROMPT.includes("hard ILIKE gate"));
-  await assert.rejects(
-    getSearchPlan(
-      { ...args, reuseDefault: true },
-      {
-        setting: {
-          external_search_default: { ...saved, titleVectors: [[1], [2]] },
-        },
-        contextFingerprint: "same",
-      blockedCompanies: [],
-      } as any,
-      async (_prompt, input) => {
-        assert.ok(input.includes("reusable: false"));
-        throw new Error("Must regenerate a multi-vector default");
-      }
-    ),
-    /Must regenerate a multi-vector default/
-  );
-});
-
 test("same-name companies retain separate company evidence in batch input", () => {
   const input = cards(2);
   input.forEach((c) => (c.companyName = "Same Display Name"));
@@ -345,7 +289,7 @@ test("500-role cache reads use bounded URLs without losing any role", async () =
   assert.equal(new Set(seen).size, 500);
 });
 
-test("planner reuse/explore/replace preserve the default contract and upgrade outdated defaults", async () => {
+test("every search plans and embeds its own titles; nothing is saved as a default", async () => {
   const plan = {
     searchIntentSummary: "Backend in accepted countries",
     ftsKeywords: [],
@@ -362,207 +306,49 @@ test("planner reuse/explore/replace preserve the default contract and upgrade ou
       { countryCode: "US", weight: 0.2, remoteOnly: true },
     ],
   };
-  const saved = {
-    revision: "previous-revision",
-    version: SEARCH_PLAN_VERSION,
-    contextFingerprint: "same",
-    plan: { ...plan, roleTitles: plan.role_titles, locations: [] },
-    titleVectors: [Array.from({ length: 1536 }, (_, i) => (i === 0 ? 1 : 0))],
-    sql: "Existing SQL",
-  };
-  for (const surface of ["web", "worker"] as const) {
-    for (const defaultAction of ["reuse", "explore", "replace"] as const) {
-      let written: any;
-      const predicates: any[] = [];
-      const query = {
-        eq: (...v: any[]) => {
-          predicates.push(v);
-          return query;
-        },
-      };
-      const admin: any = {
-        from: () => ({
-          update: (value: any) => {
-            written = value;
-            return query;
-          },
-        }),
-      };
-      const result = await getSearchPlan(
-        { ...args, surface, admin, dryRun: false },
-        {
-          context: {},
-          setting: { external_search_default: saved },
-          contextFingerprint: "same",
-          blockedCompanies: [],
-        } as any,
-        async (_system, input) => {
-          assert.ok(input.includes("reusable: true"));
-          assert.ok(input.includes("Existing SQL"));
-          assert.doesNotMatch(input, /locations/);
-          return {
-            defaultAction,
-            searchIntentSummary: "This run's search direction",
-            plan: defaultAction === "reuse" ? null : plan,
-            targetSalaryKrw: 70,
-          };
-        }
-      );
-      assert.equal(Boolean(written), defaultAction !== "explore");
-      assert.deepEqual(result.plan.countries, plan.countries);
-      assert.equal("locations" in result.plan, false);
-      if (written)
-        assert.equal(
-          "locations" in written.external_search_default.plan,
-          false
-        );
-      if (written)
-        assert.ok(
-          predicates.some(
-            ([key, value]) =>
-              key === "external_search_default->>revision" &&
-              value === saved.revision
-          )
-        );
-    }
-  }
-  for (const previous of [
-    {
-      ...saved,
-      version: "external-recommendations-2026-10-v1",
-      plan: { ...saved.plan, countries: undefined },
+  const vector = [Array.from({ length: 1536 }, (_, i) => (i === 0 ? 1 : 0))];
+  const admin: any = {
+    from: () => {
+      throw new Error("The planner must not write a saved default");
     },
-    {
-      ...saved,
-      version: "external-search-v2-salary-v1",
-      targetSalaryKrw: null,
-    },
-  ]) {
-    let calls = 0;
-    const upgraded = await getSearchPlan(
-      { ...args, reuseDefault: true },
-      {
-        context: {},
-        setting: {
-          external_search_default: previous,
-        },
-        contextFingerprint: "same",
-        blockedCompanies: [],
-      } as any,
-      async (_system, input) => {
-        calls++;
-        assert.ok(input.includes("reusable: false"));
-        return {
-          defaultAction: "replace",
-          plan,
-          targetSalaryKrw: 70,
-        };
-      }
-    );
-    assert.equal(calls, 1);
-    assert.equal(upgraded.version, SEARCH_PLAN_VERSION);
-    assert.deepEqual(upgraded.titleVectors, saved.titleVectors);
-    assert.ok(upgraded.sql.includes("cr.country_code='KR'"));
-  }
-});
-
-test("worker planner gets compact history and refreshes run purpose even when reusing a default", async () => {
-  const saved = {
-    revision: "durable",
-    version: SEARCH_PLAN_VERSION,
-    contextFingerprint: "same",
-    targetSalaryKrw: 50,
-    plan: {
-      searchIntentSummary: "Durable backend direction",
-      roleTitles: ["Backend"],
-      ftsKeywords: [],
-      includeContract: false,
-      includeParttime: false,
-      includeIntern: false,
-      includeRemote: true,
-      remoteOnly: false,
-      isPreferEntry: 0,
-      locations: [],
-      postingRecency: null,
-      countries: [{ countryCode: "KR", weight: 1, remoteOnly: false }],
-    },
-    titleVectors: [Array.from({ length: 1536 }, (_, i) => (i === 0 ? 1 : 0))],
-    sql: "Existing SQL",
   };
   const workerSearchContext = {
     search_goal_seed: "Explore a useful next step",
     companion_actions: [],
     search_history: ["Prior search: research systems; recommended(0)"],
   };
-  let stored: any,
-    count = 0;
-  const query = { eq: () => query };
-  const admin: any = {
-    from: () => ({
-      update: (v: any) => {
-        stored = v;
-        return query;
-      },
-    }),
-  };
-  const purpose =
-    "No demonstrated rejection of this direction. Test more ownership within the current backend scope.";
-  const result = await getSearchPlan(
+  const purpose = "Test more ownership within the current backend scope.";
+  for (const surface of ["web", "worker"] as const) {
     {
-      ...args,
-      surface: "worker",
-      workerSearchContext,
-      reuseDefault: true,
-      dryRun: false,
-      admin,
-    },
-    {
-      setting: { external_search_default: saved },
-      context: {},
-      contextFingerprint: "same",
-      blockedCompanies: [],
-    } as any,
-    async (system, text) => {
-      count++;
-      assert.equal(system, WORKER_PLAN_PROMPT);
-      assert.ok(text.includes(workerSearchContext.search_history[0]));
-      return {
-        defaultAction: "reuse",
-        plan: null,
-        targetSalaryKrw: 70,
-
-        searchIntentSummary: purpose,
-      };
+      let embedded = 0;
+      const result = await getSearchPlan(
+        { ...args, surface, admin, dryRun: false, workerSearchContext },
+        { context: {}, contextFingerprint: "same", blockedCompanies: [] } as any,
+        async (system, input) => {
+          assert.equal(system, surface === "worker" ? WORKER_PLAN_PROMPT : PLAN_PROMPT);
+          assert.equal(input.includes(workerSearchContext.search_history[0]), surface === "worker");
+          assert.doesNotMatch(input, /reusable/);
+          assert.doesNotMatch(system, /defaultAction|saved default/);
+          return {
+            searchIntentSummary: purpose,
+            plan,
+            targetSalaryKrw: 70,
+          };
+        },
+        async () => {
+          embedded++;
+          return vector;
+        }
+      );
+      assert.equal(embedded, 1);
+      assert.deepEqual(result.plan.countries, plan.countries);
+      assert.equal(result.version, SEARCH_PLAN_VERSION);
+      assert.equal(result.targetSalaryKrw, 70);
+      assert.ok(result.sql.includes("cr.country_code='KR'"));
+      assert.ok(result.sql.endsWith("LIMIT 500"));
+      if (surface === "worker") assert.equal(result.plan.searchIntentSummary, purpose);
     }
-  );
-  assert.equal(count, 1);
-  assert.equal(result.plan.searchIntentSummary, purpose);
-  assert.equal(
-    stored.external_search_default.plan.searchIntentSummary,
-    saved.plan.searchIntentSummary
-  );
-  assert.deepEqual(result.titleVectors, saved.titleVectors);
-  assert.equal(stored.external_search_default.targetSalaryKrw, 70);
-  assert.equal(stored.external_search_default.sql, result.sql);
-  assert.ok(result.sql.endsWith("LIMIT 500"));
-  await getSearchPlan(
-    { ...args, workerSearchContext },
-    {
-      setting: { external_search_default: saved },
-      context: {},
-      contextFingerprint: "same",
-      blockedCompanies: [],
-    } as any,
-    async (system, text) => {
-      assert.equal(system, PLAN_PROMPT);
-      assert.ok(!text.includes(workerSearchContext.search_history[0]));
-      return {
-        defaultAction: "reuse",
-        plan: null,
-        targetSalaryKrw: 70,
-      };
-    }
-  );
+  }
 });
 
 test("worker rerank carries its search hypothesis beside the authoritative Brief without adding full JD", async () => {

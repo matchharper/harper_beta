@@ -9,10 +9,16 @@ export type RoleSummarySection = { label: string; content: string };
  */
 export default function RoleSummaryBody({
   className,
+  labelClassName,
+  textClassName,
   sections,
   text,
 }: {
   className?: string;
+  /** A section's label, merged over the default look (theme B's opportunity page sets its own). */
+  labelClassName?: string;
+  /** A section's text, merged over the default look. */
+  textClassName?: string;
   sections?: RoleSummarySection[] | null;
   text?: string | null;
 }) {
@@ -21,10 +27,20 @@ export default function RoleSummaryBody({
       <dl className={cn("space-y-3", className)}>
         {sections.map((section, index) => (
           <div key={`${index}:${section.label}`} className="min-w-0">
-            <dt className="text-[12px] font-medium leading-5 text-neutral-muted">
+            <dt
+              className={cn(
+                "text-[12px] font-medium leading-5 text-neutral-muted",
+                labelClassName
+              )}
+            >
               {section.label}
             </dt>
-            <dd className="mt-0.5 break-keep text-[14px] leading-[1.7] text-neutral-primary">
+            <dd
+              className={cn(
+                "mt-0.5 break-keep text-[14px] leading-[1.7] text-neutral-primary",
+                textClassName
+              )}
+            >
               {section.content}
             </dd>
           </div>

@@ -56,6 +56,7 @@ import { OpportunityType } from "@/lib/opportunityType";
 import { OrgHttpError } from "@/lib/org/server";
 import { isPostingRoleId } from "@/lib/career/postingLinks";
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
+import { careerTextChatModelRecord, type CareerTextChatModelId } from "@/lib/career/textChatModelConfig";
 
 const POSITION_TAB_INTERACTION_SOURCE = "position_tab";
 const EXTERNAL_FEEDBACK_DISPATCH_DELAY_SECONDS = 10;
@@ -208,7 +209,7 @@ async function admitOpportunityFeedbackNote(args: {
   isMobile?: boolean | null;
   locale?: string | null;
   opportunity: TalentOpportunityHistoryItem;
-  textChatModel: string;
+  textChatModel: CareerTextChatModelId;
   trigger: CareerOpportunityFeedbackFollowUpTrigger;
   userId: string;
 }) {
@@ -229,7 +230,7 @@ async function admitOpportunityFeedbackNote(args: {
     p_is_mobile: args.isMobile ?? null,
     p_payload: {
       opportunityFeedback: { recommendationId: opportunity.id, trigger: args.trigger },
-      careerTextChatModel: args.textChatModel,
+      ...careerTextChatModelRecord(args.textChatModel),
       clientRequestId: `opportunity-feedback:${opportunity.id}:${opportunity.feedbackAt ?? crypto.randomUUID()}`,
     },
   });

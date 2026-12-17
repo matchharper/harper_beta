@@ -52,15 +52,19 @@ export const writableAddress = (email: string) => (isPersonalMailAddress(email) 
 
 export async function lookupContact(name: string, profile: string, store: Store, at: Date): Promise<string[]> {
   const ref = profile.trim();
-  const own = (await lookupEmail(ref).catch(() => [] as string[])).filter(writableAddress);
+  const found = (await lookupEmail(ref).catch(() => [] as { email: string; career: boolean }[])).filter((f) => writableAddress(f.email));
+  const own = [...new Set(found.map((f) => f.email))];
   const personal = own.filter(isPersonalMailAddress);
   const asked = personal.length ? [] : await askVendor(name, ref, store, at).catch((error) => {
     if (own.length && error instanceof LookupDown) return [] as string[];
     throw error;
   });
   if (asked.length || !own.length) return asked;
-  await store.recordLookup({ ref, name, source: "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
-  return personal.length ? personal : own;
+  const chosen = personal.length ? personal : own;
+  // A person asked where Harper got their address is told the truth: their Career sign-up is not public data.
+  const career = chosen.some((email) => found.some((f) => f.email === email && f.career));
+  await store.recordLookup({ ref, name, source: career ? "harper-career" : "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
+  return chosen;
 }
 
 async function askVendor(name: string, ref: string, store: Store, at: Date): Promise<string[]> {

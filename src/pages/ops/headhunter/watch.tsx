@@ -142,6 +142,9 @@ function buildModel(s: Snap) {
     for (const w of s.wakes.filter((w) => w.desk === `searches/${searchId}`))
       for (const st of w.steps.filter((x) => x.name === "save_people"))
         for (const n of (st.names ?? []).filter(Boolean)) if (!names.has(n)) names.set(n, { name: n, personId: null, savedAt: w.at });
+    // 지금은 사람마다 pool/에 파일을 쓴다. 이 건의 깨우기가 쓰거나 고친 파일이 이 건에서 살펴본 사람이다.
+    const own = new Set(s.wakes.filter((w) => w.desk === `searches/${searchId}`).map((w) => w.id));
+    for (const [n, f] of poolByName) if (!names.has(n) && (f.wakes ?? []).some((id: string) => own.has(id))) names.set(n, { name: n, personId: null, savedAt: f.updated_at });
     for (const l of s.links.filter((l) => l.search_id === searchId)) {
       const p = s.people.find((p) => p.id === l.person_id);
       if (p) names.set(p.name, { name: p.name, personId: p.id, savedAt: names.get(p.name)?.savedAt ?? l.opened_at });
@@ -179,13 +182,13 @@ const METHOD = (st: Step) => {
   if (st.name === "WebSearch") return "웹 검색";
   if (st.name === "WebFetch") return "페이지";
   if (st.name === "Bash") {
-    const m = st.label.match(/\bhh (papers|group|author|page|sql)\b/)?.[1];
-    return m === "page" ? "페이지" : m === "sql" ? "Harper DB" : m ? "논문" : "명령";
+    const m = st.label.match(/\bhh (?:-- )?(papers|group|author|page|sql|histories|linkedin-search|linkedin)\b/)?.[1];
+    return m === "page" ? "페이지" : m === "sql" || m === "histories" ? "Harper DB" : m?.startsWith("linkedin") ? "LinkedIn" : m ? "논문" : "명령";
   }
   if (st.name === "Write" || st.name === "Edit") return "쓴 파일";
   return null;
 };
-const METHOD_ORDER = ["웹 검색", "논문", "페이지", "Harper DB", "명령", "쓴 파일"];
+const METHOD_ORDER = ["웹 검색", "논문", "페이지", "Harper DB", "LinkedIn", "명령", "쓴 파일"];
 const FIND_TOOLS = new Set(["save_people", "score_people", "known_people", "research", "Agent", "Task"]);
 
 type Turn = { w: Wake; sent: Row[]; tone: Tone; label: string; find: boolean };

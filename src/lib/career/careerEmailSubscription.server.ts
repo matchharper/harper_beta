@@ -1,23 +1,22 @@
+import { randomUUID } from "node:crypto";
 import {
   signCareerEmailUnsubscribe,
   verifyCareerEmailUnsubscribe,
 } from "@/lib/email/security";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 import { getTalentSupabaseAdmin, type TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { readPeriodicContact, setPeriodicContact } from "./schedules/server";
 
 /**
- * Whether a talent receives the emails Harper's career agent sends on its own (periodic runs and other background
- * updates, background/delivery.ts; unsubscribeStops). Stopping them leaves the chat in Harper, the results of work the
- * person asked for, replies to the talent's own emails and Harper's group emails (crmBroadcastSubscription.server.ts,
- * a setting of its own) as they are.
- * `talent_setting.career_email_unsubscribed_at` is null while subscribed. The delivery tool reads it before preparing
- * a mail and again right before sending.
+ * The emails Harper's career agent sends on its own come from its default periodic run, so the unsubscribe link
+ * pauses that run (2026-12-17). The chat, the results of work the person asked for, replies to their own emails and
+ * Harper's group emails (crmBroadcastSubscription.server.ts, a setting of its own) stay as they are.
  */
 
 /**
- * Whether unsubscribing stops a delivery of this contact scope (opportunity_discovery_run.trigger_payload.contactScope):
+ * Whether a paused periodic run stops a delivery of this contact scope (opportunity_discovery_run.trigger_payload.contactScope):
  * everything Harper sends on its own (periodic run, check-in, recommendations, matching), but not delegated work, the
- * results of what the person asked Harper to do (their own schedules, follow-ups), as with a stopped account.
+ * results of what the person asked Harper to do (their own schedules, follow-ups).
  */
 export function unsubscribeStops(contactScope: unknown) {
   return contactScope !== "delegated_work";
@@ -26,47 +25,12 @@ export function unsubscribeStops(contactScope: unknown) {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Whether Harper may email them on its own: its default periodic run is on. */
 export async function fetchCareerEmailSubscribed(args: {
   admin: TalentAdminClient;
   userId: string;
 }) {
-  const { data, error } = await args.admin
-    .from("talent_setting")
-    .select("career_email_unsubscribed_at")
-    .eq("user_id", args.userId)
-    .maybeSingle();
-  if (error) throw new Error(error.message ?? "Failed to load email setting");
-  return !data?.career_email_unsubscribed_at;
-}
-
-/** Returns false when the talent has no settings row yet. */
-export async function setCareerEmailSubscribed(args: {
-  admin: TalentAdminClient;
-  subscribed: boolean;
-  userId: string;
-}) {
-  const now = new Date().toISOString();
-  let query = args.admin
-    .from("talent_setting")
-    .update({
-      career_email_unsubscribed_at: args.subscribed ? null : now,
-      updated_at: now,
-    })
-    .eq("user_id", args.userId);
-  // Unsubscribing again keeps the first time it happened.
-  if (!args.subscribed) query = query.is("career_email_unsubscribed_at", null);
-  const { error } = await query;
-  if (error) throw new Error(error.message ?? "Failed to save email setting");
-
-  const { data, error: readError } = await args.admin
-    .from("talent_setting")
-    .select("user_id")
-    .eq("user_id", args.userId)
-    .maybeSingle();
-  if (readError) {
-    throw new Error(readError.message ?? "Failed to save email setting");
-  }
-  return Boolean(data);
+  return (await readPeriodicContact(args.admin, args.userId)).on;
 }
 
 /**
@@ -98,10 +62,13 @@ export async function unsubscribeCareerEmailByLink(args: {
   if (!verifyCareerEmailUnsubscribe(userId, args.token)) {
     return { ok: false as const };
   }
-  const found = await setCareerEmailSubscribed({
+  const run = await setPeriodicContact({
     admin: getTalentSupabaseAdmin(),
-    subscribed: false,
     userId,
+    on: false,
+    requestId: `email-unsubscribe:${randomUUID()}`,
+    actor: "user",
+    reason: "email unsubscribe",
   });
-  return found ? { ok: true as const } : { ok: false as const };
+  return run ? { ok: true as const } : { ok: false as const };
 }

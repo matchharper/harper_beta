@@ -15,8 +15,11 @@ export const PERIODIC_MAIL_SEND_HOUR_WINDOW = 24;
 /** 위치로 나라를 알 수 없는 사람. */
 export const PERIODIC_MAIL_UNKNOWN_COUNTRY = "위치 모름";
 
-/** 수신 거부 기록(talent_setting.career_email_unsubscribed_at)이 시작된 KST 날짜. 그 전 날은 비운다. */
-export const PERIODIC_MAIL_UNSUBSCRIBE_SINCE = "2026-12-02";
+/**
+ * 수신 거부 기록이 시작된 KST 날짜. 그 전 날은 비운다. 수신 거부 링크가 정기 실행을 일시 중지한 변경을 세는데,
+ * 그 기록은 연락 설정을 정기 실행으로 합친 2026-12-17부터 있다.
+ */
+export const PERIODIC_MAIL_UNSUBSCRIBE_SINCE = "2026-12-17";
 
 /** 메일을 받은 사람 중 메일 뒤 정해진 시간 안에 그 일을 한 사람. */
 export type PeriodicMailReaction = {

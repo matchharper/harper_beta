@@ -4,6 +4,7 @@
 @import "./styles/dev-color-palettes.css";
 @import "./styles/career-floating-sky.css";
 @import "./styles/org-floating-sky.css";
+@import "./styles/career-dots-tailwind.css";
 
 @source ".";
 
@@ -829,10 +830,11 @@
   will-change: max-height, opacity, transform;
 }
 
+/* No will-change: there is a span per few letters of a typed reply, and will-change would keep each one a layer of its
+   own after its 150ms animation ends (hundreds of layers in a scrolling chat). The animation promotes it while it runs. */
 .career-typewriter-chunk {
   animation: career-typewriter-chunk-in 150ms ease-out both;
   display: inline-block;
-  will-change: opacity, transform;
 }
 
 @keyframes career-thinking-shimmer {

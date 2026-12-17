@@ -24,12 +24,6 @@ import {
 } from "./messageMarker";
 import { completeActiveCareerOnboardingCall } from "@/lib/talentOnboarding/calls";
 import { cancelCareerOnboardingContactQueue } from "@/lib/contactQueue";
-import {
-  DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
-  normalizeTalentRecommendationBatchSize,
-  normalizeTalentRecommendationToggle,
-} from "@/lib/talentOnboarding/recommendationSettings";
 
 if (typeof window !== "undefined") {
   throw new Error("opportunityDiscovery store must not run in the browser");
@@ -38,9 +32,7 @@ if (typeof window !== "undefined") {
 type AdminClient = ReturnType<typeof getTalentSupabaseAdmin>;
 
 const DEFAULT_SETTINGS: RecommendationSettings = {
-  getExternalRecommendation: DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
   profileVisibility: DEFAULT_TALENT_PROFILE_VISIBILITY,
-  recommendationBatchSize: DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
 };
 
 const OPPORTUNITY_RUN_LOCK_TIMEOUT_MS = 3 * 60 * 1000;
@@ -283,32 +275,8 @@ export async function fetchRecommendationSettings(args: {
   if (!data) return DEFAULT_SETTINGS;
 
   return {
-    getExternalRecommendation: normalizeTalentRecommendationToggle(
-      data.get_external_recommendation
-    ),
     profileVisibility: sanitizeTalentProfileVisibility(
       data.profile_visibility ?? DEFAULT_TALENT_PROFILE_VISIBILITY
-    ),
-    recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-      data.recommendation_batch_size
-    ),
-  };
-}
-
-export async function upsertRecommendationSettings(args: {
-  admin: AdminClient;
-  recommendationBatchSize?: number;
-  userId: string;
-}) {
-  const saved = await upsertTalentSetting({
-    admin: args.admin,
-    userId: args.userId,
-    recommendationBatchSize: args.recommendationBatchSize,
-  });
-
-  return {
-    recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-      saved.recommendation_batch_size
     ),
   };
 }
@@ -683,9 +651,7 @@ export async function createOpportunityDiscoveryRun(
     conversation_id: args.conversationId ?? null,
     run_mode: args.runMode ?? triggerToRunMode(args.trigger),
     settings_snapshot: {
-      getExternalRecommendation: settings.getExternalRecommendation,
       profileVisibility: settings.profileVisibility,
-      recommendationBatchSize: settings.recommendationBatchSize,
     },
     status: args.initialStatus ?? "queued",
     ...(args.initialStatus === "running"

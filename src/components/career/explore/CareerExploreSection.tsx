@@ -16,7 +16,12 @@ import type { ExploreCategory, ExploreSurface } from "@/lib/career/explore/types
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import {
+  useCareerConversationId,
+  useOptionalCareerChatActions,
+  useOptionalCareerChatActivityContext,
+  useOptionalCareerChatSession,
+} from "../CareerChatPanelContext";
 import { useOptionalCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { gmailCardUnavailable } from "../chat/GmailIntegrationAction";
@@ -60,28 +65,32 @@ function ExploreCardIcon({ emoji, size, started }: { emoji: string | null; size:
 }
 
 export function useExploreActions(onOpenChat: () => void) {
-  const chat = useOptionalCareerChatPanelContext();
+  // Not the whole chat context, which changes with every streamed word.
+  const session = useOptionalCareerChatSession();
+  const conversationId = useCareerConversationId();
+  const inputMode = useOptionalCareerChatActivityContext()?.inputMode;
+  const actions = useOptionalCareerChatActions();
   const requestMoreOpportunities = useOptionalCareerSidebarContext()?.onRequestMoreOpenPositions;
   const navigation = useCareerWorkspaceNavigation();
   const router = useRouter();
   const t = useCareerT();
-  const userId = chat?.user?.id ?? null;
+  const userId = session?.user?.id ?? null;
   const explore = useCareerExplore(userId);
   const gmail = useGmailIntegration(userId);
   const calendar = useCareerCalendar(userId ?? "");
   const [error, setError] = useState<{ cardId: string; message: string } | null>(null);
   const [importing, setImporting] = useState<{ card: ExploreShownCard; surface: ExploreSurface } | null>(null);
-  const ready = Boolean(chat?.user && chat.conversationId && !chat.sessionPending && !chat.profilePending && chat.inputMode !== "call");
+  const ready = Boolean(session?.user && conversationId && !session.sessionPending && !session.profilePending && inputMode !== "call");
 
   /** A screen card is shown only when its screen can open here. */
   const available = (card: ExploreShownCard) => {
     if (card.action !== "screen") return true;
-    if (card.screen === "call") return Boolean(chat?.onStartCallMode);
+    if (card.screen === "call") return Boolean(actions?.onStartCallMode);
     if (card.screen === "gmail")
-      return gmail.status !== "active" && !gmailCardUnavailable({ connected: false, status: gmail.status, canConnectMailbox: gmail.canConnectMailbox, signedIn: Boolean(chat?.user) });
+      return gmail.status !== "active" && !gmailCardUnavailable({ connected: false, status: gmail.status, canConnectMailbox: gmail.canConnectMailbox, signedIn: Boolean(session?.user) });
     if (card.screen === "calendar") return calendar.status.data?.status !== "active";
     // The button it replaces showed only after onboarding.
-    if (card.screen === "more_opportunities") return Boolean(requestMoreOpportunities && chat?.isOnboardingDone);
+    if (card.screen === "more_opportunities") return Boolean(requestMoreOpportunities && session?.isOnboardingDone);
     return card.screen === "evaluated" || card.screen === "ai_import";
   };
 
@@ -94,9 +103,9 @@ export function useExploreActions(onOpenChat: () => void) {
     if (card.screen === "ai_import") return setImporting({ card, surface });
     explore.logEvent(card.id, "start", surface);
     if (card.action === "screen") {
-      if (card.screen === "call") void chat?.onStartCallMode?.({ conversationStarterId: "match_quality" });
+      if (card.screen === "call") void actions?.onStartCallMode?.({ conversationStarterId: "match_quality" });
       else if (card.screen === "gmail")
-        void gmail.connect({ capability: "read", conversationId: chat?.conversationId, source: "explore" })
+        void gmail.connect({ capability: "read", conversationId, source: "explore" })
           .catch(() => setError({ cardId: card.id, message: t("career.explore.gmail_failed", "Gmail 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.") }));
       else if (card.screen === "calendar")
         // Google returns to the profile's 링크·연결 section, where the existing calendar row saves the connection.
@@ -116,7 +125,7 @@ export function useExploreActions(onOpenChat: () => void) {
       return;
     }
     onOpenChat();
-    void chat?.onSendChatMessage({
+    void actions?.onSendChatMessage({
       channel: "chat",
       text: card.request || card.title,
       exploreCard: { id: card.id, surface, title: card.title },
@@ -130,7 +139,7 @@ export function useExploreActions(onOpenChat: () => void) {
     setImporting(null);
     explore.logEvent(card.id, "start", surface);
     onOpenChat();
-    void chat?.onSendChatMessage({ channel: "chat", text: answer, exploreCard: { id: card.id, surface, title: card.title } });
+    void actions?.onSendChatMessage({ channel: "chat", text: answer, exploreCard: { id: card.id, surface, title: card.title } });
   };
 
   return { ...explore, available, needsChat, start, ready, error, importing, closeImport: () => setImporting(null), submitImport };

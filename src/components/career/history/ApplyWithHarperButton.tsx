@@ -1,7 +1,11 @@
 import React, { useCallback, useRef, useState } from "react";
 import { MuteButton, type MuteButtonProps } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import {
+  useCareerChatPanelLatest,
+  useCareerConversationId,
+  useOptionalCareerChatSession,
+} from "../CareerChatPanelContext";
 import type { CareerHistoryOpportunity } from "../types";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 
@@ -29,23 +33,28 @@ export const canApplyWithHarper = (item: CareerHistoryOpportunity) =>
 export function useApplyWithHarper() {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
-  const chat = useOptionalCareerChatPanelContext();
+  // Subscribed only to what decides whether it can send; the rest of the chat is read when pressed, so the lists that
+  // hold this do not re-render with every streamed word.
+  const session = useOptionalCareerChatSession();
+  const conversationId = useCareerConversationId();
+  const latestChat = useCareerChatPanelLatest();
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);
   const unavailable =
-    !chat ||
-    !chat.user ||
-    !chat.conversationId ||
-    !chat.isOnboardingDone ||
-    chat.stage === "profile" ||
-    chat.sessionPending ||
-    chat.profilePending;
+    !session ||
+    !session.user ||
+    !conversationId ||
+    !session.isOnboardingDone ||
+    session.stage === "profile" ||
+    session.sessionPending ||
+    session.profilePending;
 
   const start = useCallback(
     async (
       item: CareerHistoryOpportunity,
       { save, onOpenChat, requestText, source }: ApplyWithHarperOptions
     ) => {
+      const chat = latestChat.current;
       if (!chat || unavailable || sendingRef.current || !canApplyWithHarper(item)) return;
       logCareerEvent("click_apply_with_harper", {
         roleId: item.roleId,
@@ -85,7 +94,7 @@ export function useApplyWithHarper() {
         setSending(false);
       }
     },
-    [chat, logCareerEvent, t, unavailable]
+    [latestChat, logCareerEvent, t, unavailable]
   );
 
   return { start, sending, unavailable };

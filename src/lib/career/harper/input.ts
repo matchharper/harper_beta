@@ -49,6 +49,8 @@ export type PrepareHarperInputArgs = {
   timeZone: string;
   requestTime: Date;
   version?: CareerConversationVersion;
+  /** The person's chat splits a reply into bubbles on [[bubble]] (theme B); offered to a chat reply only. */
+  messageBubbles?: boolean;
   /** How Harper goes about recommending (dev controls); unset is the default pace. */
   recommendationPace?: CareerRecommendationPace;
   onboardingActive: boolean;
@@ -233,6 +235,7 @@ export async function prepareHarperInput(
         voiceMode: args.voiceMode,
         signupFinished: args.signupFinished,
         delegated: args.delegated,
+        bubbles: Boolean(args.messageBubbles) && args.runKind === "chat",
       }),
       cacheable: true,
     },

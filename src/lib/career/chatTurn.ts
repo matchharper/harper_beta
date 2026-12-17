@@ -14,7 +14,7 @@ import { hasDeliveredCareerContact } from "./background/contactHistory";
 import { createCareerAssistantMessageWriter } from "./assistantMessageWriter";
 import type { CareerTurnToolCall } from "./turnDisplay";
 import { UPSERT_PLAN_TOOL_NAME, type CareerTurnPlanItem, type CareerTurnPlanStore } from "./turnPlan";
-import { readCareerConversationVersion } from "./conversationVersion";
+import { readCareerConversationVersion, readCareerMessageBubbles } from "./conversationVersion";
 import { readCareerRecommendationPace } from "./recommendationPace";
 import { readCareerDecisionsModel } from "./evaluatorChoice";
 import { readCareerReengagementOpportunities, REENGAGEMENT_OPPORTUNITY_PRELOAD } from "./reengagementOpportunities";
@@ -24,7 +24,7 @@ import { readDelegatedTaskEventInput, readWorkContext } from "./work/store";
 import { listCareerActionItems } from "./actionItems.server";
 import { prepareCareerAgentTurn, readCareerAgentResourceContext } from "./agentTurnRuntime.server";
 import { getLlmChatProviderForModel } from "@/lib/llm/llm";
-import { DEFAULT_CAREER_TEXT_CHAT_MODEL, readCareerSourceTextChatModel, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
+import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerTextChatModelRecord, readCareerSourceTextChatModel, recordsCareerRequestChoices, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
 import { readCareerConversationChoicePayload } from "./conversationTextChatModel.server";
 import { CareerCapabilityRuntime, CareerReplyContinuation, type CareerReplyCheckpoint } from "./capabilities/runtime";
 import { HarperRuntime, isHarperRuntime } from "./harper/runtime";
@@ -77,10 +77,6 @@ import {
   type TalentConversationRow,
 } from "@/lib/talentOnboarding/server";
 import type { OnboardingChecklistProgress } from "@/lib/talentOnboarding/calls";
-import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import {
   fetchRecentMessagesWithSummary,
   maybeSummarizeTalentConversation,
@@ -317,11 +313,7 @@ export type CareerChatTurnResult = {
   talentProfile: Awaited<ReturnType<typeof fetchTalentStructuredProfile>>;
   talentPreferences: {
     engagementTypes: string[];
-    getExternalRecommendation: boolean;
-    getInternalRecommendation: boolean;
     isOnboardingDone: boolean;
-    periodicIntervalDays: number | null;
-    recommendationBatchSize: number | null;
   };
   insightUpdatedAt: string | null;
   talentContextsUpdatedAt: string | null;
@@ -451,15 +443,7 @@ async function buildTalentProfileSnapshot(args: {
       engagementTypes: normalizeTalentEngagementTypes(
         setting?.engagement_types ?? []
       ),
-      getExternalRecommendation: setting?.get_external_recommendation ?? true,
-      getInternalRecommendation: true,
       isOnboardingDone: Boolean(setting?.is_onboarding_done),
-      periodicIntervalDays: normalizeTalentPeriodicIntervalDays(
-        setting?.periodic_interval_days
-      ),
-      recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-        setting?.recommendation_batch_size
-      ),
     },
     talentInsights: normalizedInsights,
     talentBrief: brief.map(toTalentContextResponse),
@@ -550,10 +534,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   markLatency("turn_entered");
   // A source that records no request choices (a saved form or call answer reuses its own message, so the request
   // that sent it wrote none there) follows the choices this conversation last recorded, as server events do.
-  const conversationChoices = !args.assistantModel && !args.textChatModel && !readCareerSourceTextChatModel(existingSourceMessage?.payload)
+  const conversationChoices = !args.assistantModel && !args.textChatModel && !recordsCareerRequestChoices(existingSourceMessage?.payload)
     ? await readCareerConversationChoicePayload({ admin, userId, conversationId }) : undefined;
   const choicesOf = (payload: unknown) =>
-    conversationChoices !== undefined && !readCareerSourceTextChatModel(payload) ? conversationChoices : payload;
+    conversationChoices !== undefined && !recordsCareerRequestChoices(payload) ? conversationChoices : payload;
   const sourceModel = args.assistantModel ? undefined : (
     readCareerSourceTextChatModel(existingSourceMessage?.payload) ?? (
       args.textChatModel ? resolveCareerTextChatModel(args.textChatModel)
@@ -884,7 +868,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
             message_type: "chat",
             ...((trackCapabilities || sourceModel) ? { payload: {
               ...(trackCapabilities ? initialCareerCapabilityPayload(capabilityMode) : {}),
-              ...(sourceModel ? { careerTextChatModel: sourceModel.model } : {}),
+              ...(sourceModel ? careerTextChatModelRecord(sourceModel.model) : {}),
             } } : {}),
           },
           isMobile
@@ -996,21 +980,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   let toolDefinitions = toolSelection.tools;
   const currentPreferences = {
     engagementTypes: normalizeTalentEngagementTypes(talentSetting?.engagement_types ?? []),
-    getExternalRecommendation:
-      talentSetting?.get_external_recommendation ?? true,
-    periodicIntervalDays: talentSetting
-      ? normalizeTalentPeriodicIntervalDays(
-          talentSetting.periodic_interval_days
-        )
-      : null,
     preferredLocale: responseLocale,
     profileVisibility: talentSetting?.profile_visibility ?? null,
-    recommendationBatchSize: talentSetting
-      ? normalizeTalentRecommendationBatchSize(
-          talentSetting.recommendation_batch_size
-        )
-      : null,
-    talentSettingStatus: talentSetting?.status ?? null,
   };
   const serializedActiveRun = serializeOpportunityRun(activeRun);
   const opportunityStatus = activeRun
@@ -1222,6 +1193,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
     requestTime: capabilityPromptArgs.requestTime ?? new Date(),
     version: readCareerConversationVersion(choicesOf(insertedUserMessage?.payload)),
+    messageBubbles: readCareerMessageBubbles(choicesOf(insertedUserMessage?.payload)),
     recommendationPace: readCareerRecommendationPace(choicesOf(insertedUserMessage?.payload)),
     promptExperiment: insertedUserMessage ? readCareerPromptExperiment(choicesOf(insertedUserMessage.payload)) : undefined,
     allowedToolNames: args.allowedToolNames,

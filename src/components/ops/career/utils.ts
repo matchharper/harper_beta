@@ -131,19 +131,16 @@ export const profileVisibilityBadgeClass = (
   }
 };
 
-export const externalRecommendationLabel = (
-  value: boolean | null | undefined
-) => {
-  if (value === true) return "true";
-  if (value === false) return "false";
-  return "미설정";
+/** Harper's default periodic run (career_check_in). null: the run does not exist yet. */
+export const periodicRunLabel = (status: string | null | undefined) => {
+  if (status === "active") return "켜짐";
+  if (status === "paused" || status === "cancelled") return "일시 중지";
+  return "없음";
 };
 
-export const externalRecommendationBadgeClass = (
-  value: boolean | null | undefined
-) => {
-  if (value === true) return "bg-positive-faded text-positive";
-  if (value === false) return "bg-critical-faded text-critical";
+export const periodicRunBadgeClass = (status: string | null | undefined) => {
+  if (status === "active") return "bg-positive-faded text-positive";
+  if (status === "paused" || status === "cancelled") return "bg-critical-faded text-critical";
   return "bg-bg-weak text-neutral-muted";
 };
 

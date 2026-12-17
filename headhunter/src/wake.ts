@@ -32,7 +32,8 @@ export async function beginWake(h: Harness, desk: DeskId, events: WakeEvent[], m
 export async function endWake(h: Harness, w: OpenWake, run: { steps: WakeStep[]; final: string }) {
   const { store } = h;
   const at = w.now.toISOString();
-  await saveView(store, w.view, at, w.wakeId);
+  const { notes } = await saveView(store, w.view, at, w.wakeId);
+  if (notes.length) throw new Error(notes.join("\n"));
   await store.finish(w.eventIds, w.wakeId);
   await store.inTx((query) => docsRead(query, w.desk, w.now, h.clock.now()));
   await store.finishWake({ id: w.wakeId, desk: w.desk, at, steps: run.steps, conclusion: run.final, ended: "success", turns: run.steps.filter((s) => s.type === "tool").length, costUsd: 0 });

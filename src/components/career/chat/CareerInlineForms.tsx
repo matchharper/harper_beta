@@ -64,6 +64,21 @@ export function approvedAction(form: CareerForm, chosen?: string) {
 }
 
 /**
+ * Theme B's form in a sheet or beside the chat. `fill`: every level that carries data-career-form-fill grows to the
+ * height, so the answering bar can sit on the bottom edge (mt-auto). The bar is white like the panel, its buttons
+ * full size and each as wide as its words ask, so a long one stays on one line on a phone. Beside the chat (md:) the
+ * bar reaches the panel's edges and its bottom, over what scrolls under it.
+ */
+const DOTS_FORM = {
+  fill: "data-[career-form-fill]:flex data-[career-form-fill]:flex-[1_0_auto] data-[career-form-fill]:flex-col",
+  bar: cn(
+    "mt-auto bg-white",
+    "md:-mx-6 md:bottom-[calc(var(--career-dots-scroll-bottom,0px)*-1)] md:mb-[calc(var(--career-dots-scroll-bottom,0px)*-1)] md:px-6 md:pb-4",
+    "[&>button]:h-11 [&>button]:flex-auto [&>button]:rounded-full [&>button]:px-3.5 [&>button]:text-dots-body"
+  ),
+} as const;
+
+/**
  * A reference reads existing forms. It never creates, reopens or submits one.
  * `sheet`: shown in a mobile bottom sheet that carries the title, so the cards drop their glass and the buttons that
  * answer stay at the sheet's bottom while the person scrolls and types.
@@ -289,14 +304,14 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   };
   const closedText = t("career.forms.closed", "종료된 질문이에요.");
   // In a sheet the answering buttons stay at its bottom edge, over what scrolls under them.
-  // career-form-actions lets a theme place the bar (theme B puts it on the panel's bottom edge, career-dots-chat.css).
-  const stickyBar = "career-form-actions sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3";
+  const stickyBar = cn("sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3", dots && DOTS_FORM.bar);
   if (originChanged) return <MuteButton onClick={onOriginChange}>
     {t("career.forms.load_latest", "최신 질문 확인")}
   </MuteButton>;
   // In a sheet or panel every level down to the form fills the height, so the answering buttons can sit at the bottom.
   const fill = sheet ? "" : undefined;
-  return <section ref={formReferenceRef} className="w-full min-w-0 space-y-3" data-career-form-group={formIds.join(",")} data-career-form-fill={fill}>
+  const fillLook = dots ? DOTS_FORM.fill : undefined;
+  return <section ref={formReferenceRef} className={cn("w-full min-w-0 space-y-3", fillLook)} data-career-form-group={formIds.join(",")} data-career-form-fill={fill}>
     {allEntries.filter(entry => !ownsForm(entry.form.formId)).map(({ form }) =>
       <MuteButton key={form.formId} onClick={() => revealForm(form.formId)}>
         {form.title ?? t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", "1")}<ArrowDown className="size-4" />
@@ -304,7 +319,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
     {grouped && !sheet && ownedIds.length > 0 && <MuteButton aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
       {t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", String(ownedIds.length))}
     </MuteButton>}
-    {open && ownedIds.length > 0 && <div id={id} data-career-form-fill={fill} className={cn("space-y-3", sheet && "[&>[role=alert]]:px-4 [&>[role=status]]:px-4")}>
+    {open && ownedIds.length > 0 && <div id={id} data-career-form-fill={fill} className={cn("space-y-3", sheet && "[&>[role=alert]]:px-4 [&>[role=status]]:px-4", fillLook)}>
       {conversationId && queries.some(query => query.isPending) && <p role="status">{t("career.forms.loading", "질문을 불러오는 중이에요.")}</p>}
       {(!conversationId || queries.some(query => query.isError)) && <div role="alert">{t("career.forms.unavailable", "질문을 불러오지 못했어요.")}
         <MuteButton onClick={() => queries.forEach(query => void query.refetch())}>{t("career.forms.retry", "다시 불러오기")}</MuteButton></div>}
@@ -314,7 +329,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
           if (element) carousel.current?.scrollTo({ left: element.offsetLeft - (carousel.current?.offsetLeft ?? 0), behavior: "smooth" });
         }}>{form.title ?? String(index + 1)}</MuteButton>)}
       </nav>}
-      <div ref={carousel} data-career-form-fill={grouped ? undefined : fill} className={grouped ? "flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2" : "space-y-4"}>
+      <div ref={carousel} data-career-form-fill={grouped ? undefined : fill} className={grouped ? "flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2" : cn("space-y-4", fillLook)}>
         {shown.map((form, index) => {
           const current = latest[index];
           const draft = current.state === "open" ? drafts[form.formId] : undefined;
@@ -328,8 +343,8 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
           const checklist = isCareerActionChecklist(form);
           return <div key={form.formId} data-career-form-id={form.formId} data-career-form-revision={form.revision}
             data-career-form-fill={grouped || checklist ? undefined : fill}
-            className={sheet && !checklist ? "shrink-0 snap-start w-full space-y-4 px-4 pt-1"
-              : `career-glass shrink-0 snap-start scroll-mt-20 w-full max-w-[640px] ${checklist ? "self-start space-y-1 px-4 pt-4 pb-1 sm:px-5" : "space-y-4 p-4"}`}>
+            className={cn(sheet && !checklist ? "shrink-0 snap-start w-full space-y-4 px-4 pt-1"
+              : `career-glass shrink-0 snap-start scroll-mt-20 w-full max-w-[640px] ${checklist ? "self-start space-y-1 px-4 pt-4 pb-1 sm:px-5" : "space-y-4 p-4"}`, fillLook)}>
             {form.title && !(sheet && !grouped) && <h3 className={checklist ? "text-base font-semibold leading-6" : "text-base font-medium"}>{form.title}</h3>}
             {stale && <div role="status">{t("career.forms.changed", "질문이 변경됐어요. 최신 내용을 확인해 주세요.")}
               <MuteButton onClick={() => update(current, carryCareerFormDraft(form, values, current))}>{t("career.forms.load_latest", "최신 질문 확인")}</MuteButton></div>}

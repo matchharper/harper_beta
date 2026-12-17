@@ -20,17 +20,17 @@ export const providerModels = {
   // OpenAI Responses with the same evidence and a rubric that judges level (decisions.ts).
   terra: "gpt-6.1-terra",
 } as const;
-/** The web/Worker automatic engine's evaluator. */
+/** The web/Worker automatic engine's evaluator. Chosen in code, never by environment variables (2026-12-17). */
 export function fitProvider(): FitProvider {
-  return providerSchema.parse(process.env.EXTERNAL_FIT_V2_PROVIDER || "openai");
+  return "openai";
 }
 /**
  * Harper's own searches: the configured Decisions model (pplx-decider since 2026-11-26) with the level rubric
  * (fitQuestions.v5.json). On the frozen company set it scored AUC 0.79, gpt-6-luna 0.59–0.63 and gpt-6.1-terra 0.95
- * at about ten times luna's cost; docs/evaluation/career-company-scoring. CAREER_FIT_PROVIDER=terra uses terra.
+ * at about ten times luna's cost; docs/evaluation/career-company-scoring. Chosen in code, never by environment variables.
  */
 export function careerFitProvider(): FitProvider {
-  return providerSchema.parse(process.env.CAREER_FIT_PROVIDER || "openai");
+  return "openai";
 }
 /** How the terra evaluator is asked to answer each question (decisions.ts). */
 export const RESPONSES_ANSWER_RULE = "for a score rubric a number from 0 to 4 with one decimal, where the whole numbers are its ordered criteria and a decimal places the option between the two it falls between; for a predicate rubric the probability (0–1) that its true criterion holds.";
@@ -172,7 +172,6 @@ export function cachedFitEligible(fit: Fit) {
   );
 }
 export const planDecisionSchema = z.object({
-  defaultAction: z.enum(["reuse", "explore", "replace"]),
   targetSalaryKrw: z.number().finite().positive().nullable(),
   plan: z.record(z.unknown()).nullable(),
 });

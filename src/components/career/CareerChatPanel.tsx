@@ -345,12 +345,14 @@ const CareerChatPanelContent = ({
   return (
     <section className="career-chat-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-chat">
       {inputMode !== "call" && (
+        // The blur is there only while a call starts: blur(0) at rest would still filter the whole chat as one
+        // layer, redrawn with every streamed word and scroll. Only what changes is transitioned.
         <div
           className={cn(
-            "flex min-h-0 flex-1 flex-col transition-all duration-500 ease-out",
+            "flex min-h-0 flex-1 flex-col transition-[opacity,translate,scale,filter] duration-500 ease-out",
             callStartPending
               ? "pointer-events-none translate-y-2 scale-[0.985] opacity-0 blur-[2px]"
-              : "translate-y-0 scale-100 opacity-100 blur-0"
+              : "translate-y-0 scale-100 opacity-100"
           )}
         >
           {chatContent}

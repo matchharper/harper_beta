@@ -1,4 +1,4 @@
-import { useCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
+import { useCareerChatActions } from "@/components/career/CareerChatPanelContext";
 import MockInterviewStart from "@/components/career/MockInterviewStart";
 import type {
   CareerCallStartRequest,
@@ -61,7 +61,7 @@ function RoleActionIcon({
         aria-hidden="true"
         width={16}
         height={16}
-        className="absolute h-4 w-4 translate-x-0 object-contain opacity-100 blur-[0px] transition-[translate,opacity,filter] duration-500 ease-in-out group-hover/action:translate-x-1.5 group-hover/action:opacity-0 group-hover/action:blur-[3px] group-focus-visible/action:translate-x-1.5 group-focus-visible/action:opacity-0 group-focus-visible/action:blur-[3px] motion-reduce:transition-none"
+        className="absolute h-4 w-4 translate-x-0 object-contain opacity-100 transition-[translate,opacity,filter] duration-500 ease-in-out group-hover/action:translate-x-1.5 group-hover/action:opacity-0 group-hover/action:blur-[3px] group-focus-visible/action:translate-x-1.5 group-focus-visible/action:opacity-0 group-focus-visible/action:blur-[3px] motion-reduce:transition-none"
       />
       <span
         className={cn(
@@ -135,8 +135,9 @@ export default function HistoryOpportunityRoleActions({
 }: HistoryOpportunityRoleActionsProps) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
+  // The chat's actions, not the whole chat context: that changes with every streamed word, and this is on every card.
   const { onPrepareChatDraft, onShowSameCompanyRoles, onStartCallMode } =
-    useCareerChatPanelContext();
+    useCareerChatActions();
   const mention = {
     label: `${item.companyName} · ${item.title}`,
     roleId: item.roleId,

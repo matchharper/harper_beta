@@ -7,6 +7,7 @@ import {
 } from "./shared";
 import { runDetached } from "@/lib/server/runDetached";
 import { describeHarperPosting } from "@/lib/career/harperPostings";
+import { HARPER_CONNECTED_NOTE } from "@/lib/career/matching/companyNames";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 
 // --- get_role_context ----------------------------------------------------------
@@ -319,7 +320,7 @@ async function companyTarget(context: HarperToolContext, value: string): Promise
   const notes = found.notes.join("; ");
   if (found.ids.length === 1 && !/no exact name/.test(notes))
     return { companyWorkspaceId: found.ids[0], note: notes || undefined, registered: found.registered[0] };
-  if (/not covered/.test(notes)) throw new HarperToolInputError(`${value}: a Harper-connected company reaches the person through the company side.`);
+  if (notes.includes(HARPER_CONNECTED_NOTE)) throw new HarperToolInputError(notes);
   // The directory's own notes name the company and what would identify it.
   throw new HarperToolInputError(found.ids.length > 1 || /no exact name/.test(notes)
     ? `${notes || `${value}: several companies match`}. Give its official website or LinkedIn company page.`

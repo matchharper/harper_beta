@@ -26,7 +26,6 @@ const plan = {
 
 test("the pick keeps only listed Harper Roles, once each, at most three, and postings of the last 90 days", () => {
   const pick = parsePreparedRolesPick({
-    defaultAction: "explore",
     targetSalaryKrw: null,
     plan,
     harperRoles: [
@@ -41,7 +40,7 @@ test("the pick keeps only listed Harper Roles, once each, at most three, and pos
   ]);
   assert.deepEqual(pick.plan.roleTitles, ["AI Agent Engineer", "Forward Deployed Engineer"]);
   assert.equal(pick.plan.postingRecency?.maxAgeDays, 90);
-  assert.throws(() => parsePreparedRolesPick({ defaultAction: "explore", targetSalaryKrw: null, plan: null }, new Set()));
+  assert.throws(() => parsePreparedRolesPick({ targetSalaryKrw: null, plan: null }, new Set()));
 });
 
 test("the planner reads the posting's public text and each Harper Role's own description", () => {
@@ -94,7 +93,7 @@ function fakeSources(over: Partial<PreparedRolesSources> = {}) {
     harperCandidates: async () => [{ roleId: HARPER, companyName: "Company A", title: "Agent Engineer", location: null, description: "x" }],
     pick: async (p) => {
       if (p.id === "b") throw new Error("planner failed");
-      return { plan: parsePreparedRolesPick({ defaultAction: "explore", targetSalaryKrw: null, plan }, new Set()).plan, targetSalaryKrw: null, harperRoles: [{ roleId: HARPER, reason: "같은 일" }] };
+      return { plan: parsePreparedRolesPick({ targetSalaryKrw: null, plan }, new Set()).plan, targetSalaryKrw: null, harperRoles: [{ roleId: HARPER, reason: "같은 일" }] };
     },
     searchPublic: async () => ["p1", "p2"],
     write: async (_admin, postingId, rows) => { written.push({ postingId, rows: rows.length }); },

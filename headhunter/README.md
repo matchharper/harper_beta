@@ -13,6 +13,6 @@ npm run hh -- next tidepool              # take one wake yourself, as a Claude C
 npm run hh -- serve                      # the production runner: starts a session when something is due, sends mail
 ```
 
-The store is `HEADHUNTER_DATABASE_URL` when set, otherwise an embedded Postgres under `workspace/<name>/db`. Mail to companies and candidates is held for the team until `HEADHUNTER_DELIVERY=send`. `HEADHUNTER_WAKE` is `local` (Claude Code on this machine, signed in to a claude.ai plan) or `routine` (a cloud routine). `deploy/harper-headhunter.service` runs `serve` under systemd.
+The store is Harper's production database (`HEADHUNTER_DATABASE_URL`, else `DATABASE_URL`), the same tables the web reads. For a trial put `HEADHUNTER_WORKSPACE=<name>` before every command, `note`, `inbound` and `new` included: it uses an embedded Postgres under `workspace/<name>/db`. Mail to companies and candidates is held for the team until `HEADHUNTER_DELIVERY=send`. `HEADHUNTER_WAKE` is `local` (Claude Code on this machine, signed in to a claude.ai plan) or `routine` (a cloud routine). `deploy/harper-headhunter.service` runs `serve` under systemd.
 
 To change how Harper behaves, edit `desk/`. To test a new situation, add a world under `sim/worlds/`.

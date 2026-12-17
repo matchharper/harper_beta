@@ -121,6 +121,7 @@ function HeldCard({ msg, onDone, onOpenDesk }: { msg: Row; onDone: () => void; o
         <span className="text-neutral-muted">{when(msg.ts)}</span>
         {msg.to_emails?.length ? <span className="text-neutral-muted">{msg.to_emails.join(", ")}</span> : null}
       </div>
+      {msg.for_team ? <p className="whitespace-pre-wrap text-[12.5px] text-neutral-muted">Harper가 팀에: {msg.for_team}</p> : null}
       {msg.channel === "email" ? <input value={subject} onChange={(e) => setSubject(e.target.value)} className={cx(opsTheme.input, "h-9")} /> : null}
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(18, Math.max(5, text.split("\n").length + 1))} className={cx(opsTheme.textarea, "py-2")} />
       <div className="flex flex-wrap items-center gap-2">

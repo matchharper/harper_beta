@@ -4,9 +4,7 @@ import "@/globals.css";
 // Career theme B (dev controls); after globals.css so its tokens win while B is on.
 import "@/styles/career-dots.css";
 import "@/styles/career-dots-opportunities.css";
-import "@/styles/career-dots-chat.css";
 import "@/styles/career-dots-documents.css";
-import "@/styles/career-dots-harper.css";
 import type { AppProps } from "next/app";
 import ReactQueryProvider from "@/components/Provider";
 import AppErrorBoundary from "@/components/AppErrorBoundary";

@@ -31,10 +31,6 @@ import {
   toTalentContextResponse,
   toTalentMessageResponse,
 } from "@/lib/talentOnboarding/server";
-import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
 import { validTimeZone } from "@/lib/ops/locationTimeZone";
 import { readOnboardingProgress } from "@/lib/talentOnboarding/signupProgress";
@@ -862,16 +858,7 @@ export async function GET(req: NextRequest) {
         engagementTypes: normalizeTalentEngagementTypes(
           talentSetting?.engagement_types ?? []
         ),
-        getExternalRecommendation:
-          talentSetting?.get_external_recommendation ?? true,
-        getInternalRecommendation: true,
         isOnboardingDone: Boolean(talentSetting?.is_onboarding_done),
-        periodicIntervalDays: normalizeTalentPeriodicIntervalDays(
-          talentSetting?.periodic_interval_days
-        ),
-        recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-          talentSetting?.recommendation_batch_size
-        ),
       },
       talentInsights: normalizedInsights,
       talentBrief: talentBrief.map(toTalentContextResponse),

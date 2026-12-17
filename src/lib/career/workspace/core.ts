@@ -15,7 +15,7 @@ import { briefDifference } from "./candidates";
 import { journalIndexLine, readJournalEntries } from "./adapters/journal";
 import { documentIndexLine, readDocumentRows, readProfileFile, type WorkspaceProfileInputs } from "./adapters/profile";
 import { recordIndexLines } from "./adapters/records";
-import { formatDay } from "./paths";
+import { contentRevision, formatDay } from "./paths";
 import { displayLines, formatCount, newestFirst, plural } from "./readContract";
 import { renderRowFile, type RowFileModel } from "./rows";
 import type { WorkspaceCoreSnapshot, WorkspaceScope } from "./types";
@@ -53,7 +53,8 @@ export function fitUserFile(model: RowFileModel, items: ContextItem[], budget: n
     : "";
   if (total <= budget) {
     const text = waitingLine ? `${waitingLine}\n${full}` : full;
-    return { path: "USER.md", text, tokens: countCareerTokens(text), revision: null, complete: !waiting };
+    // With no row held back it is the file a read gives, at that revision, so it counts as read to the end.
+    return { path: "USER.md", text, tokens: countCareerTokens(text), revision: waiting ? null : contentRevision(full), complete: !waiting };
   }
   // Memory sections are ordered by importance and each by recency; the tail goes first.
   const memory = model.sections.filter(section => section.key !== "brief");
@@ -136,7 +137,8 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
     ["TO_BRING_UP.md", bringUp, CORE_BUDGET.bringUp],
   ] as const) {
     if (!result.ok) unread(name);
-    else if (result.value.missing || !result.value.text.trim()) files.push({ path: name, text: "(empty)", tokens: 1, revision: result.value.revision, complete: true });
+    else if (result.value.missing) files.push({ path: name, text: "Not written yet.", tokens: 8, revision: null, complete: true });
+    else if (!result.value.text.trim()) files.push({ path: name, text: "(empty)", tokens: 1, revision: result.value.revision, complete: true });
     else files.push(fitFile(name, result.value.text, budget, result.value.revision));
   }
   if (goal.ok && goal.value) files.push(fitFile(goal.value.path, goal.value.text, CORE_BUDGET.goal, goal.value.revision));
@@ -165,6 +167,7 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
         : `${folder} · its search has evaluated nothing yet${moved}`
       : `${folder} · its search's counts could not be read for this input${moved} (search.md, candidates.md)`);
   }
+  if (goal.ok && goal.value && !goal.value.others.length) indexes.push("goals/ · no other goals");
   if (goal.ok && goal.value?.others.length) {
     const others = goal.value.others;
     indexes.push([`goals/ · ${plural(others.length + 1, "goal")}; the others, most recently edited first:`,
@@ -184,16 +187,15 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
   } else unavailable("notes/");
   if (journal.ok) {
     // Written by the nightly review, so a day shows up from the next morning (harness 4.6).
-    if (journal.value.length) indexes.push([`journal/ · ${plural(journal.value.length, "entry", "entries")} written by the nightly review${journal.value.length > CORE_INDEX_SIZE ? `, the ${CORE_INDEX_SIZE} latest` : ""}:`,
-      ...journal.value.slice(0, CORE_INDEX_SIZE).map(journalIndexLine)].join("\n"));
+    indexes.push(journal.value.length ? [`journal/ · ${plural(journal.value.length, "entry", "entries")} written by the nightly review${journal.value.length > CORE_INDEX_SIZE ? `, the ${CORE_INDEX_SIZE} latest` : ""}:`,
+      ...journal.value.slice(0, CORE_INDEX_SIZE).map(journalIndexLine)].join("\n") : "journal/ · no entries yet");
   } else unavailable("journal/");
   if (companies.ok) {
     const entries = newestFirst([...companies.value.values()].map(record => ({
       record,
       updatedAt: newestFirst([...record.rows.map(row => ({ updatedAt: row.updatedAt })), ...record.notes.map(note => ({ updatedAt: note.updatedAt }))])[0]?.updatedAt ?? null,
     })));
-    if (entries.length)
-      indexes.push([`companies/ · ${plural(entries.length, "company", "companies")} with Memory or notes${entries.length > CORE_INDEX_SIZE ? `, ${CORE_INDEX_SIZE} most recently changed` : ""}:`,
+    indexes.push(!entries.length ? "companies/ · no company files yet" : [`companies/ · ${plural(entries.length, "company", "companies")} with Memory or notes${entries.length > CORE_INDEX_SIZE ? `, ${CORE_INDEX_SIZE} most recently changed` : ""}:`,
         ...entries.slice(0, CORE_INDEX_SIZE).map(({ record, updatedAt }) => [`- ${companyFilePath(record)}`, updatedAt ? formatDay(updatedAt, scope.timeZone) : "", record.name, plural(record.rows.length, "memory row"), record.notes.length ? plural(record.notes.length, "note") : ""].filter(Boolean).join(" · "))].join("\n"));
   } else unavailable("companies/");
   if (documents.ok) {

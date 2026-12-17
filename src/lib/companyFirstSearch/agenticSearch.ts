@@ -359,7 +359,7 @@ async function readableEvaluationTalents(args: Args, roleId: string, ids: string
     const batch = ids.slice(offset, offset + 250);
     const [talents, settings, progress, intros] = await Promise.all([
       args.admin.from('talent_users').select('user_id,deleted_at').in('user_id', batch),
-      args.admin.from('talent_setting').select('user_id,is_onboarding_done,profile_visibility,get_internal_recommendation,blocked_companies').in('user_id', batch),
+      args.admin.from('talent_setting').select('user_id,is_onboarding_done,profile_visibility,blocked_companies').in('user_id', batch),
       args.admin.from('talent_progress').select('talent_id').eq('role_id', roleId).eq('open_to_company', true).in('talent_id', batch),
       args.admin.from('company_intro_candidates').select('talent_id,status,updated_at,close_reason,requested_at,recommendation_id,talent_decision_at').eq('company_workspace_id', args.workspaceId).eq('role_id', roleId).in('talent_id', batch),
     ]);

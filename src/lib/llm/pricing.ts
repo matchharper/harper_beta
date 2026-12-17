@@ -252,10 +252,10 @@ const STATIC_MODEL_PRICING_USD_PER_MTOK: Record<string, LlmModelPricing> = {
   // OpenRouter model list prices, 2026-12-16. The provider a request is routed to can charge differently.
   // Weekday peak rate; off-peak hours and weekends are half.
   "deepseek/deepseek-v4.1-flash-1214": {
-    cacheReadUsdPerMtok: 0.006,
-    inputUsdPerMtok: 0.3,
-    outputUsdPerMtok: 1.2,
-    pricingSource: "openrouter_pricing_2026_12_16",
+    cacheReadUsdPerMtok: 0.009,
+    inputUsdPerMtok: 0.034,
+    outputUsdPerMtok: 0.46,
+    pricingSource: "openrouter_pricing_2026_12_17",
   },
   "google/gemini-3.8-flash": {
     cacheReadUsdPerMtok: 0.0825,

@@ -80,6 +80,14 @@ export function resumePlainText(content: ResumeContent) {
     .join("\n\n");
 }
 
+/** The same blocks as Markdown: the name a title, sections and entries headings, so a preview reads as the page does. */
+export function resumeMarkdown(content: ResumeContent) {
+  const mark = { name: "# ", section: "## ", heading: "### ", bullet: "- ", text: "" } as const;
+  return resumeBlocks(content)
+    .map((x) => mark[x.kind] + x.text)
+    .join("\n\n");
+}
+
 export function resumeHtml(content: ResumeContent, fontCss: string) {
   const text = (value?: string) => escape(value?.trim() ?? "");
   const entries = (items: ResumeEntry[], organizationFirst = false) => items.map(entry => {

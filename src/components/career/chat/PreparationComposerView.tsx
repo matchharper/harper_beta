@@ -7,7 +7,7 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { cn } from "@/lib/utils";
 import {
   careerTimelineMessageTextClassName,
-  careerTimelineTypographyStyle,
+  useCareerTimelineTypography,
 } from "./careerTimelineTypography";
 
 /** The existing Apply with Harper item layout; data and persistence live in its callers. */
@@ -74,6 +74,7 @@ export function PreparationComposerView({
   const submit = () => {
     if (props.value.trim() && !props.busy) props.onAnswer();
   };
+  const typography = useCareerTimelineTypography();
   const title = (
     <strong
       className={
@@ -91,8 +92,9 @@ export function PreparationComposerView({
       data-suggestion-id={props.itemId}
       data-response-flash={props.responseFlash}
       aria-busy={props.busy}
-      style={careerTimelineTypographyStyle}
+      style={typography.style}
       className={cn(
+        typography.className,
         "career-preparation-card career-glass career-work-surface flex max-h-[min(540px,70dvh)] flex-col p-4 md:p-5",
         suggestion &&
           "transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none",

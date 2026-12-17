@@ -41,11 +41,7 @@ test("exact company/workspace scope, consent, blocked/closed/test roles and owne
   );
   assert.equal((await readFollowInventory(admin, id(1))).roles.length, 0);
   await db.exec(
-    `update company_roles set expires_at=null;update talent_setting set get_external_recommendation=false where user_id='${id(1)}'`
-  );
-  assert.equal((await readFollowInventory(admin, id(1))).roles.length, 0);
-  await db.exec(
-    `update talent_setting set get_external_recommendation=true,blocked_companies=ARRAY['Atlas Seoul'] where user_id='${id(1)}'`
+    `update company_roles set expires_at=null;update talent_setting set blocked_companies=ARRAY['Atlas Seoul'] where user_id='${id(1)}'`
   );
   assert.equal((await readFollowInventory(admin, id(1))).companies.length, 0);
   assert.equal((await readFollowInventory(admin, id(2))).roles.length, 2);
@@ -285,14 +281,14 @@ test("unrelated reminders do not prepare followed companies; explicit developer 
   assert.equal(calls, 1);
 });
 
-test("stopped external subscription and workspace ID blocks exclude automatic paid work", async (t) => {
+test("a paused default run and workspace ID blocks exclude automatic paid work", async (t) => {
   const { db, admin } = await fixture(t);
   await db.exec(
-    `update talent_setting set status='stopped' where user_id='${id(1)}'`
+    `insert into talent_agent_schedules(id,talent_id,schedule_key,status) values(gen_random_uuid(),'${id(1)}','career_check_in','paused')`
   );
   assert.equal((await readFollowInventory(admin, id(1))).roles.length, 0);
   await db.exec(
-    `update talent_setting set status='active',blocked_companies=ARRAY['${id(10)}'] where user_id='${id(1)}'`
+    `update talent_agent_schedules set status='active' where talent_id='${id(1)}';update talent_setting set blocked_companies=ARRAY['${id(10)}'] where user_id='${id(1)}'`
   );
   assert.deepEqual(
     (await readFollowInventory(admin, id(1))).roles.map((role) => role.id),

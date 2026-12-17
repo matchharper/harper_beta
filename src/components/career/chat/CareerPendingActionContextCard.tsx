@@ -18,6 +18,9 @@ import type { CareerHighlightedAction } from "@/lib/career/actionItems";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getDisplayableCompanyLogoUrl } from "@/lib/imageUrl";
 import { cn } from "@/lib/utils";
+import { DotsIconButton } from "../dots/DotsIcon";
+import { dotsText } from "../dots/DotsText";
+import { dotsButton } from "../dots/dotsStyles";
 import type {
   CareerExploreReplyAction,
   CareerPendingCompanyRequestAction,
@@ -30,6 +33,9 @@ export function useCareerReplyAuthorLabel() {
   return (role: "user" | "assistant") =>
     role === "assistant" ? "Harper" : t("career.dots.chat.reply_author_me", "나");
 }
+
+/** How many lines the passage shows before it is opened. */
+const QUOTE_CLAMP = { 1: "line-clamp-1", 2: "line-clamp-2", 3: "line-clamp-3" } as const;
 
 /**
  * Theme B: what the next message answers, inside the composer above the input, as muse.ai draws a reply. A grey
@@ -58,7 +64,8 @@ export function CareerComposerQuote({
   const labelId = useId();
   return (
     <section
-      className="career-dots-quote"
+      // Its corner is the composer's 28px less the 10px it sits in from the composer's edge.
+      className="relative min-w-0 animate-dots-rise rounded-[18px] bg-dots-fill pt-2.5 pr-12 pb-3 pl-4 motion-reduce:animate-none"
       aria-labelledby={labelId}
       // The quote is part of the composer: pressing it keeps the cursor in the input. On a phone a press that took
       // the focus away would close the keyboard, and the screen growing back would carry the X out from under the
@@ -66,30 +73,39 @@ export function CareerComposerQuote({
       onMouseDown={(event) => event.preventDefault()}
       {...rest}
     >
-      <p id={labelId} className="career-dots-quote-label">
+      <p id={labelId} className={dotsText("meta", "wrap-anywhere")} data-career-quote-label="">
         {label}
       </p>
       <BareButton
         type="button"
-        className="career-dots-quote-body"
-        data-lines={open ? undefined : lines}
+        className={dotsText(
+          "body-line",
+          cn(
+            "mt-0.5 block w-full text-left whitespace-pre-line wrap-anywhere",
+            open
+              ? "max-h-[min(240px,28dvh)] cursor-default overflow-y-auto overscroll-contain"
+              : cn("cursor-pointer", QUOTE_CLAMP[lines])
+          )
+        )}
+        data-career-quote-body=""
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
         {children}
       </BareButton>
-      {footer ? <div className="career-dots-quote-footer">{footer}</div> : null}
-      <BareButton
-        type="button"
-        className="career-dots-quote-dismiss"
-        aria-label={dismissLabel}
+      {footer ? <div className="mt-2">{footer}</div> : null}
+      <DotsIconButton
+        icon={Cancel01}
+        label={dismissLabel}
+        variant="plain"
+        size="xs"
+        tooltip={false}
+        className="absolute top-[9px] right-[9px]"
         onClick={(event) => {
           event.stopPropagation();
           onDismiss();
         }}
-      >
-        <Cancel01 size={14} />
-      </BareButton>
+      />
     </section>
   );
 }
@@ -166,7 +182,7 @@ export function CareerPendingActionQuote({
       >
         {action.title}
         {action.description ? (
-          <span className="career-dots-quote-quiet"> {action.description}</span>
+          <span className="text-dots-secondary"> {action.description}</span>
         ) : null}
       </CareerComposerQuote>
     );
@@ -193,7 +209,7 @@ export function CareerPendingActionQuote({
         onUploadResume ? (
           <BareButton
             type="button"
-            className="career-dots-quote-action"
+            className={dotsButton({ variant: "white", size: "xs" })}
             disabled={resumeUploadPending}
             onClick={onUploadResume}
           >

@@ -5,7 +5,8 @@ import { fmt } from "./clock.js";
 import type { Clock } from "./clock.js";
 import type { DeskId, Message, Party, Store } from "./store.js";
 
-export type DispatchResult = { delivery: "sent" | "failed"; detail?: string; providerId?: string; rfcMessageId?: string };
+// `later`: not sent and not failed, it waits in the queue for the next pass.
+export type DispatchResult = { delivery: "sent" | "failed"; detail?: string; providerId?: string; rfcMessageId?: string; later?: boolean };
 
 // The outside world as the harness sees it. Simulations and live channels implement this.
 export interface Channels {
@@ -14,6 +15,28 @@ export interface Channels {
   dispatch(msg: Message): Promise<DispatchResult>;
   // Tells the team a message is waiting for them, so a held message does not wait unseen.
   held?(msg: Message): Promise<void>;
+  // Whether these addresses asked a Harper service to stop writing.
+  optedOut?(emails: string[]): Promise<{ at: string; reason: string } | null>;
+}
+
+// What a message may do was checked when it was written. Some of it can change while it waits for
+// the team: the person or the company asks to stop, here or at another Harper service, or the
+// person takes back their word that the company may learn who they are.
+async function stoppedSince(store: Store, channels: Channels, msg: Message) {
+  if (msg.party === "team") return "";
+  const [kind, id] = msg.desk.split("/");
+  const search = kind === "searches" ? await store.search(id) : undefined;
+  if (search?.suppressed) return `${search.company} asked Harper to stop writing (${fmt(search.suppressed.at)})`;
+  const pid = kind === "people" ? id : msg.introFor?.split("/")[1];
+  const person = pid ? await store.person(pid) : undefined;
+  if (!person) return "";
+  const stop = person.suppressed ?? (person.emails.length ? ((await channels.optedOut?.(person.emails)) ?? null) : null);
+  if (stop) {
+    if (!person.suppressed) await store.updatePerson(person.id, { suppressed: stop });
+    return `${person.name} asked not to be contacted (${stop.reason}, ${fmt(stop.at)})`;
+  }
+  if (msg.introFor && search && !(await store.link(search.id, person.id))?.consent?.named) return `there is no longer a record that ${person.name} agreed the company may learn who they are`;
+  return "";
 }
 
 // The thread an email continues: the subject and the ids mail programs group by.
@@ -32,6 +55,18 @@ export async function deliver(store: Store, channels: Channels, id: string, at: 
   if (!msg) {
     const now = await store.message(id);
     return { delivery: now?.delivery === "sent" ? "sent" : "failed", detail: `already ${now?.delivery ?? "gone"}` };
+  }
+  let stop: string;
+  try {
+    stop = await stoppedSince(store, channels, msg);
+  } catch (error) {
+    await store.claimDelivery(id, "sending", "queued");
+    return { delivery: "failed", later: true, detail: `not yet: could not check whether they still want mail (${(error as Error).message.slice(0, 200)})` };
+  }
+  if (stop) {
+    const detail = `Not sent: since it was written, ${stop}.`;
+    await store.setDelivery(id, { delivery: "failed", detail });
+    return { delivery: "failed", detail };
   }
   try {
     const result = await channels.dispatch(msg);
@@ -59,10 +94,12 @@ export async function flushOutbox(store: Store, channels: Channels, clock: Clock
   const sent: string[] = [];
   for (const m of await store.messagesByDelivery("queued")) {
     const result = await deliver(store, channels, m.id, now);
+    if (result.later) continue;
     if (m.meta?.releasedBy) {
       const what = result.delivery === "sent" ? `was sent ${fmt(now)}` : `could not be sent: ${result.detail ?? "unknown error"}`;
       await store.enqueue(
-        { desk: m.desk, at: now.toISOString(), kind: "note", from: "the Harper team", text: `Your message of ${fmt(m.ts)} to ${m.who}, which was held for review, was released and ${what}.`, quiet: true },
+        // What went out waits for the desk's next wake; what could not go out wakes it.
+        { desk: m.desk, at: now.toISOString(), kind: "note", from: "the Harper team", text: `Your message of ${fmt(m.ts)} to ${m.who}, which was held for review, was released and ${what}.`, quiet: result.delivery === "sent" },
         now.toISOString(),
       );
     }

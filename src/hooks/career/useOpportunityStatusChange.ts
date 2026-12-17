@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { useOptionalCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
+import { useCareerChatPanelLatest } from "@/components/career/CareerChatPanelContext";
 import type {
   CareerHistoryOpportunity,
   CareerOpportunitySavedStage,
@@ -27,7 +27,8 @@ export function useOpportunityStatusChange({
   ) => void;
   openChat: () => void;
 }) {
-  const chat = useOptionalCareerChatPanelContext();
+  // Read when a status changes, not subscribed: the history panel holding this would re-render with every streamed word.
+  const latestChat = useCareerChatPanelLatest();
   const t = useCareerT();
   const pending = useRef(new Set<string>());
   return async (
@@ -41,6 +42,7 @@ export function useOpportunityStatusChange({
       getCareerOpportunityManagementStatus(item) === status
     )
       return;
+    const chat = latestChat.current;
     if (
       status === "offer" &&
       (!chat?.user ||

@@ -117,7 +117,7 @@ async function main() {
       queryOrThrow<AnyRow[]>(
         admin
           .from("talent_setting")
-          .select("user_id,profile_visibility,get_internal_recommendation,blocked_companies")
+          .select("user_id,profile_visibility,blocked_companies")
           .in("user_id", ids),
         "load settings"
       ),
@@ -179,8 +179,6 @@ async function main() {
       userId: item.userId,
       alreadyRecommended: existingRecs.some((row) => row.talent_id === item.userId),
       profileVisibility: setting.profile_visibility ?? null,
-      internalRecommendationEnabled:
-        setting.get_internal_recommendation !== false,
       blockedCompany: blocked.includes(blockedCompany),
       fitReady:
         fit?.kind === "codex" &&
@@ -194,7 +192,6 @@ async function main() {
     (item) =>
       item.alreadyRecommended ||
       item.profileVisibility === "dont_share" ||
-      !item.internalRecommendationEnabled ||
       item.blockedCompany ||
       !item.fitReady ||
       item.humanOverride

@@ -405,11 +405,11 @@ export default function AuthCallback() {
     })();
   }, [router]);
 
-  // Career and company screens share the sky canvas, so sign-in shows one continuous loading screen
-  // from the first frame, before the query that names the destination is ready.
+  // Career and company loading screens share one background (theme B's page), so sign-in shows one continuous
+  // loading screen from the first frame, before the query that names the destination is ready.
   return (
     <main
-      className="career-sky-canvas flex min-h-svh items-center justify-center"
+      className="flex min-h-svh items-center justify-center bg-dots-page"
       data-career-theme="sky"
       aria-busy="true"
     >

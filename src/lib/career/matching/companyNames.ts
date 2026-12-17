@@ -9,6 +9,9 @@ export type ResolvedCompanyName = {
   excluded?: boolean;
 };
 
+/** Why a Harper-connected company is left out of an opportunity search (recommendation doc 2.11). */
+export const HARPER_CONNECTED_NOTE = "Harper-connected company: opportunity searches leave it out; a role of it that the person wants goes into their opportunities as a like or keep decision on its role ID";
+
 const PARTIAL_MATCH_LIMIT = 3;
 const comparable = (value: string) => value.toLowerCase().replace(/[\s.,()·&_-]+/g, "");
 
@@ -78,7 +81,7 @@ export function formatCompanyNameSearch(resolved: ResolvedCompanyName[], counts?
   fits?: Map<string, { mutualFit?: number; candidateInterest?: number }>) {
   const score = (value?: number) => typeof value === "number" ? Math.round(value) : "?";
   const parts = resolved.map(item => {
-    if (item.excluded) return `${item.query}: not covered by this search`;
+    if (item.excluded) return `${item.query}: ${HARPER_CONNECTED_NOTE}`;
     if (!item.matches.length) return `${item.query}: not in Harper's company directory`;
     const matches = item.matches.map(match => {
       const fit = fits?.get(match.companyWorkspaceId);

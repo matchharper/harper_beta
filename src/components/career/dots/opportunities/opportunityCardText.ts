@@ -1,7 +1,12 @@
 import type { useCareerT } from "@/i18n/useCareerT";
 import type { Locale } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
-import { formatEmploymentType, formatWorkMode } from "../../CareerHistoryPanel";
+import {
+  formatEmploymentType,
+  formatWorkMode,
+  isUsualEmploymentType,
+  isUsualWorkMode,
+} from "../../CareerHistoryPanel";
 import { isCompanyOpportunity } from "../../history/hiringPost";
 import type { CareerHistoryOpportunity } from "../../types";
 import { formatEmployeeCountRange } from "../../watchlist/watchlistFormatters";
@@ -11,19 +16,31 @@ type T = ReturnType<typeof useCareerT>;
 /**
  * The line of facts about an opportunity: where, how (대면 + 원격), the kind of employment and the company's size. The
  * same values head the opportunity's own page and its line on 추천 and 진행 상황. `employeeCountRange`: a newer read
- * of the company than the opportunity carries.
+ * of the company than the opportunity carries. `inList`: a line in a list, which leaves out 대면근무 and 풀타임.
  */
 export function getOpportunityFacts(
   item: CareerHistoryOpportunity,
   locale: Locale,
   t: T,
-  employeeCountRange?: unknown
+  employeeCountRange?: unknown,
+  {
+    inList = false,
+    withoutPlaceAndSize = false,
+  }: {
+    inList?: boolean;
+    /** Leave out where it is and how large the company is (a phone's list keeps to fewer facts). */
+    withoutPlaceAndSize?: boolean;
+  } = {}
 ) {
   const facts = [
-    formatCareerLocation(item.location, locale),
-    formatWorkMode(item.workMode, t),
-    ...(item.employmentTypes ?? []).map((value) => formatEmploymentType(value, t)),
-    formatEmployeeCountRange(employeeCountRange ?? item.companyEmployeeCountRange, locale, t),
+    withoutPlaceAndSize ? null : formatCareerLocation(item.location, locale),
+    inList && isUsualWorkMode(item.workMode) ? null : formatWorkMode(item.workMode, t),
+    ...(item.employmentTypes ?? [])
+      .filter((value) => !inList || !isUsualEmploymentType(value))
+      .map((value) => formatEmploymentType(value, t)),
+    withoutPlaceAndSize
+      ? null
+      : formatEmployeeCountRange(employeeCountRange ?? item.companyEmployeeCountRange, locale, t),
   ]
     .map((fact) => fact?.trim())
     .filter((fact): fact is string => Boolean(fact));

@@ -5,6 +5,15 @@ import { Input as UiInput } from "@/components/ui/input";
 import RichText from "@/components/ui/rich-text";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
+import { dotsText } from "@/components/career/dots/DotsText";
+
+/** Theme B's text roles for an entry's description: its reading size, quieter than the entry's name. */
+const DOTS_TIMELINE_DESCRIPTION = cn(
+  "mt-2 text-dots-secondary [&_a]:relative [&_a]:z-3 [&_em]:text-dots-secondary [&_strong]:text-dots-ink",
+  "[&_blockquote]:text-dots-sm-loose [&_li]:text-dots-sm-loose [&_ol]:text-dots-sm-loose [&_p]:text-dots-sm-loose",
+  "[&_ul]:text-dots-sm-loose [&_code]:text-dots-xs"
+);
 
 type TimelineKind = "work" | "education" | "extra";
 type SubtitleTone = "primary" | "muted";
@@ -39,6 +48,7 @@ export const TimelineBlock = ({
   onEdit?: () => void;
 }) => {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const fallbackLogoText = (logoText ?? logoAlt ?? title)
     .trim()
     .slice(0, 1)
@@ -80,17 +90,22 @@ export const TimelineBlock = ({
         ) : null}
       </div>
       <div className="min-w-0">
-        <div className="text-base font-medium leading-[1.35] text-neutral-primary">
+        <div className={dots ? dotsText("subtitle") : "text-base font-medium leading-[1.35] text-neutral-primary"}>
           {title}
         </div>
         {subtitle && (
-          <div className="mt-1 flex flex-wrap items-center text-[14px] leading-5">
+          <div
+            className={cn(
+              "mt-1 flex flex-wrap items-center",
+              dots ? "text-dots-body font-dots-body" : "text-[14px] leading-5"
+            )}
+          >
             {subtitle ? (
               <span
                 className={
                   subtitleTone === "primary"
-                    ? "text-neutral-primary"
-                    : "text-neutral-muted"
+                    ? dots ? "text-dots-ink" : "text-neutral-primary"
+                    : dots ? "text-dots-secondary" : "text-neutral-muted"
                 }
               >
                 {subtitle}
@@ -99,13 +114,18 @@ export const TimelineBlock = ({
           </div>
         )}
         {secondarySubtitle ? (
-          <span className="mt-1 flex flex-wrap items-center text-sm font-normal leading-5 text-neutral-muted">
+          <span
+            className={cn(
+              "mt-1 flex flex-wrap items-center",
+              dots ? dotsText("description") : "text-sm font-normal leading-5 text-neutral-muted"
+            )}
+          >
             {secondarySubtitle}
           </span>
         ) : null}
         <div className="my-1 flex flex-wrap items-center gap-2">
           {meta && (
-            <span className="text-sm leading-5 text-neutral-muted font-normal">
+            <span className={dots ? dotsText("description") : "text-sm leading-5 text-neutral-muted font-normal"}>
               {meta}
             </span>
           )}
@@ -114,7 +134,7 @@ export const TimelineBlock = ({
           <RichText
             variant="career"
             content={description}
-            className="mt-2 text-neutral-muted [&_a]:relative [&_a]:z-3 [&_blockquote]:text-[13px] [&_code]:text-[12px] [&_em]:text-neutral-muted [&_li]:text-[13px] [&_ol]:text-[13px] [&_p]:text-[13px] [&_strong]:text-neutral-primary [&_ul]:text-[13px]"
+            className={dots ? DOTS_TIMELINE_DESCRIPTION : "mt-2 text-neutral-muted [&_a]:relative [&_a]:z-3 [&_blockquote]:text-[13px] [&_code]:text-[12px] [&_em]:text-neutral-muted [&_li]:text-[13px] [&_ol]:text-[13px] [&_p]:text-[13px] [&_strong]:text-neutral-primary [&_ul]:text-[13px]"}
           />
         )}
         {memo && (
@@ -123,13 +143,13 @@ export const TimelineBlock = ({
               <Face size={28} />
             </div> */}
             <div className="min-w-0">
-              <div className="mb-1 text-[12px] text-primary">
+              <div className={dots ? dotsText("overline", "mb-1") : "mb-1 text-[12px] text-primary"}>
                 {t(
                   "career.profile.career_talent_profile_panel.1d7d70h",
                   "Harper 메모"
                 )}
               </div>
-              <div className="whitespace-pre-wrap text-[13px] leading-5 text-neutral-primary">
+              <div className={cn("whitespace-pre-wrap", dots ? dotsText("note") : "text-[13px] leading-5 text-neutral-primary")}>
                 {memo}
               </div>
             </div>

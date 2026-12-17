@@ -83,6 +83,7 @@ import CareerInlineUi, {
   CareerInlineUiUnavailable,
 } from "./inline/CareerInlineUi";
 import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import { DOTS_CHAT } from "../dots/dotsChat";
 import { CareerMessageReaction } from "./CareerMessageReaction";
 import {
   CareerMessageAboutOpportunity,
@@ -459,7 +460,9 @@ const CareerMessageBubbleContent = ({
     !isUser && !hideAssistantChoices && assistantChoices.length > 0 ? (
         <ChatChoiceList
           choices={assistantChoices}
-          className={dotsSkin ? "career-dots-choices" : undefined}
+          className={dotsSkin ? DOTS_CHAT.choices : undefined}
+          itemClassName={dotsSkin ? DOTS_CHAT.choice : undefined}
+          data-career-choices={dotsSkin ? "dots" : undefined}
           selectedValue={selectedAssistantChoice}
           disabled={choiceActionsDisabled || !onSelectAssistantChoice}
           hint={t(
@@ -725,6 +728,7 @@ const CareerMessageBubbleContent = ({
           // !isUser && !useAssistantBubble && !isOpportunityFeedbackNote &&
           !isUser && !carriedBelow && (message.browserSession || message.careerForm) && "w-full",
           choicesInBubble && "w-full",
+          dotsSkin && !isOpportunityFeedbackNote && [DOTS_CHAT.bubble, isUser && DOTS_CHAT.userBubbleOpen],
           isOpportunityFeedbackNote
             ? cn(
                 "ml-auto px-1 py-0 text-right text-neutral-soft",
@@ -733,6 +737,9 @@ const CareerMessageBubbleContent = ({
             : undefined
         )}
         isUser={isUser}
+        // Harper's bubble narrows to its longest line when its words wrap early; one that spans the bubble for
+        // suggested answers keeps its width.
+        fitToLines={useAssistantBubble && !choicesInBubble && !isOpportunityFeedbackNote}
         startAdornment={
           isCallTranscript ? (
             <span
@@ -828,7 +835,7 @@ const CareerMessageBubbleContent = ({
         ) : null}
       </ChatMessageBubbleFrame> : null}
       {carriedBelow ? (
-        <div className="career-dots-bubble-carried">
+        <div className={DOTS_CHAT.carried}>
           {carried}
           {/* A message that is only answers to pick has no bubble to hold them. */}
           {choicesInBubble ? null : choiceList}
@@ -843,10 +850,12 @@ const CareerMessagePresentation = (props: Props) => {
   const friendly = useCareerWorkspaceUiStore(
     (state) => state.conversationVersion === "friendly"
   );
+  // Theme B splits a reply into bubbles too: Harper may write [[bubble]] there (career/events/channels.ts).
+  const dotsSkin = useCareerDotsSkin();
   const { message, isUser } = props;
   const bubbleProps = props;
   if (isUser) return <CareerMessageBubbleContent {...bubbleProps} />;
-  if (!friendly)
+  if (!friendly && !dotsSkin)
     return (
       <CareerMessageBubbleContent
         {...bubbleProps}

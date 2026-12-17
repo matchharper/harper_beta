@@ -418,7 +418,7 @@ async function main() {
           ]
         );
         sql(
-          "INSERT INTO talent_setting(user_id,is_onboarding_done,profile_visibility,get_internal_recommendation,get_external_recommendation,status,preferred_locale,setting_locale) VALUES(%s,%s,'open_to_matches',true,true,'stopped',%s,%s) ON CONFLICT(user_id) DO UPDATE SET is_onboarding_done=excluded.is_onboarding_done,preferred_locale=excluded.preferred_locale,setting_locale=excluded.setting_locale,status='stopped'",
+          "INSERT INTO talent_setting(user_id,is_onboarding_done,profile_visibility,preferred_locale,setting_locale) VALUES(%s,%s,'open_to_matches',%s,%s) ON CONFLICT(user_id) DO UPDATE SET is_onboarding_done=excluded.is_onboarding_done,preferred_locale=excluded.preferred_locale,setting_locale=excluded.setting_locale",
           [ids.talentId, !c.onboarding, c.locale, c.locale]
         );
         await insert("talent_conversations", {
@@ -650,9 +650,7 @@ async function main() {
             .eq("talent_id", ids.talentId);
           const { data: setting } = await admin
             .from("talent_setting")
-            .select(
-              "get_external_recommendation,get_internal_recommendation,profile_visibility,is_onboarding_done"
-            )
+            .select("profile_visibility,is_onboarding_done")
             .eq("user_id", ids.talentId)
             .single();
           const sent = outgoing.slice(before);

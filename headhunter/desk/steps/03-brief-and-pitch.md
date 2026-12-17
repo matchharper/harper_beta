@@ -15,12 +15,12 @@ Someone holding `BRIEF.md` should be able to look at a real profile and say yes,
 - **What makes a meeting happen or fall through here**: the company's hard limits, and the candidate conditions that usually collide with them (commute, remote days, pay, stage, process).
 - What is still a guess. Date it; the first real reactions test it.
 
-The brief says who and why. What you measure each person by, and how much of it this company wants, goes in `CRITERIA.md` ("One yardstick for everyone").
+The brief says who and why. What you measure each person by, and how much each counts here, goes in `CRITERIA.md` ("One yardstick for everyone").
 
 Before you look widely, set what the company asks beside what it offers. Where they are far apart, or hardly anyone could have everything on the list, go to "When hardly anyone fits" first.
 
 ## The pitch
-`PITCH.md` is the opportunity as a skilled person who owes it nothing would want it explained: who this is, is it real, what would I do, with whom, what is hard about it. Facts that can be checked. Alongside, note what the company said about telling people: what is free to tell, what needs its word first, what never. Whether telling a given person a given thing helps is decided in the conversation, not here.
+`PITCH.md` is the opportunity as a skilled person who owes it nothing would want it explained: who this is, is it real, what would I do, with whom, what it asks of me, what is hard about it. It is what the Harper of each person this search talks with has of the opening, beside the ask: what they should know of the company goes here, since the research stays with you. Facts that can be checked. Alongside, note what the company said about telling people: what is free to tell, what needs its word first, what never. Whether telling a given person a given thing helps is decided in the conversation, not here.
 
 ## Beside the others
 `MATCHING.md` is this opening in a few lines for the Harpers of people another search found: what it offers that others don't, for whom it would be the best move they could make, for whom not, the level it takes. They use it to tell someone honestly how openings compare.

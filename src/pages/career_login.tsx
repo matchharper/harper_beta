@@ -412,7 +412,7 @@ const officialJobsRoleTitleFromLoginQuery = (query: ParsedUrlQuery) => {
 };
 
 const CareerLoginLoadingState = () => (
-  <main className="career-sky-canvas relative flex min-h-svh w-full items-center justify-center text-neutral-primary">
+  <main className="relative flex min-h-svh w-full items-center justify-center bg-dots-page text-neutral-primary">
     <CareerLoginLoading />
   </main>
 );

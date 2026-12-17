@@ -16,7 +16,7 @@ import type { CareerDocumentContent } from "@/hooks/career/useCareerDocumentCont
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages, type Locale } from "@/i18n/useMessage";
 import { careerPanelScroller, careerScrollerTop } from "../careerPanelScroller";
-import { DotsSegment } from "../dots/CareerDotsControls";
+import { DotsSegment, DotsButton } from "../dots/CareerDotsControls";
 import { CareerPanelActions } from "../dots/CareerDotsPanelChrome";
 import { useDocumentEditQueue } from "./documentEditing";
 import { EditableMarkdown } from "./EditableMarkdown";
@@ -228,14 +228,12 @@ export function CareerDotsDocument({
   const notice = (text: string) => (
     <div role="alert" className="career-dots-doc-notice">
       <p>{text}</p>
-      <BareButton
-        type="button"
-        className="career-dots-button"
-        data-size="sm"
+      <DotsButton
+        size="sm"
         onClick={onRetry}
       >
         {retryLabel}
-      </BareButton>
+      </DotsButton>
     </div>
   );
 
@@ -297,14 +295,12 @@ export function CareerDotsDocument({
             "예전에 만든 이력서라 PDF로만 볼 수 있어요."
           )}
         </p>
-        <BareButton
-          type="button"
-          className="career-dots-button"
+        <DotsButton
           disabled={!fresh || !content.previewUrl}
           onClick={() => setLegacyPdfUrl(content.previewUrl ?? null)}
         >
           {t("career.dots.document.open_pdf", "PDF 보기")}
-        </BareButton>
+        </DotsButton>
       </div>
     )
   ) : (
@@ -357,46 +353,38 @@ export function CareerDotsDocument({
         />
       ) : null}
       {downloading ? (
-        <BareButton
-          type="button"
-          className="career-dots-button"
+        <DotsButton
           disabled
           aria-busy="true"
         >
           <Loading03 size={18} animate />
           {downloadPdfLabel}
-        </BareButton>
+        </DotsButton>
       ) : (
-        <BareButton
-          type="button"
-          className="career-dots-button"
+        <DotsButton
           disabled={loadFailed}
           onClick={onDownloadPdf}
         >
           <Download01 size={18} />
           {downloadPdfLabel}
-        </BareButton>
+        </DotsButton>
       )}
     </>
   ) : (
     <>
-      <BareButton
-        type="button"
-        className="career-dots-button"
-        data-variant="ghost"
+      <DotsButton
+        variant="ghost"
         onClick={onCopy}
       >
         <Copy01 size={18} />
         {t("career.profile.documents.copy_content", "복사")}
-      </BareButton>
-      <BareButton
-        type="button"
-        className="career-dots-button"
+      </DotsButton>
+      <DotsButton
         onClick={onExportMarkdown}
       >
         <Download01 size={18} />
         {t("career.dots.document.download_markdown", "Markdown 다운로드")}
-      </BareButton>
+      </DotsButton>
     </>
   );
 

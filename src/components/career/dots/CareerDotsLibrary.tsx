@@ -1,29 +1,3 @@
-import {
-  ChevronDown,
-  Ellipsis,
-  Eye,
-  EyeOff,
-  File,
-  FileImage,
-  FilePlus2,
-  FileSpreadsheet,
-  FileText,
-  FileType2,
-  FileUp,
-  Globe2,
-  Link2,
-  Loader2,
-  MessageCircleMore,
-  NotebookText,
-  Pencil,
-  PhoneCall,
-  Plus,
-  Presentation,
-  RefreshCw,
-  Star,
-  Trash2,
-  type LucideIcon,
-} from "lucide-react";
 import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/router";
@@ -40,7 +14,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpDown } from "@/components/animate-ui/icons/hugeicons/arrow-up-down";
 import { LayoutDashboard } from "@/components/animate-ui/icons/hugeicons/layout-dashboard";
-import { List } from "@/components/animate-ui/icons/hugeicons/list";
 import { PlusSign } from "@/components/animate-ui/icons/hugeicons/plus-sign";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { showToast } from "@/components/toast/toast";
@@ -51,6 +24,7 @@ import {
 } from "@/components/ui/action-dropdown";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import RichText from "@/components/ui/rich-text";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -68,13 +42,37 @@ import { useCareerComposerReply } from "../CareerComposerReplyContext";
 import { useCareerProfileContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { getCareerLinkLabels } from "../constants";
+import { CareerProfileSourceCardRows } from "../settings/CareerProfileSourceCard";
 import type { CareerTalentDocument } from "../types";
-import { DotsPillTabs, DotsSearchField } from "./CareerDotsControls";
+import { DotsPillTabs, DotsSearchField, DotsButton } from "./CareerDotsControls";
 import {
   CareerPanelActions,
   useCareerDotsPanelChrome,
 } from "./CareerDotsPanelChrome";
 import { dotsRise } from "./motion";
+import { List } from "@/components/animate-ui/icons/hugeicons/list";
+import { ArrowDown01 } from "@/components/animate-ui/icons/hugeicons/arrow-down-01";
+import { Delete02 } from "@/components/animate-ui/icons/hugeicons/delete-02";
+import { EyeOff } from "@/components/animate-ui/icons/hugeicons/eye-off";
+import { File01 } from "@/components/animate-ui/icons/hugeicons/file-01";
+import { FileEmpty01 } from "@/components/animate-ui/icons/hugeicons/file-empty-01";
+import { FilePlus } from "@/components/animate-ui/icons/hugeicons/file-plus";
+import { Globe02 } from "@/components/animate-ui/icons/hugeicons/globe-02";
+import { Image01 } from "@/components/animate-ui/icons/hugeicons/image-01";
+import { Link01 } from "@/components/animate-ui/icons/hugeicons/link-01";
+import { Loading03 } from "@/components/animate-ui/icons/hugeicons/loading-03";
+import { MessageCircleMore } from "@/components/animate-ui/icons/hugeicons/message-circle-more";
+import { MoreHorizontal } from "@/components/animate-ui/icons/hugeicons/more-horizontal";
+import { Notebook } from "@/components/animate-ui/icons/hugeicons/notebook";
+import { PencilEdit02 } from "@/components/animate-ui/icons/hugeicons/pencil-edit-02";
+import { PhoneCall } from "@/components/animate-ui/icons/hugeicons/phone-call";
+import { PresentationBarChart01 } from "@/components/animate-ui/icons/hugeicons/presentation-bar-chart-01";
+import { Refresh } from "@/components/animate-ui/icons/hugeicons/refresh";
+import { Star } from "@/components/animate-ui/icons/hugeicons/star";
+import { Upload04 } from "@/components/animate-ui/icons/hugeicons/upload-04";
+import { View } from "@/components/animate-ui/icons/hugeicons/view";
+import { DotsIcon, type DotsIconSource } from "./DotsIcon";
+import { dotsIconButton } from "./dotsStyles";
 
 /**
  * Theme B's 자료: everything Harper reads about the person in one Dots-style library. Pill tabs pick the kind, and
@@ -181,14 +179,122 @@ const extensionOf = (fileName: string) => {
   return extension && extension.length <= 4 ? extension.toUpperCase() : null;
 };
 
-const FORMAT_ICONS: Record<CareerDocumentFormat, LucideIcon> = {
-  document: FileText,
-  image: FileImage,
-  pdf: FileType2,
-  presentation: Presentation,
-  spreadsheet: FileSpreadsheet,
-  unknown: File,
+const FORMAT_ICONS: Record<CareerDocumentFormat, DotsIconSource> = {
+  document: File01,
+  image: Image01,
+  pdf: File01,
+  presentation: PresentationBarChart01,
+  spreadsheet: File01,
+  unknown: FileEmpty01,
 };
+
+/**
+ * The look of 자료, all here. LIBRARY is the page (header, tools, tabs, grid, list, connected accounts); CARD is one
+ * item, in the grid (a card) and in the list (a row); TONE colours a file by its kind. Change a value here and every
+ * card and row follows.
+ *
+ * Corners follow the radius scale (design-tokens.css): lg 12px · xl 16px · 2xl 20px.
+ * `@max-[560px]:` reads the library's own width (it is a container), so a narrow panel lays out as a phone does;
+ * `max-md:` is a phone screen. The `data-library-*` attributes only name the parts for tests.
+ */
+const LIBRARY = {
+  page: "@container mx-auto max-w-[1040px] pb-24",
+  head: "flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 max-md:justify-end",
+  // On a phone the bar above names the page, so the title is left to screen readers.
+  title: "mr-auto text-base font-dots-medium text-dots-ink max-md:sr-only",
+  tools: "flex items-center gap-1",
+  // In the page's own header: a narrow page puts the tools on a row of their own; a phone keeps them beside 추가.
+  toolsInHead: "md:@max-[560px]:order-2 md:@max-[560px]:flex-[1_1_100%] max-md:min-w-0 max-md:flex-[1_1_0]",
+  // In the panel bar beside the page's name: search gives way first when the bar is narrow.
+  toolsInBar: "min-w-0 flex-[0_1_auto]",
+  search: "ml-1 w-[200px] min-w-0 @max-[560px]:order-first @max-[560px]:mr-1 @max-[560px]:ml-0 @max-[560px]:w-auto @max-[560px]:flex-1",
+  searchInBar: "w-auto flex-[0_1_200px]",
+  kinds: "mt-4",
+  request: "mt-4 grid gap-1 rounded-xl bg-dots-fill px-4 py-3.5 text-sm leading-5 text-dots-ink",
+  requestTitle: "font-dots-medium",
+  requestNote: "text-[13px] text-dots-secondary",
+  requestButton: "mt-2 justify-self-start",
+  // An item's 6px padding is the room its hover wash needs: the grid pulls it out so the cards line up with the page's
+  // edges, and the cards still sit 16px apart (12px on a narrow page).
+  grid: "-mx-1.5 mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,184px),1fr))] gap-1 @max-[560px]:grid-cols-2 @max-[560px]:gap-0",
+  list: "mt-3",
+  empty: "mt-6 text-sm text-dots-secondary",
+  services: "mt-5",
+  servicesTitle: "mb-3 text-[13px] font-dots-medium text-dots-tertiary",
+  servicesGrid: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-3",
+} as const;
+
+const CARD = {
+  // One item, in the grid or the list. A button laid over the whole item opens it; what sits over that button lets
+  // the pointer through (pointer-events-none) except ⋯, so the item opens wherever it is clicked.
+  open: cn(
+    "absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--career-focus)]",
+    // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    "!transition-[background-color] !duration-(--career-dots-base) !ease-dots"
+  ),
+  // ⋯'s place is kept even where there is no ⋯, so names and dates line up across items.
+  menuSlot: "pointer-events-auto relative min-w-8 flex-none",
+  // The grid: a bordered card (the date and state on a line, a hairline, then the preview), the name and ⋯ under it.
+  // Hover washes the whole item, the name included.
+  item: "group/item relative min-w-0 rounded-2xl p-1.5",
+  itemOpen: "rounded-2xl group-hover/item:bg-dots-wash/60",
+  card: cn(
+    "pointer-events-none relative overflow-hidden rounded-xl border border-dots-border bg-white",
+    "transition-[border-color] duration-(--career-dots-base) ease-dots group-hover/item:border-dots-border-heavy"
+  ),
+  // A place to add something (a missing resume or link): a dashed outline.
+  dashed: "border-dashed border-dots-border-heavy",
+  top: "flex h-9 items-center justify-between gap-2 border-b border-dots-border px-3 text-xs whitespace-nowrap text-dots-tertiary",
+  topDate: "min-w-0 truncate",
+  body: "relative grid h-[136px] place-items-center px-3.5 py-3 @max-[560px]:h-28",
+  // `relative`: over the open button and its wash.
+  foot: "pointer-events-none relative mt-1 flex items-start pl-1.5",
+  // Two lines at most. The top padding puts the first line's middle at ⋯'s (32px); none at the bottom, where a
+  // padding would show the clipped third line.
+  gridName: "line-clamp-2 min-w-0 flex-1 pt-1.5 text-sm font-dots-medium [word-break:keep-all] break-words text-dots-ink",
+  // A body Harper keeps as text shows its own first lines: the document page drawn at half size.
+  page: "pointer-events-none absolute inset-0 overflow-hidden px-3.5 pt-3 text-left",
+  pageScale: "block w-[200%] origin-top-left scale-50",
+  // The list: a 52px row with a hairline under it, washed on hover.
+  row: "group/item relative border-b border-dots-border",
+  rowOpen: "rounded-lg group-hover/item:bg-dots-fill",
+  rowBody: "pointer-events-none relative flex min-h-[52px] items-center gap-2.5 pr-1 pl-2",
+  name: "min-w-0 flex-1 truncate text-sm font-dots-medium text-dots-ink",
+  icon: "size-4 flex-none",
+  badge: "h-5 flex-none rounded-full bg-dots-fill px-2 text-xs leading-5 font-dots-medium text-dots-secondary",
+  badgeHighlight: "bg-dots-ink text-white",
+  rowKind: "w-24 flex-none text-[13px] whitespace-nowrap text-dots-tertiary @max-[560px]:hidden",
+  rowMeta: cn(
+    "flex w-[196px] flex-none items-center justify-end gap-2 overflow-hidden text-[13px] whitespace-nowrap text-dots-tertiary",
+    "@max-[560px]:w-auto @max-[560px]:max-w-1/2"
+  ),
+  menu: cn(
+    "grid size-8 place-items-center rounded-[10px] text-dots-secondary",
+    "!transition-[background-color] !duration-(--career-dots-base) !ease-dots",
+    "hover:bg-dots-fill data-[state=open]:bg-dots-fill [&>svg]:size-4"
+  ),
+  // The large mark in the preview: the kind's icon and its extension.
+  glyph: "grid justify-items-center gap-0.5 [&>svg]:size-11",
+  glyphLabel: "text-[13px] font-dots-medium tracking-[0.02em]",
+  // A card that asks for something: an icon and one line.
+  ask: "grid max-w-[180px] justify-items-center gap-2 text-center text-[13px] leading-[18px] [word-break:keep-all] text-dots-tertiary [&>svg]:size-6",
+  link: "grid max-w-full min-w-0 justify-items-center gap-2 self-start text-center",
+  linkLogo: "grid size-14 place-items-center rounded-lg bg-dots-fill text-dots-secondary [&>img]:size-7 [&>svg]:size-7",
+  linkHost: "max-w-full truncate text-[13px] font-dots-medium text-dots-ink",
+  linkPath: "-mt-1.5 max-w-full truncate text-xs text-dots-tertiary",
+} as const;
+
+/** A file's colour by its kind: a PDF reads red and a document blue, as in Dots; a call note is ink. */
+const TONE = {
+  pdf: "text-critical",
+  document: "text-action",
+  spreadsheet: "text-positive-strong",
+  presentation: "text-info-strong",
+  image: "text-dots-secondary",
+  unknown: "text-dots-secondary",
+  ink: "text-dots-ink",
+} as const;
+type Tone = keyof typeof TONE;
 
 /** The glyph and its tone: a PDF reads red and a document blue, as in Dots; a call note is ink. */
 function documentGlyph(document: CareerTalentDocument) {
@@ -197,7 +303,7 @@ function documentGlyph(document: CareerTalentDocument) {
   }
   if (opensAsText(document)) {
     return {
-      Icon: NotebookText,
+      Icon: Notebook,
       tone: "document" as const,
       label: extensionOf(document.fileName),
     };
@@ -205,7 +311,7 @@ function documentGlyph(document: CareerTalentDocument) {
   const format = getCareerDocumentFormat(document.fileName);
   return {
     Icon: FORMAT_ICONS[format],
-    tone: format,
+    tone: format as Tone,
     label: extensionOf(document.fileName),
   };
 }
@@ -592,8 +698,8 @@ export default function CareerDotsLibrary({
           )}
           onOpen={() => openLinkEditor(item.index)}
           preview={
-            <span className="career-dots-file-empty">
-              <Plus aria-hidden />
+            <span className={CARD.ask}>
+              <DotsIcon icon={PlusSign} variant="control" />
               {t("career.profile.sources.link_empty", "링크 추가")}
             </span>
           }
@@ -619,15 +725,15 @@ export default function CareerDotsLibrary({
           )}
           onOpen={() => openLinkEditor(item.index)}
           preview={
-            <span className="career-dots-file-link">
-              <span className="career-dots-file-link-logo">
+            <span className={CARD.link}>
+              <span className={CARD.linkLogo}>
                 <LinkSourceIcon index={item.index} large />
               </span>
-              <span className="career-dots-file-link-host">
+              <span className={CARD.linkHost}>
                 {linkHost(item.url)}
               </span>
               {path ? (
-                <span className="career-dots-file-link-path">{path}</span>
+                <span className={CARD.linkPath}>{path}</span>
               ) : null}
             </span>
           }
@@ -641,7 +747,7 @@ export default function CareerDotsLibrary({
               }
             >
               <ActionDropdownItem onSelect={() => openLinkEditor(item.index)}>
-                <Pencil className="h-4 w-4" />
+                <DotsIcon icon={PencilEdit02} variant="inline" />
                 {t("career.dots.library.edit_link", "링크 수정")}
               </ActionDropdownItem>
               <ActionDropdownItem
@@ -649,12 +755,12 @@ export default function CareerDotsLibrary({
                   window.open(item.url, "_blank", "noopener,noreferrer")
                 }
               >
-                <Globe2 className="h-4 w-4" />
+                <DotsIcon icon={Globe02} variant="inline" />
                 {t("career.dots.library.open_link", "새 탭에서 열기")}
               </ActionDropdownItem>
               {item.index === 0 ? (
                 <ActionDropdownItem onSelect={onLinkedinRefresh}>
-                  <RefreshCw className="h-4 w-4" />
+                  <DotsIcon icon={Refresh} variant="inline" />
                   {t(
                     "career.profile.resume_links.linkedin_refresh_label",
                     "링크드인 정보 새로고침"
@@ -671,7 +777,7 @@ export default function CareerDotsLibrary({
         <LibraryCard
           key={item.key}
           view={view}
-          icon={<FileText aria-hidden className="career-dots-file-icon" />}
+          icon={<DotsIcon icon={File01} variant="inline" className={cn(CARD.icon, TONE.ink)} />}
           name={item.name}
           kindLabel={t("career.profile.documents.kind.resume", "이력서")}
           badge={t("career.profile.documents.primary_resume", "대표 이력서")}
@@ -687,7 +793,7 @@ export default function CareerDotsLibrary({
                 }
               : undefined
           }
-          preview={<Glyph Icon={FileText} tone="document" label={null} />}
+          preview={<Glyph Icon={File01} tone="document" label={null} />}
         />
       );
     }
@@ -711,10 +817,10 @@ export default function CareerDotsLibrary({
         key={item.key}
         view={view}
         icon={
-          <glyph.Icon
-            aria-hidden
-            className="career-dots-file-icon"
-            data-tone={glyph.tone}
+          <DotsIcon
+            icon={glyph.Icon}
+            variant="inline"
+            className={cn(CARD.icon, TONE[glyph.tone])}
           />
         }
         name={item.name}
@@ -722,12 +828,15 @@ export default function CareerDotsLibrary({
         meta={shortDate(item.time, locale)}
         badge={badge}
         highlight={document.isPrimary}
-        ariaLabel={item.name}
         onOpen={
           canOpenDocument(document) ? () => openDocument(document) : undefined
         }
         preview={
-          <Glyph Icon={glyph.Icon} tone={glyph.tone} label={glyph.label} />
+          document.previewText && opensAsText(document) ? (
+            <DocumentPage text={document.previewText} />
+          ) : (
+            <Glyph Icon={glyph.Icon} tone={glyph.tone} label={glyph.label} />
+          )
         }
         menu={
           <ActionDropdown
@@ -740,12 +849,12 @@ export default function CareerDotsLibrary({
             }
           >
             <ActionDropdownItem onSelect={() => askAbout(document, item.name)}>
-              <MessageCircleMore className="h-4 w-4" />
+              <DotsIcon icon={MessageCircleMore} variant="inline" />
               {t("career.history.job_actions.ask", "질문하기")}
             </ActionDropdownItem>
             {document.kind === "call_note" ? (
               <ActionDropdownItem onSelect={() => onOpenCallNote(document)}>
-                <Eye className="h-4 w-4" />
+                <DotsIcon icon={View} variant="inline" />
                 {t("career.profile.documents.open_call_note", "통화 기록 열기")}
               </ActionDropdownItem>
             ) : document.kind === "resume" &&
@@ -756,7 +865,7 @@ export default function CareerDotsLibrary({
                   void onUpdateTalentDocument(document.id, { isPrimary: true })
                 }
               >
-                <Star className="h-4 w-4" />
+                <DotsIcon icon={Star} variant="inline" />
                 {t(
                   "career.profile.documents.set_primary",
                   "대표 이력서로 지정"
@@ -773,9 +882,9 @@ export default function CareerDotsLibrary({
                 }
               >
                 {document.isPublic ? (
-                  <EyeOff className="h-4 w-4" />
+                  <DotsIcon icon={EyeOff} variant="inline" />
                 ) : (
-                  <Eye className="h-4 w-4" />
+                  <DotsIcon icon={View} variant="inline" />
                 )}
                 {document.isPublic
                   ? t("career.profile.documents.make_private", "비공개로 전환")
@@ -784,7 +893,7 @@ export default function CareerDotsLibrary({
             ) : null}
             {document.kind !== "call_note" ? (
               <ActionDropdownItem onSelect={() => onRenameDocument(document)}>
-                <Pencil className="h-4 w-4" />
+                <DotsIcon icon={PencilEdit02} variant="inline" />
                 {t("career.profile.documents.rename", "이름 수정")}
               </ActionDropdownItem>
             ) : null}
@@ -793,7 +902,7 @@ export default function CareerDotsLibrary({
               tone="danger"
               onSelect={() => onDeleteDocument(document.id)}
             >
-              <Trash2 className="h-4 w-4" />
+              <DotsIcon icon={Delete02} variant="inline" />
               {t("career.profile.documents.delete", "문서 삭제")}
             </ActionDropdownItem>
           </ActionDropdown>
@@ -808,11 +917,11 @@ export default function CareerDotsLibrary({
         key="uploading"
         view={view}
         icon={
-          <Loader2 aria-hidden className="career-dots-file-icon animate-spin" />
+          <DotsIcon icon={Loading03} variant="inline" spin className={cn(CARD.icon, TONE.ink)} />
         }
         name={resumeFile?.name ?? ""}
         meta={t("career.dots.library.uploading", "올리는 중")}
-        preview={<Glyph Icon={FileUp} tone="unknown" label={null} />}
+        preview={<Glyph Icon={Upload04} tone="unknown" label={null} />}
       />
     ) : null;
   // With no resume yet, its place in the grid asks for one: what Harper reads about the person starts there.
@@ -825,7 +934,7 @@ export default function CareerDotsLibrary({
         key="resume-ask"
         view={view}
         dashed
-        icon={<FileUp aria-hidden className="career-dots-file-icon" />}
+        icon={<DotsIcon icon={Upload04} variant="inline" className={cn(CARD.icon, TONE.ink)} />}
         name={t("career.dots.library.upload_resume", "이력서 올리기")}
         meta={
           view === "list"
@@ -837,8 +946,8 @@ export default function CareerDotsLibrary({
         }
         onOpen={pickResume}
         preview={
-          <span className="career-dots-file-empty">
-            <FileUp aria-hidden />
+          <span className={CARD.ask}>
+            <DotsIcon icon={Upload04} variant="control" />
             {t(
               "career.dots.library.resume_missing",
               "이력서가 있으면 추천과 회사 연결이 더 정확해져요"
@@ -858,16 +967,20 @@ export default function CareerDotsLibrary({
   const viewListLabel = t("career.dots.library.view_list", "목록으로 보기");
   const tools = (
     <>
-      <div className="career-dots-library-tools">
+      <div
+        className={cn(LIBRARY.tools, inPanel ? LIBRARY.toolsInBar : LIBRARY.toolsInHead)}
+        data-library-tools=""
+        data-panel-actions-grow={inPanel ? "" : undefined}
+      >
         <ActionDropdown
           align="end"
           trigger={
             <BareButton
               type="button"
               aria-label={sortLabel}
-              className="career-dots-icon-button"
+              className={dotsIconButton()}
             >
-              <ArrowUpDown size={20} animateOnHover />
+              <DotsIcon icon={ArrowUpDown} variant="control" animateOnHover />
             </BareButton>
           }
         >
@@ -890,12 +1003,12 @@ export default function CareerDotsLibrary({
             <BareButton
               type="button"
               aria-label={viewLabel}
-              className="career-dots-icon-button"
+              className={dotsIconButton()}
             >
               {view === "grid" ? (
-                <LayoutDashboard size={20} />
+                <DotsIcon icon={LayoutDashboard} variant="control" />
               ) : (
-                <List size={20} />
+                <DotsIcon icon={List} variant="control" />
               )}
             </BareButton>
           }
@@ -904,20 +1017,20 @@ export default function CareerDotsLibrary({
             selected={view === "grid"}
             onSelect={() => setView("grid")}
           >
-            <LayoutDashboard size={16} />
+            <DotsIcon icon={LayoutDashboard} variant="inline" />
             {viewGridLabel}
           </ActionDropdownItem>
           <ActionDropdownItem
             selected={view === "list"}
             onSelect={() => setView("list")}
           >
-            <List size={16} />
+            <DotsIcon icon={List} variant="inline" />
             {viewListLabel}
           </ActionDropdownItem>
         </ActionDropdown>
         <DotsSearchField
           compact
-          className="career-dots-library-search"
+          className={cn(LIBRARY.search, inPanel && LIBRARY.searchInBar)}
           value={search}
           onChange={setSearch}
           placeholder={t("career.dots.library.search", "자료 검색")}
@@ -928,30 +1041,28 @@ export default function CareerDotsLibrary({
       <ActionDropdown
         align="end"
         trigger={
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-variant="primary"
+          <DotsButton
+            variant="primary"
             disabled={profileSavePending}
           >
-            <PlusSign size={18} animateOnHover />
+            <DotsIcon icon={PlusSign} variant="control" animateOnHover />
             {addLabel}
-            <ChevronDown aria-hidden data-trailing="" />
-          </BareButton>
+            <DotsIcon icon={ArrowDown01} variant="control" data-trailing="" />
+          </DotsButton>
         }
       >
         <ActionDropdownItem onSelect={pickResume}>
-          <FileUp className="h-4 w-4" />
+          <DotsIcon icon={Upload04} variant="inline" />
           {hasSavedResume
             ? t("career.common.career.0j3w14l", "대표 이력서 바꾸기")
             : t("career.dots.library.upload_resume", "이력서 올리기")}
         </ActionDropdownItem>
         <ActionDropdownItem onSelect={() => onAddDocument("document")}>
-          <FilePlus2 className="h-4 w-4" />
+          <DotsIcon icon={FilePlus} variant="inline" />
           {t("career.dots.library.upload_document", "다른 문서 올리기")}
         </ActionDropdownItem>
         <ActionDropdownItem onSelect={addLink}>
-          <Link2 className="h-4 w-4" />
+          <DotsIcon icon={Link01} variant="inline" />
           {t("career.chat.career_timeline_section.1gvzqes", "링크 추가")}
         </ActionDropdownItem>
       </ActionDropdown>
@@ -959,13 +1070,13 @@ export default function CareerDotsLibrary({
   );
 
   return (
-    <div className="career-dots-library">
+    <div className={LIBRARY.page} data-career-library="">
       {inPanel ? (
         // The panel bar already names the page; the tools join it there.
         <CareerPanelActions>{tools}</CareerPanelActions>
       ) : (
-        <header className="career-dots-library-head">
-          <h1>{title}</h1>
+        <header className={LIBRARY.head} data-library-head="">
+          <h1 className={LIBRARY.title}>{title}</h1>
           {tools}
         </header>
       )}
@@ -984,12 +1095,12 @@ export default function CareerDotsLibrary({
         items={kindItems}
         value={kind}
         onChange={setKind}
-        className="career-dots-library-kinds"
+        className={inPanel ? undefined : LIBRARY.kinds}
       />
 
       {companyRequest.request ? (
-        <div className="career-dots-library-request">
-          <p>
+        <div className={LIBRARY.request}>
+          <p className={LIBRARY.requestTitle}>
             {t(
               "career.profile.resume_request.banner_title",
               "{companyName}에서 {roleName} 검토를 위해 이력서 공유를 요청했습니다.",
@@ -1001,16 +1112,15 @@ export default function CareerDotsLibrary({
               }
             )}
           </p>
-          <span>
+          <span className={LIBRARY.requestNote}>
             {t(
               "career.profile.resume_request.banner_description",
               "아래에서 업로드하면 이 요청과 연결해 해당 회사에만 전달됩니다. 업로드하지 않거나 답하지 않으셔도 됩니다."
             )}
           </span>
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-variant="primary"
+          <DotsButton
+            variant="primary"
+            className={LIBRARY.requestButton}
             disabled={profileSavePending}
             onClick={pickResume}
           >
@@ -1019,22 +1129,16 @@ export default function CareerDotsLibrary({
               "업로드하고 {companyName}에 전달",
               { values: { companyName: companyRequest.request.companyName } }
             )}
-          </BareButton>
+          </DotsButton>
         </div>
       ) : null}
 
       {cards.length > 0 ? (
-        <div
-          className={
-            view === "grid"
-              ? "career-dots-library-grid"
-              : "career-dots-library-list"
-          }
-        >
+        <div className={view === "grid" ? LIBRARY.grid : LIBRARY.list}>
           {cards}
         </div>
       ) : kind !== "service" ? (
-        <p className="career-dots-library-empty" role="status">
+        <p className={LIBRARY.empty} role="status">
           {query
             ? t(
                 "career.dots.library.search_empty",
@@ -1053,11 +1157,13 @@ export default function CareerDotsLibrary({
       ) : null}
 
       {/* Mounted on every tab: a returning Google sign-in and the Gmail dialogs are handled by these cards. */}
-      <section className="career-dots-library-services" hidden={!showServices}>
+      <section className={LIBRARY.services} hidden={!showServices}>
         {kind === "all" ? (
-          <h2>{t("career.dots.library.kind.service", "연동")}</h2>
+          <h2 className={LIBRARY.servicesTitle}>{t("career.dots.library.kind.service", "연동")}</h2>
         ) : null}
-        <div className="career-dots-library-services-grid">{connections}</div>
+        <div className={LIBRARY.servicesGrid}>
+          <CareerProfileSourceCardRows>{connections}</CareerProfileSourceCardRows>
+        </div>
       </section>
 
       <TalentCareerModal
@@ -1119,19 +1225,16 @@ function LinkSourceIcon({
       width={size}
       height={size}
       className={cn(
-        large ? "size-10" : "career-dots-file-icon",
+        large ? "size-10" : CARD.icon,
         "object-contain",
         muted && "opacity-40 grayscale"
       )}
     />
   ) : (
-    <Globe2
-      aria-hidden
-      className={cn(
-        large ? "size-10" : "career-dots-file-icon",
-        muted && "opacity-40"
-      )}
-      strokeWidth={large ? 1.25 : 1.75}
+    <DotsIcon
+      icon={Globe02}
+      variant={large ? "display" : "control"}
+      className={cn(large ? "size-10" : CARD.icon, !large && TONE.unknown, muted && "opacity-40")}
     />
   );
 }
@@ -1141,14 +1244,29 @@ function Glyph({
   tone,
   label,
 }: {
-  Icon: LucideIcon;
-  tone: string;
+  Icon: DotsIconSource;
+  tone: Tone;
   label: string | null;
 }) {
   return (
-    <span className="career-dots-file-glyph" data-tone={tone}>
-      <Icon aria-hidden strokeWidth={1.5} />
-      {label ? <span>{label}</span> : null}
+    <span className={cn(CARD.glyph, TONE[tone])}>
+      <DotsIcon icon={Icon} variant="display" />
+      {label ? <span className={CARD.glyphLabel}>{label}</span> : null}
+    </span>
+  );
+}
+
+/** The first lines of a document as the document page draws them, small; links are plain words inside the card. */
+function DocumentPage({ text }: { text: string }) {
+  return (
+    <span className={CARD.page} aria-hidden="true" data-library-page="">
+      <span className={CARD.pageScale}>
+        <RichText
+          variant="career"
+          content={text}
+          renderLink={({ children }) => <span>{children}</span>}
+        />
+      </span>
     </span>
   );
 }
@@ -1163,17 +1281,18 @@ const CardMenuTrigger = forwardRef<
       ref={ref}
       type="button"
       aria-label={label}
-      className="career-dots-file-menu"
+      className={CARD.menu}
       {...props}
     >
-      <Ellipsis aria-hidden />
+      <DotsIcon icon={MoreHorizontal} variant="control" />
     </BareButton>
   );
 });
 
 /**
- * One item of the library. In the grid: its icon and name over a large preview, the date and state at the bottom; in
- * the list: one row. The whole card opens the item; the menu sits on top of it.
+ * One item of the library. In the grid: a card with the date and state over a large preview, the name and ⋯ under
+ * the card (the icon is the list's; the grid's preview already shows the kind). In the list: one row. The whole item
+ * opens it; the menu sits on top. `ariaLabel` names the open button when it does something other than open the item.
  */
 function LibraryCard({
   view,
@@ -1202,52 +1321,15 @@ function LibraryCard({
   dashed?: boolean;
   highlight?: boolean;
 }) {
-  const body =
-    view === "grid" ? (
-      <>
-        <span className="career-dots-file-head">
-          {icon}
-          <span className="career-dots-file-name">{name}</span>
-        </span>
-        <span className="career-dots-file-preview">
-          {preview}
-          {meta || badge ? (
-            <span className="career-dots-file-foot">
-              <span>{meta}</span>
-              {badge ? (
-                <span
-                  className="career-dots-file-badge"
-                  data-highlight={highlight || undefined}
-                >
-                  {badge}
-                </span>
-              ) : null}
-            </span>
-          ) : null}
-        </span>
-      </>
-    ) : (
-      <>
-        {icon}
-        <span className="career-dots-file-name">{name}</span>
-        <span className="career-dots-file-row-kind">{kindLabel}</span>
-        <span className="career-dots-file-row-meta">
-          {badge ? (
-            <span
-              className="career-dots-file-badge"
-              data-highlight={highlight || undefined}
-            >
-              {badge}
-            </span>
-          ) : null}
-          {meta}
-        </span>
-      </>
-    );
+  const badgeTag = badge ? (
+    <span className={cn(CARD.badge, highlight && CARD.badgeHighlight)}>{badge}</span>
+  ) : null;
+  const menuSlot = <div className={CARD.menuSlot}>{menu}</div>;
+  const grid = view === "grid";
   return (
     <motion.article
-      className={view === "grid" ? "career-dots-file" : "career-dots-file-row"}
-      data-dashed={dashed || undefined}
+      className={grid ? CARD.item : CARD.row}
+      data-library-item={view}
       variants={dotsRise}
       initial="initial"
       animate="animate"
@@ -1255,16 +1337,41 @@ function LibraryCard({
       {onOpen ? (
         <BareButton
           type="button"
-          aria-label={ariaLabel}
-          className="career-dots-file-open"
+          aria-label={ariaLabel ?? name}
+          className={cn(CARD.open, grid ? CARD.itemOpen : CARD.rowOpen)}
           onClick={onOpen}
-        >
-          {body}
-        </BareButton>
+        />
+      ) : null}
+      {grid ? (
+        <>
+          <div className={cn(CARD.card, dashed && CARD.dashed)}>
+            <div className={cn(CARD.top, dashed && CARD.dashed)}>
+              <span className={CARD.topDate}>{meta ?? kindLabel}</span>
+              {badgeTag}
+            </div>
+            <div className={CARD.body}>{preview}</div>
+          </div>
+          <div className={CARD.foot}>
+            <span className={CARD.gridName} data-library-name="">
+              {name}
+            </span>
+            {menuSlot}
+          </div>
+        </>
       ) : (
-        <div className="career-dots-file-open">{body}</div>
+        <div className={CARD.rowBody}>
+          {icon}
+          <span className={CARD.name} data-library-name="">
+            {name}
+          </span>
+          <span className={CARD.rowKind}>{kindLabel}</span>
+          <span className={CARD.rowMeta}>
+            {badgeTag}
+            {meta}
+          </span>
+          {menuSlot}
+        </div>
       )}
-      {menu ? <div className="career-dots-file-menu-slot">{menu}</div> : null}
     </motion.article>
   );
 }
@@ -1337,7 +1444,7 @@ function LinkEditorForm({
             onClick={onLinkedinRefresh}
             disabled={pending}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <DotsIcon icon={Refresh} variant="small" />
             {t(
               "career.profile.resume_links.linkedin_refresh_label",
               "링크드인 정보 새로고침"
@@ -1353,7 +1460,7 @@ function LinkEditorForm({
             disabled={pending}
             pending={pending && removing}
           >
-            {pending && removing ? null : <Trash2 className="h-3.5 w-3.5" />}
+            {pending && removing ? null : <DotsIcon icon={Delete02} variant="small" />}
             {t(
               "career.settings.career_resume_links_settings_section.114mcb5",
               "링크 삭제"
@@ -1367,7 +1474,7 @@ function LinkEditorForm({
           className="ml-auto"
           disabled={pending || !dirty}
         >
-          {pending && !removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          {pending && !removing ? <DotsIcon icon={Loading03} variant="inline" spin className="h-3.5 w-3.5" /> : null}
           {t("career.profile.context.save", "저장")}
         </MuteButton>
       </div>

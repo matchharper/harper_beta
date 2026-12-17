@@ -1,9 +1,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { CalendarClock } from "@/components/animate-ui/icons/hugeicons/calendar-clock";
-import { ClipboardList } from "@/components/animate-ui/icons/hugeicons/clipboard-list";
-import { List } from "@/components/animate-ui/icons/hugeicons/list";
+import { Clock01 } from "@/components/animate-ui/icons/hugeicons/clock-01";
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
 import { useCareerScheduleDetail } from "@/hooks/career/useCareerWork";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -14,7 +12,7 @@ import {
   WorkBackButton,
   useCareerSchedules,
 } from "../CareerAutomationSettingsSection";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useCareerConversationId } from "../CareerChatPanelContext";
 import { CareerJournalDetail, useCareerJournal } from "../CareerWorkSection";
 import { careerPanelScroller } from "../careerPanelScroller";
 import { DotsSegment } from "./CareerDotsControls";
@@ -25,6 +23,9 @@ import { HarperNotesTab } from "./harper/HarperNotesTab";
 import { HarperEmpty, HarperRowsSkeleton } from "./harper/HarperRows";
 import { HarperScheduledTab } from "./harper/HarperScheduledTab";
 import { dotsRise } from "./motion";
+import { Activity01 } from "@/components/animate-ui/icons/hugeicons/activity-01";
+import { Archive } from "@/components/animate-ui/icons/hugeicons/archive";
+import { DotsIcon } from "./DotsIcon";
 
 const HARPER_TABS = ["scheduled", "activity", "notes"] as const;
 type HarperTab = (typeof HARPER_TABS)[number];
@@ -43,10 +44,11 @@ const NO_WORKS: CareerBackgroundWork[] = [];
 export function CareerDotsHarperPanel() {
   const t = useCareerT();
   const router = useRouter();
-  const chat = useOptionalCareerChatPanelContext();
+  // Not the whole chat context, which changes with every streamed word.
+  const conversationId = useCareerConversationId();
   const schedules = useCareerSchedules();
   const journal = useCareerJournal();
-  const work = useCareerOpenForms(chat?.conversationId ?? null);
+  const work = useCareerOpenForms(conversationId);
   const root = useRef<HTMLDivElement>(null);
   // The face drops in once when the panel opens, not again when an opened item goes back to the tabs.
   const [faceArrives, setFaceArrives] = useState(true);
@@ -90,7 +92,7 @@ export function CareerDotsHarperPanel() {
   if (itemId)
     return (
       <MotionConfig reducedMotion="user">
-        <div ref={root} className="career-dots-harper">
+        <div ref={root} className="text-dots-ink">
           <motion.div
             key={itemId}
             variants={dotsRise}
@@ -140,32 +142,31 @@ export function CareerDotsHarperPanel() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div ref={root} className="career-dots-harper">
+      <div ref={root} className="text-dots-ink">
         <HarperHeader
           works={works}
-          schedules={schedules.schedules}
           arrive={faceArrives}
           onArrived={() => setFaceArrives(false)}
         />
         <DotsSegment<HarperTab>
-          className="career-dots-harper-tabs"
+          fill
           label={PANEL_NAME}
           value={tab}
           iconOnly
           items={[
             {
               value: "scheduled",
-              icon: <CalendarClock size={20} />,
+              icon: <DotsIcon icon={Clock01} variant="tab" />,
               label: t("career.automation.schedules", "예약된 작업"),
             },
             {
               value: "activity",
-              icon: <List size={20} />,
+              icon: <DotsIcon icon={Activity01} variant="tab" />,
               label: t("career.dots.harper.tab.activity", "활동"),
             },
             {
               value: "notes",
-              icon: <ClipboardList size={20} />,
+              icon: <DotsIcon icon={Archive} variant="tab" />,
               label: t("career.dots.harper.tab.notes", "정리한 작업"),
             },
           ]}
@@ -181,7 +182,7 @@ export function CareerDotsHarperPanel() {
           <motion.div
             key={tab}
             role="tabpanel"
-            className="career-dots-harper-tabpanel"
+            className="mt-7"
             variants={dotsRise}
             initial="initial"
             animate="animate"

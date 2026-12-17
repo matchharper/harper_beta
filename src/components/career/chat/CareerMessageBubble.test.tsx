@@ -588,7 +588,7 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
   const sentBubble = sent.querySelector("[data-chat-message-bubble]");
   assert.ok(sentBubble?.textContent?.endsWith("연봉은 어느 정도인가요?👍"));
   assert.equal(sentBubble?.querySelector("[data-career-message-reaction]")?.getAttribute("data-career-message-reaction"), "user");
-  assert.equal(sentBubble?.querySelector(".career-dots-reaction-pill")?.textContent, "👍");
+  assert.equal(sentBubble?.querySelector("[data-career-reaction-pill]")?.textContent, "👍");
   // An opportunity the text already names is not named twice.
   assert.equal(
     page(true, { ...restored, content: `${mention.label} 연봉은 어느 정도인가요?` })
@@ -609,9 +609,9 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
     reaction: "❤️",
     content: '화요일로 잡을게요.[[bubble]]시간은 어떻게 할까요?[[CAREER_CHOICE_BUTTONS]]{"choices":["오후 2시","오후 4시"]}[[/CAREER_CHOICE_BUTTONS]]',
   };
-  // Suggested answers carry theme B's dashed look by class; theme A keeps its own.
-  assert.equal(page(true, reply).querySelectorAll(".career-dots-choices > button").length, 2);
-  assert.equal(page(false, reply).querySelector(".career-dots-choices"), null);
+  // Suggested answers take theme B's dashed look; theme A keeps its own.
+  assert.equal(page(true, reply).querySelectorAll('[data-career-choices="dots"] > button').length, 2);
+  assert.equal(page(false, reply).querySelector("[data-career-choices]"), null);
 
   const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/career" });
   const previous = new Map<string, PropertyDescriptor | undefined>();
@@ -639,10 +639,10 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
       [null, "assistant"]
     );
     // Clicking the reaction takes it off.
-    const pill = dom.window.document.querySelector<HTMLButtonElement>(".career-dots-reaction-pill");
+    const pill = dom.window.document.querySelector<HTMLButtonElement>("[data-career-reaction-pill]");
     assert.equal(pill?.getAttribute("aria-label"), "❤️ 반응 지우기");
     // A reaction that was already there is drawn still: nothing floats up on load.
-    assert.equal(dom.window.document.querySelector(".career-dots-reaction-burst"), null);
+    assert.equal(dom.window.document.querySelector("[data-career-reaction-burst]"), null);
     await act(async () => pill?.click());
     assert.deepEqual(removed, [[9, null]]);
   } finally {

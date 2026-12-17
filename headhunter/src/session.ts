@@ -13,16 +13,17 @@ import { config, DESK_SRC, ROOT } from "./config.js";
 import { closeView, saveView } from "./files.js";
 import { tooLong } from "./guard.js";
 import { dueByDesk } from "./harness.js";
-import type { DeskId, WakeStep } from "./store.js";
+import { hashOf, type DeskId, type WakeEvent, type WakeStep } from "./store.js";
 import { toolList } from "./tools.js";
 import { sessionTrace } from "./trace.js";
 import { beginWake, endWake, type Harness, type OpenWake } from "./wake.js";
 
 // A trial workspace numbers its wakes from one again, so its folders stand apart.
-const DIR = path.join(ROOT, ".runtime", "wakes", process.env.HEADHUNTER_WORKSPACE ?? "");
+const WAKES = path.join(ROOT, ".runtime", "wakes");
+const DIR = path.join(WAKES, process.env.HEADHUNTER_WORKSPACE ?? "");
 const holder = (wakeId: string) => `session:${wakeId}`;
 
-type Saved = { target: string; wakeId: string; desk: DeskId; now: string; eventIds: string[]; root: string; linked: string[]; snapshot: [string, string][]; steps: WakeStep[] };
+type Saved = { target: string; wakeId: string; desk: DeskId; now: string; eventIds: string[]; root: string; linked: string[]; own?: string; snapshot: [string, string][]; steps: WakeStep[] };
 
 // Wakes are numbered within a store, so a simulation's are called by its name too.
 const called = (target: string, wakeId: string) => (target === "live" ? wakeId : `${target}:${wakeId}`);
@@ -35,14 +36,18 @@ export function loadWake(name: string): Saved {
 const save = (s: Saved) => fs.writeFileSync(stateFile(called(s.target, s.wakeId)), JSON.stringify(s));
 const opened = (s: Saved): OpenWake => ({
   wakeId: s.wakeId, desk: s.desk, now: new Date(s.now), eventIds: s.eventIds, system: "", prompt: "",
-  view: { root: s.root, desk: s.desk, linked: new Set(s.linked), snapshot: new Map(s.snapshot) },
+  view: { root: s.root, desk: s.desk, linked: new Set(s.linked), snapshot: new Map(s.snapshot), own: s.own },
 });
 
 // Takes one due desk and returns where everything the session should read is, or null. It goes in
 // the wake's own folder and not on the screen: it is longer than a command may print, and a copy
 // saved elsewhere was taken for another wake's by a session running beside it (12/16).
 export async function next(h: Harness, target: string, withGuides = true) {
-  for (const [desk] of dueByDesk(await h.store.pending(), h.clock.now())) {
+  // Someone outside who wrote waits behind none of Harper's own plans: those desks come first,
+  // and among the rest the one that has waited longest.
+  const outside = (events: WakeEvent[]) => events.some((e) => !e.quiet && ["message", "request", "call", "document"].includes(e.kind));
+  const desks = [...dueByDesk(await h.store.pending(), h.clock.now())].sort(([, a], [, b]) => Number(outside(b)) - Number(outside(a)));
+  for (const [desk] of desks) {
     const claim = `opening:${process.pid}`;
     if (!(await h.store.claimDesk(desk, claim, config.session.leaseMinutes))) continue;
     await h.store.closeBrokenWakes(desk);
@@ -55,9 +60,20 @@ export async function next(h: Harness, target: string, withGuides = true) {
     // A document being edited or a call that broke off waits a few minutes before it wakes
     // anyone. A desk that is awake for something else sees it already.
     const events = [...due, ...pending.filter((e) => (e.kind === "document" || e.kind === "call") && !due.includes(e))];
-    const w = await beginWake(h, desk, events, "claude-code session", (id) => path.join(path.dirname(stateFile(called(target, id))), "files"));
+    let w: OpenWake;
+    try {
+      w = await beginWake(h, desk, events, "claude-code session", (id) => path.join(path.dirname(stateFile(called(target, id))), "files"));
+    } catch (error) {
+      // A desk that can't be opened must neither hold up the others nor be tried forever: its
+      // events count a try, as when a wake breaks off, and the next desk is taken.
+      const why = (error as Error).message.slice(0, 300);
+      console.error(`${desk} could not be opened: ${why}`);
+      await h.store.retryOrFail(due.map((e) => e.id), `not opened: ${why}`);
+      await h.store.releaseDesk(desk, claim);
+      continue;
+    }
     await h.store.passDesk(desk, claim, holder(w.wakeId), config.session.leaseMinutes);
-    save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], snapshot: [...w.view.snapshot], steps: [] });
+    save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], own: w.view.own, snapshot: [...w.view.snapshot], steps: [] });
     const session = fs.readFileSync(path.join(DESK_SRC, "SESSION.md"), "utf8").trim();
     const dir = path.dirname(w.view.root);
     const name = called(target, w.wakeId);
@@ -79,8 +95,12 @@ export async function next(h: Harness, target: string, withGuides = true) {
 }
 
 async function held(h: Harness, s: Saved) {
-  if (!(await h.store.deskHeldBy(s.desk, holder(s.wakeId)))) throw new Error(`Wake ${s.wakeId} took longer than its ${config.session.leaseMinutes} minutes and the desk was given up. Its events are still waiting; \`next\` opens them again.`);
-  await h.store.claimDesk(s.desk, holder(s.wakeId), config.session.leaseMinutes);
+  // A lease that ran out while nobody else took the desk is still this wake's: a long look at the
+  // web is no reason to lose the work. Once another session has opened the desk, it is not.
+  const mine = holder(s.wakeId);
+  if (!(await h.store.deskHeldBy(s.desk, mine)) && !((await h.store.wakeOpen(s.wakeId)) && (await h.store.claimDesk(s.desk, mine, config.session.leaseMinutes))))
+    throw new Error(`Wake ${s.wakeId} took longer than its ${config.session.leaseMinutes} minutes and another session opened the desk. Its events are still waiting; \`next\` opens them again.`);
+  await h.store.claimDesk(s.desk, mine, config.session.leaseMinutes);
 }
 
 const sessionTools = (h: Harness, w: OpenWake) =>
@@ -107,9 +127,9 @@ export async function act(h: Harness, s: Saved, name: string, args: unknown) {
   const parsed = z.object(t.inputSchema).strict().safeParse(args);
   if (!parsed.success) return { error: true, text: `Not done: ${z.prettifyError(parsed.error)}` };
   // Another desk may be woken by this call and must find what was written before it.
-  await saveView(h.store, w.view, s.now, s.wakeId);
+  const { notes } = await saveView(h.store, w.view, s.now, s.wakeId);
   const r = await t.handler(parsed.data);
-  const text = r.content.map((c) => c.text).join("\n");
+  const text = [r.content.map((c) => c.text).join("\n"), ...(notes.length ? [`Your files:\n${notes.map((n) => `- ${n}`).join("\n")}`] : [])].join("\n\n");
   const at = new Date().toISOString();
   s.steps.push({ type: "tool", name: `mcp__harper__${name}`, input: parsed.data, at }, { type: "result", name: `mcp__harper__${name}`, text: text.slice(0, 4000), error: r.isError || undefined, at });
   s.snapshot = [...w.view.snapshot];
@@ -120,11 +140,19 @@ export async function act(h: Harness, s: Saved, name: string, args: unknown) {
 export async function finish(h: Harness, s: Saved, conclusion: string) {
   await held(h, s);
   const w = opened(s);
+  // Only what this wake changed: a file someone else made too long is not this wake's to fix.
   for (const file of fs.readdirSync(s.root, { recursive: true }) as string[]) {
     const full = path.join(s.root, file);
-    const long = fs.statSync(full).isFile() ? tooLong(file, fs.readFileSync(full, "utf8").length) : null;
+    if (!fs.statSync(full).isFile()) continue;
+    const body = fs.readFileSync(full, "utf8");
+    if (w.view.snapshot.get(file) === hashOf(body)) continue;
+    const long = tooLong(file, body.length);
     if (long) throw new Error(`The wake is still open. ${long}`);
   }
+  const { notes } = await saveView(h.store, w.view, s.now, s.wakeId);
+  s.snapshot = [...w.view.snapshot];
+  save(s);
+  if (notes.length) throw new Error(`The wake is still open.\n${notes.map((n) => `- ${n}`).join("\n")}`);
   if (!conclusion.trim()) throw new Error("The wake is still open: its conclusion for the team is empty.");
   // Searches, pages, papers and researchers the session used while it held this wake.
   const startedAt = (await h.store.wake(s.wakeId))?.startedAt;
@@ -136,7 +164,7 @@ export async function finish(h: Harness, s: Saved, conclusion: string) {
   fs.rmSync(path.dirname(stateFile(called(s.target, s.wakeId))), { recursive: true, force: true });
 }
 
-const ASK = "Work as Harper. In the folder `headhunter` of this repository run `npm run -s hh -- next` and follow what it prints. When that wake is done, run it again, and keep going until it says nothing is due. Don't change or commit anything in the repository.";
+const ASK = "Work as Harper for one wake. In the folder `headhunter` of this repository run `npm run -s hh -- next` and follow what it prints. When that wake is done, stop: the next one is taken by a new session. Don't change or commit anything in the repository.";
 
 // Claude Code bills whatever it is given: with an API key in its environment, or signed in to the
 // Console, the same command would be paid by the token. A session starts only on a claude.ai plan.
@@ -161,7 +189,7 @@ async function signedInToPlan(bin: string, env: NodeJS.ProcessEnv) {
 // Starts a session that will work through whatever is due. `routine` fires a cloud routine
 // (https://code.claude.com/docs/en/routines); `local` runs Claude Code on this machine, signed
 // in as whoever is signed in here.
-export async function launch(how: "routine" | "local") {
+export async function launch(how: "routine" | "local", mark = "") {
   if (how === "routine") {
     const url = process.env.HEADHUNTER_ROUTINE_URL?.trim();
     const token = process.env.HEADHUNTER_ROUTINE_TOKEN?.trim();
@@ -180,12 +208,23 @@ export async function launch(how: "routine" | "local") {
   const installed = path.join(os.homedir(), ".local", "bin", "claude");
   const bin = process.env.HEADHUNTER_CLAUDE_BIN || (fs.existsSync(installed) ? installed : "claude");
   const env = planEnv();
+  // The wakes this session opens carry the runner's mark, so that what it leaves behind can be
+  // freed without touching a session someone started by hand on the same machine.
+  if (mark) env.HEADHUNTER_SESSION = mark;
   await signedInToPlan(bin, env);
-  const tools = ["Bash(npm run -s hh -- next:*)", "Bash(npm run -s hh -- do:*)", "Bash(npm run -s hh -- done:*)", "Bash(npm run -s hh -- tools:*)", "Bash(npm run -s hh -- sql:*)", "Bash(npm run -s hh -- papers:*)", "Bash(npm run -s hh -- paper:*)", "Bash(npm run -s hh -- group:*)", "Bash(npm run -s hh -- author:*)", "Bash(npm run -s hh -- page:*)", "Read", "Glob", "Grep", "Write", "Edit", "WebSearch", "WebFetch", "Task", "Agent"];
+  const tools = ["Bash(npm run -s hh -- next:*)", "Bash(npm run -s hh -- do:*)", "Bash(npm run -s hh -- done:*)", "Bash(npm run -s hh -- tools:*)", "Bash(npm run -s hh -- sql:*)", "Bash(npm run -s hh -- histories:*)", "Bash(npm run -s hh -- linkedin:*)", "Bash(npm run -s hh -- linkedin-search:*)", "Bash(npm run -s hh -- papers:*)", "Bash(npm run -s hh -- paper:*)", "Bash(npm run -s hh -- group:*)", "Bash(npm run -s hh -- author:*)", "Bash(npm run -s hh -- page:*)", `Read(/${ROOT}/**)`, `Grep(/${ROOT}/**)`, `Glob(/${ROOT}/**)`, `Edit(/${WAKES}/**)`, "WebSearch", "WebFetch", "Task", "Agent"];
   // Safe mode leaves out whatever this person has set up for themselves: their memory, plugins and
-  // connected mail and Slack are not Harper's. Anything outside the list above is refused, not asked.
+  // connected mail and Slack are not Harper's. Anything outside the list above is refused, not asked:
+  // files are read and searched in this folder only, and written (an Edit rule covers every writing
+  // tool) only in the wakes' own folders, so a session that read something written to deceive it
+  // can't change Harper's code and guides or read its keys (checked 12/17 with a session of its own).
   const child = spawn(bin, ["-p", ASK, ...(process.env.HEADHUNTER_CLAUDE_MODEL ? ["--model", process.env.HEADHUNTER_CLAUDE_MODEL] : []), "--safe-mode", "--permission-mode", "dontAsk", "--allowedTools", ...tools], { cwd: ROOT, env, stdio: ["ignore", "inherit", "inherit"] });
-  const code = await new Promise<number | null>((resolve, reject) => child.on("error", reject).on("exit", resolve));
+  // A session that stopped answering would otherwise keep the runner waiting for ever; by then its
+  // desk has been given up anyway.
+  const minutes = config.session.leaseMinutes + 10;
+  const limit = setTimeout(() => child.kill("SIGTERM"), minutes * 60_000);
+  const code = await new Promise<number | null>((resolve, reject) => child.on("error", reject).on("exit", resolve)).finally(() => clearTimeout(limit));
+  if (child.signalCode) return `The session was stopped after ${minutes} minutes.`;
   if (code) throw new Error(`The Claude Code session on this machine ended with code ${code}; its output is in the runner's log. If it says to log in, run \`claude\` here and use /login.`);
   return "The session ended.";
 }

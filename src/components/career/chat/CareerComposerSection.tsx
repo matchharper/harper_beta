@@ -107,6 +107,27 @@ const CAREER_COMPOSER_MAX_ROWS = 4;
 const CAREER_CHAT_FILE_ACCEPT =
   ".pdf,.doc,.docx,.txt,.md,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg";
 const CAREER_RESUME_FILE_ACCEPT = ".pdf,.doc,.docx,.txt,.md";
+
+/**
+ * Theme B's composer, over ChatComposerFrame's own layout (components/chat/ChatComposer.tsx). `max-md:` is a phone;
+ * "collapsed" is the one-line pill a phone shows before it is tapped.
+ *
+ * The phone's text is 16px on purpose: iOS Safari zooms the page into any field whose text is under 16px when it is
+ * tapped. The desktop writes at 15px, the size the chat reads in.
+ */
+const DOTS_COMPOSER = {
+  // Its hairline darkens while it is being typed in. `!`: theme A's focus ring for the composer
+  // (career-floating-sky.css) sits outside Tailwind's layer.
+  frame: "focus-within:shadow-[0_0_0_1px_var(--career-dots-border-heavy),var(--career-dots-elevation-1)]!",
+  // What is typed and the placeholder, at one size and weight. The token overlay draws the same text, so it takes
+  // the same classes (`text`), or its highlighted opportunities would drift off the typed ones.
+  text: "text-base leading-6 font-dots-medium md:text-[15px] lg:text-[15px]",
+  placeholder: "placeholder:text-base placeholder:font-dots-medium md:placeholder:text-[15px]",
+  // The collapsed pill is 48px: 12px above and below the 24px line.
+  collapsed: "max-md:group-data-[expanded=false]/chat-composer:py-3",
+  // What the next message answers (a reply, a 할 일) and any files sit 10px in from the composer's edge, 8px apart.
+  context: "grid gap-2 px-2.5 pt-2.5",
+} as const;
 type CareerComposerOpportunityMention = CareerOpportunityMention & {
   isClickable?: boolean;
 };
@@ -1465,7 +1486,11 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 aria-expanded={
                   Boolean(opportunityMentionSearch) && !isTextInputLocked
                 }
-                className="overflow-visible [--radius-composer-collapsed:var(--radius-pill)]"
+                className={cn(
+                  "overflow-visible [--radius-composer-collapsed:var(--radius-pill)]",
+                  dotsSkin && DOTS_COMPOSER.frame
+                )}
+                contextClassName={dotsSkin ? DOTS_COMPOSER.context : undefined}
                 context={
                   composerQuote || pendingFiles.length > 0 ? (
                     <>
@@ -1541,16 +1566,21 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                   />
                 }
                 textareaClassName={cn(
-                  "min-h-12 py-3 max-md:group-data-[expanded=false]/chat-composer:py-3.5 max-md:group-data-[expanded=false]/chat-composer:font-normal max-md:group-data-[expanded=false]/chat-composer:placeholder:text-neutral-soft",
+                  "min-h-12 py-3 max-md:group-data-[expanded=false]/chat-composer:placeholder:text-neutral-soft",
+                  dotsSkin
+                    ? cn(DOTS_COMPOSER.text, DOTS_COMPOSER.placeholder, DOTS_COMPOSER.collapsed)
+                    : "max-md:group-data-[expanded=false]/chat-composer:py-3.5 max-md:group-data-[expanded=false]/chat-composer:font-normal",
+                  // Theme B's caret blinks in the action blue.
+                  dotsSkin && "caret-action",
                   opportunityTokens.tokens.length > 0 &&
-                    "relative z-10 text-transparent caret-neutral-primary"
+                    cn("relative z-10 text-transparent", dotsSkin ? "caret-action" : "caret-neutral-primary")
                 )}
                 overlay={
                   <>
                     {opportunityTokens.tokens.length > 0 ? (
                       <ChatComposerTokenOverlay
                         ref={opportunityMentionHighlightRef}
-                        className="z-20 min-h-12 py-3"
+                        className={cn("z-20 min-h-12 py-3", dotsSkin && DOTS_COMPOSER.text)}
                         getTokenAriaLabel={(token) =>
                           t(
                             "career.chat.career_composer_section.opportunity_token_aria_label",

@@ -24,7 +24,6 @@ export async function GET(req: NextRequest) {
     const payload = await fetchOpsAbTests({
       experiment: experiment.key,
       days: req.nextUrl.searchParams.get("days"),
-      externalSurface: req.nextUrl.searchParams.get("externalSurface"),
       excludedEmails: req.nextUrl.searchParams.getAll("exclude"),
     });
     return NextResponse.json(payload);

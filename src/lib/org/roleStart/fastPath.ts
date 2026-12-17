@@ -164,7 +164,6 @@ function eligibleCte(sql: Sql, roleId: string, excludeIds: string[], replay?: Re
       join public.talent_setting s on s.user_id = t.user_id
       where t.deleted_at is null
         and s.is_onboarding_done is true
-        and s.get_internal_recommendation is not false
         and s.profile_visibility = 'open_to_matches'
         and not exists (
           select 1 from unnest(coalesce(s.blocked_companies, '{}'::text[])) blocked(name)
@@ -184,7 +183,6 @@ function eligibleCte(sql: Sql, roleId: string, excludeIds: string[], replay?: Re
     join public.company_workspace w on w.company_workspace_id = r.company_workspace_id
     where t.deleted_at is null
       and s.is_onboarding_done is true
-      and s.get_internal_recommendation is not false
       and s.profile_visibility = 'open_to_matches'
       and not exists (
         select 1 from unnest(coalesce(s.blocked_companies, '{}'::text[])) blocked(name)
