@@ -5,7 +5,7 @@ import { DocumentPreviewCards } from "./elements/DocumentPreviewCards";
 import {
   careerTimelineAssistantRichTextClassName,
   careerTimelineMessageTextClassName,
-  careerTimelineTypographyStyle,
+  useCareerTimelineTypography,
 } from "./careerTimelineTypography";
 import { ChevronRight } from "lucide-react";
 import { MuteButton } from "@/components/ui/button";
@@ -23,6 +23,7 @@ export function ApplicationQuestionHistoryRow({
   const panelId = useId();
   const introduction = extractCareerDocumentLinks(batch.introduction ?? "");
   const waiting = batch.status === "waiting";
+  const typography = useCareerTimelineTypography();
   const includesSuggestions = batch.items?.some(
     (item) => item.inputKind === "change" || item.inputKind === "material"
   );
@@ -43,8 +44,8 @@ export function ApplicationQuestionHistoryRow({
           ).replace("{count}", String(batch.itemIds.length));
   return (
     <div
-      style={careerTimelineTypographyStyle}
-      className={`space-y-4 ${careerTimelineMessageTextClassName}`}
+      style={typography.style}
+      className={cn("space-y-4", careerTimelineMessageTextClassName, typography.className)}
     >
       {introduction.content && (
         <p className="whitespace-pre-wrap">{introduction.content}</p>

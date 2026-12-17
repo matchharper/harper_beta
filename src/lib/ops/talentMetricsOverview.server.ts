@@ -127,6 +127,8 @@ export async function fetchOpsTalentMetricsOverview(args: {
     excludedEmails,
     SUBMITTED_SENTENCE,
     NOT_SUBMITTED_SENTENCE,
+    APPROVAL_FORM_LABEL,
+    NOT_APPROVAL_FORM_LABEL,
   ];
   // Attribution reads its own rows: start it as soon as the signups are known, beside the slower activity scan.
   const signupsWithAttribution = readOnly<OverviewSignupRow>(
@@ -154,11 +156,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
       signupsWithAttribution,
       readOnly<OverviewTrendRow>(OVERVIEW_TREND_SQL, period),
       readOnly<OverviewApplicationRow>(OVERVIEW_APPLICATIONS_SQL, period),
-      readOnly<OverviewApplyFunnelRow>(OVERVIEW_APPLY_FUNNEL_SQL, [
-        ...period,
-        APPROVAL_FORM_LABEL,
-        NOT_APPROVAL_FORM_LABEL,
-      ]),
+      readOnly<OverviewApplyFunnelRow>(OVERVIEW_APPLY_FUNNEL_SQL, period),
       readOnly<OverviewPendingRow>(OVERVIEW_PENDING_CONNECTIONS_SQL, [
         excludedEmails,
       ]),

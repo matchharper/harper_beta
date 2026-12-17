@@ -27,7 +27,8 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     withCareerPromptReadCache: (_admin: unknown, _user: string, work: () => unknown) => work(),
     readCareerPromptValue: (_user: string, _key: string, load: () => unknown) => load(),
     stripPostgresUnsafeChars: identity, sanitizeSingleLineDbText: identity,
-    readCareerSourceTextChatModel: () => undefined, resolveCareerTextChatModel: () => ({ model: "fixture" }),
+    readCareerSourceTextChatModel: () => undefined, recordsCareerRequestChoices: () => false,
+    careerTextChatModelRecord: (model: string) => ({ careerTextChatModel: model }), resolveCareerTextChatModel: () => ({ model: "fixture" }),
     getLlmChatProviderForModel: () => "anthropic",
     // The source records no request choices, so the turn reads the conversation's last ones (none here).
     readCareerConversationChoicePayload: async () => undefined,

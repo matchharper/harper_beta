@@ -12,12 +12,8 @@ export type CareerPromptProfile = {
 export type CareerPromptPreferences = {
   /** Work arrangements chosen at sign-up or in settings (full_time, fractional, advisor). */
   engagementTypes?: string[] | null;
-  getExternalRecommendation?: boolean | null;
-  periodicIntervalDays?: number | null;
   preferredLocale?: string | null;
   profileVisibility?: string | null;
-  recommendationBatchSize?: number | null;
-  talentSettingStatus?: string | null;
 };
 
 export type CareerPromptOpportunityStatus = {

@@ -5,7 +5,7 @@
 import type { ExtraRecord } from "../render.js";
 import type { PersonRec } from "../store.js";
 import { fmt } from "../clock.js";
-import { readPeopleData } from "../data.js";
+import { careerStatus, readPeopleData } from "../data.js";
 
 const lower = (emails: string[]) => emails.map((e) => e.trim().toLowerCase()).filter(Boolean);
 const cut = (t: unknown, n: number) => {
@@ -52,19 +52,19 @@ async function earlierMail(emails: string[], talentId?: string): Promise<Mail[]>
     const career = talentId
       ? await q(
           `select occurred_at as at, direction as dir, subject, body_text as body from public.career_email_messages
-            where talent_id = $1 order by occurred_at desc limit 8`,
+            where talent_id = $1 order by occurred_at desc limit 40`,
           [talentId],
         )
       : [];
     const gtm = await q(
       `select occurred_at as at, direction as dir, subject, coalesce(new_text, body_text) as body from public.gtm_agent_messages
-        where lower(counterpart_email) = any($1::text[]) order by occurred_at desc limit 8`,
+        where lower(counterpart_email) = any($1::text[]) order by occurred_at desc limit 40`,
       [e],
     );
     const network = await q(
       `select ev.created_at as at, case when ev.type = 'mail_in' then 'in' else 'out' end as dir, ev.subject, ev.body
          from public.network_events ev join public.network_threads t on t.id = ev.thread_id
-        where lower(t.email) = any($1::text[]) and ev.type in ('mail_in', 'mail_out') order by ev.created_at desc limit 8`,
+        where lower(t.email) = any($1::text[]) and ev.type in ('mail_in', 'mail_out') order by ev.created_at desc limit 40`,
       [e],
     );
     const label = (via: string) => (r: any): Mail => ({ at: new Date(r.at), dir: String(r.dir).startsWith("in") ? "in" : "out", who: "", subject: r.subject, body: r.body ?? "", via });
@@ -77,7 +77,12 @@ export async function personRecords(person: PersonRec): Promise<ExtraRecord[]> {
   if (person.talentId) {
     const career = await readPeopleData(async (q) => {
       const [user] = await q("select created_at, headline from public.talent_users where user_id = $1", [person.talentId]);
-      const [setting] = await q("select status, blocked_companies, engagement_types from public.talent_setting where user_id = $1", [person.talentId]);
+      const [setting] = await q(
+        `select s.status, left(s.status_updated_at::text, 10) status_at, s.blocked_companies, s.engagement_types,
+           (select json_build_object('by', e.source, 'why', e.summary) from public.talent_activity_events e where e.talent_id = s.user_id and 'talent_setting_status' = any(e.changed_domains) order by e.created_at desc limit 1) status_change
+         from public.talent_setting s where s.user_id = $1`,
+        [person.talentId],
+      );
       const rows = await q(
         `select collection, label, content, importance, updated_at from public.talent_contexts
           where talent_id = $1 and deleted_at is null and company_workspace_id is null
@@ -89,7 +94,7 @@ export async function personRecords(person: PersonRec): Promise<ExtraRecord[]> {
     if (career?.user) {
       const lines = [
         `They use Harper Career, Harper's service that looks for opportunities for them; they signed up ${fmt(career.user.created_at)}. What they told Harper there is below. It is theirs: use it to understand them and to avoid asking again, and pass on to a company only what they agree to, as with anything else.`,
-        career.setting?.status ? `Search status they set: ${career.setting.status}.` : "",
+        career.setting?.status ? `${careerStatus(career.setting.status, career.setting.status_at, career.setting.status_change)}.` : "",
         career.setting?.blocked_companies?.length ? `Companies they asked Harper Career never to show them to: ${career.setting.blocked_companies.join(", ")}.` : "",
       ];
       const brief = career.rows.filter((r: any) => r.collection === "brief").map((r: any) => `- ${r.label ? `${r.label}: ` : ""}${cut(r.content, 600)}`);
@@ -101,10 +106,17 @@ export async function personRecords(person: PersonRec): Promise<ExtraRecord[]> {
   }
   const mails = await earlierMail(person.emails, person.talentId);
   if (mails.length) {
-    const shown = mails.slice(-12).map((m) =>
+    // What they wrote themselves is kept before Harper's own mails; past the limit the input says
+    // so and where the rest is.
+    const theirs = mails.filter((m) => m.dir === "in").slice(-12);
+    const ours = mails.filter((m) => m.dir !== "in").slice(-Math.max(4, 16 - theirs.length));
+    const kept = mails.filter((m) => theirs.includes(m) || ours.includes(m));
+    const left = mails.length - kept.length;
+    const shown = kept.map((m) =>
       `<message from="${m.dir === "in" ? person.name : `Harper (${m.via})`}" at="${fmt(m.at)}" via="${m.via}${m.subject ? `; subject: ${m.subject.replace(/"/g, "'")}` : ""}">\n${cut(m.body, 1200)}\n</message>`,
     );
-    records.push({ name: "earlier mail between Harper's other services and them, oldest first", body: shown.join("\n\n") });
+    const rest = left || mails.length >= 40 ? `\n\n(${left || "some"} older mails are not shown${mails.length >= 40 ? ", and there may be more" : ""}: they are in public.career_email_messages, public.gtm_agent_messages and public.network_events, which \`hh sql\` reads.)` : "";
+    records.push({ name: "earlier mail between Harper's other services and them, oldest first", body: shown.join("\n\n") + rest });
   }
   return records;
 }

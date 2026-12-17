@@ -250,7 +250,7 @@ export default function CompanyJobsList({
                         </span>
                       </td>
                       <td className="hidden whitespace-nowrap py-2.5 pr-3 text-neutral-muted md:table-cell">
-                        {getMetaItems(opportunity, t).join(" · ")}
+                        {getMetaItems(opportunity, t, { inList: true }).join(" · ")}
                       </td>
                       <td className="whitespace-nowrap py-2.5 text-right tabular-nums text-neutral-muted">
                         {formatOpportunityPostingDate(

@@ -7,8 +7,8 @@ import { unsubscribeCareerEmail } from "./actions";
 
 const MESSAGES = {
   done: {
-    ko: "앞으로 Harper가 먼저 보내는 메일은 보내지 않을게요. 직접 부탁한 일의 결과는 계속 메일로 받고, Harper와의 대화도 그대로예요. 설정 > 계정에서 다시 켤 수 있어요.",
-    en: "Harper won’t email you on its own anymore. Results of things you asked Harper to do still come by email, and your chat stays as it is. You can turn these emails back on in Settings > Account.",
+    ko: "앞으로 Harper가 먼저 보내는 메일은 보내지 않을게요. 직접 부탁한 일의 결과는 계속 메일로 받고, Harper와의 대화도 그대로예요. 설정 > 기회 설정에서 다시 켤 수 있어요.",
+    en: "Harper won’t email you on its own anymore. Results of things you asked Harper to do still come by email, and your chat stays as it is. You can turn them back on in Settings > Opportunity settings.",
   },
   invalid: {
     ko: "링크가 올바르지 않아요.",

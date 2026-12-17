@@ -4,14 +4,6 @@ import type {
   CareerTalentPreferences,
   SessionResponse,
 } from "@/components/career/types";
-import {
-  DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
-  DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-  normalizeTalentRecommendationToggle,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { getErrorMessage } from "./careerHelpers";
 import { showOpportunityDiscoveryStartedToast } from "./opportunityDiscoveryToast";
 import type { FetchWithAuth } from "./useCareerApi";
@@ -33,11 +25,7 @@ type TalentPreferencesPayload = {
 
 const emptyPreferences = (): CareerTalentPreferences => ({
   engagementTypes: [],
-  getExternalRecommendation: DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  getInternalRecommendation: true,
   isOnboardingDone: false,
-  periodicIntervalDays: DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
-  recommendationBatchSize: DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
 });
 
 const normalizeUpdatedAt = (value: unknown) => {
@@ -58,17 +46,7 @@ const cloneTalentPreferences = (value: unknown): CareerTalentPreferences => {
           .map((item) => String(item ?? "").trim())
           .filter(Boolean)
       : [],
-    getExternalRecommendation: normalizeTalentRecommendationToggle(
-      record.getExternalRecommendation
-    ),
-    getInternalRecommendation: true,
     isOnboardingDone: Boolean(record.isOnboardingDone),
-    periodicIntervalDays: normalizeTalentPeriodicIntervalDays(
-      record.periodicIntervalDays
-    ),
-    recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-      record.recommendationBatchSize
-    ),
   };
 };
 
@@ -86,10 +64,7 @@ const sameTalentPreferences = (
 
   return (
     sameStringArray(left.engagementTypes, right.engagementTypes) &&
-    left.getExternalRecommendation === right.getExternalRecommendation &&
-    left.isOnboardingDone === right.isOnboardingDone &&
-    left.periodicIntervalDays === right.periodicIntervalDays &&
-    left.recommendationBatchSize === right.recommendationBatchSize
+    left.isOnboardingDone === right.isOnboardingDone
   );
 };
 
@@ -166,9 +141,6 @@ export const useCareerTalentPreferences = ({
         method: "POST",
         body: JSON.stringify({
           engagementTypes: talentPreferences.engagementTypes,
-          getExternalRecommendation:
-            talentPreferences.getExternalRecommendation,
-          recommendationBatchSize: talentPreferences.recommendationBatchSize,
         }),
       });
       const payload = (await response

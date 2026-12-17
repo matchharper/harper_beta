@@ -40,6 +40,7 @@ test("Cmd/Ctrl+Enter queues a message until the running turn ends", async () => 
     "CustomEvent",
     "KeyboardEvent",
     "IS_REACT_ACT_ENVIRONMENT",
+    "IntersectionObserver",
   ];
   const previous = globals.map(
     (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const
@@ -52,7 +53,14 @@ test("Cmd/Ctrl+Enter queues a message until the running turn ends", async () => 
           ? true
           : key === "getComputedStyle"
             ? dom.window.getComputedStyle.bind(dom.window)
-            : (dom.window as unknown as Record<string, unknown>)[key],
+            : key === "IntersectionObserver"
+              ? // jsdom has none; a reply target's close button (DotsIconButton) moves its icon on hover through it.
+                class {
+                  observe() {}
+                  unobserve() {}
+                  disconnect() {}
+                }
+              : (dom.window as unknown as Record<string, unknown>)[key],
     });
   dom.window.matchMedia = () =>
     ({
@@ -229,6 +237,7 @@ test("a reply target above the input goes with the message, and an open document
     "CustomEvent",
     "KeyboardEvent",
     "IS_REACT_ACT_ENVIRONMENT",
+    "IntersectionObserver",
   ];
   const previous = globals.map(
     (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const
@@ -241,7 +250,14 @@ test("a reply target above the input goes with the message, and an open document
           ? true
           : key === "getComputedStyle"
             ? dom.window.getComputedStyle.bind(dom.window)
-            : (dom.window as unknown as Record<string, unknown>)[key],
+            : key === "IntersectionObserver"
+              ? // jsdom has none; a reply target's close button (DotsIconButton) moves its icon on hover through it.
+                class {
+                  observe() {}
+                  unobserve() {}
+                  disconnect() {}
+                }
+              : (dom.window as unknown as Record<string, unknown>)[key],
     });
   dom.window.matchMedia = () =>
     ({
@@ -343,8 +359,8 @@ test("a reply target above the input goes with the message, and an open document
     // A message: who wrote it and one line of it, and the input stays empty.
     await click('[data-set="message"]');
     assert.equal(target()?.getAttribute("data-career-reply-target"), "message");
-    assert.equal(target()?.querySelector(".career-dots-quote-label")?.textContent, "Harper에게 답장하는 중");
-    assert.equal(target()?.querySelector(".career-dots-quote-body")?.textContent, "다음 주 화요일 오후 2시에 통화 어떠세요?");
+    assert.equal(target()?.querySelector("[data-career-quote-label]")?.textContent, "Harper에게 답장하는 중");
+    assert.equal(target()?.querySelector("[data-career-quote-body]")?.textContent, "다음 주 화요일 오후 2시에 통화 어떠세요?");
     assert.equal(doc.querySelector("textarea")!.value, "");
     await send("네, 좋아요");
     assert.equal(sent.at(-1)?.text, "네, 좋아요");
@@ -358,7 +374,7 @@ test("a reply target above the input goes with the message, and an open document
     await click('[data-set="opportunity"]');
     assert.equal(doc.querySelectorAll("[data-career-reply-target]").length, 1);
     assert.equal(target()?.getAttribute("data-career-reply-target"), "opportunity");
-    assert.equal(target()?.querySelector(".career-dots-quote-body")?.textContent, "Acme · Product Engineer");
+    assert.equal(target()?.querySelector("[data-career-quote-body]")?.textContent, "Acme · Product Engineer");
     assert.equal(doc.querySelector("textarea")!.value, "");
     await send("연봉이 궁금해요");
     assert.equal(sent.at(-1)?.text, "연봉이 궁금해요");

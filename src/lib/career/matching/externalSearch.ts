@@ -55,6 +55,7 @@ import { CAREER_DECISIONS_MODELS } from "@/lib/career/evaluatorChoice";
 import { PPLX_DECIDER_FLASH_MODEL } from "@/lib/llm/decisions";
 import { chooseToScore, predictFit } from "./predictedFit";
 import { wantedLevelFor } from "./wantedLevel";
+import { readPeriodicContact } from "../schedules/server";
 
 type EvaluationKey = { role_id?: string | null; company_workspace_id?: string | null; input_fingerprint: string };
 type EvaluationRef = EvaluationKey & { id: string };
@@ -256,8 +257,8 @@ export async function requestExternalMatchingSearch(
     );
   const [loaded, profile, m] = await contextRead;
   if (m.error) throw new Error(m.error.message);
-  if (args.sourceEvents?.length && !loaded.externalEnabled)
-    throw new Error("Automatic external recommendations disabled.");
+  if (args.sourceEvents?.length && !(await readPeriodicContact(args.admin, args.userId)).on)
+    throw new Error("Harper's default periodic run is paused: no automatic search.");
   const snapshot = profile.snapshot;
   // The person's conditions are their Search Brief as it stands now; a search keeps only the scope it began with
   // (docs/career-recommendation-speed-design-ko.md 3.2). Each run's input_snapshot records the brief it scored against.

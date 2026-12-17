@@ -11,12 +11,13 @@ import { WORKSPACE_TOOLS } from "@/lib/career/workspace/tools";
 import { formatToolResultText } from "@/lib/llm/promptText";
 import { aliasedOldNames } from "./aliases";
 import { needsTheirDecision, newCommitment, personBehindTurn } from "./authority";
-import { harperToolDeps, record } from "./shared";
+import { harperToolDeps, owner, readRows, record, table } from "./shared";
 import { WEB_TOOLS } from "./web";
 import { BROWSER_TOOLS } from "./browser";
 import { MESSAGE_TOOLS } from "./message";
 import { OUTWARD_TOOLS } from "./outward";
-import { WORK_TOOLS } from "./work";
+import { WORK_TOOLS, scheduleInput } from "./work";
+import { PERIODIC_RUN_KEY } from "@/lib/career/schedules/server";
 import { OPPORTUNITY_TOOLS } from "./opportunities";
 import { COMPANY_TOOLS } from "./companies";
 import { PROFILE_TOOLS } from "./profile";
@@ -119,23 +120,29 @@ function offload(name: string, result: unknown, context: HarperToolContext) {
  * That run is an ordinary Harper run with its own boundaries; the review itself still reaches no one. A
  * recurring run or a change to a saved schedule waits for the person, who isn't here (consent). How often
  * Harper's default run comes is Harper's own call while they are away (proactive-contact), so the review of
- * a day they came back may set it again; it leaves their own cadence setting alone (setCareerPeriodicCadence).
+ * a day they came back may set it again (schedule, its id and every_days alone). The cadence they set themselves
+ * stays readable in the schedule's change history (readOwnCadence).
  */
 const MEMORY_REVIEW_TOOLS = new Set(["read", "search", "write", "edit", "read_companies", "get_role_context"]);
 const MEMORY_REVIEW_REFUSAL =
   "Not done: the memory review reads and updates Harper's files, can set a one-time run and how often Harper's default run comes; it doesn't contact anyone, act outside or start searches.";
+const SAVED_SCHEDULE_REFUSAL =
+  "Not done: a saved schedule changes only with the person, who isn't here in the memory review. Write in TO_BRING_UP.md what to change with them. How often Harper's default run comes can be set: schedule with its id and every_days alone.";
 /** Why the memory review may not make this call, or null when it may. */
-function memoryReviewRefusal(name: string, args: Record<string, unknown>): string | null {
+async function memoryReviewRefusal(name: string, args: Record<string, unknown>, context: HarperToolContext): Promise<string | null> {
   // Looking up a company's people is a paid search done for a person who wants to reach that company.
   if (name === "read_companies" && args.find_contacts === true) return MEMORY_REVIEW_REFUSAL;
   if (MEMORY_REVIEW_TOOLS.has(name)) return null;
-  if (name === "update_settings")
-    return Object.keys(args).every(key => key === "every_days")
-      ? null
-      : "Not done: their recommendation and language settings change only with them, who aren't here in the memory review. How often Harper's default run comes (every_days alone) can be set.";
   if (name !== "schedule") return MEMORY_REVIEW_REFUSAL;
-  if (args.id || (args.status && args.status !== "active"))
-    return "Not done: a saved schedule changes only with the person, who isn't here in the memory review. Write in TO_BRING_UP.md what to change with them. How often Harper's default run comes changes with update_settings every_days.";
+  if (args.id) {
+    const cadenceOnly = typeof args.every_days === "number" && Object.keys(args).every(key => key === "id" || key === "every_days");
+    if (!cadenceOnly) return SAVED_SCHEDULE_REFUSAL;
+    const { schedule_id: id } = await scheduleInput(args, context) as { schedule_id?: string };
+    const [row] = id ? await readRows(table(context, "talent_agent_schedules").select("schedule_key")
+      .eq("talent_id", owner(context).userId).eq("id", id).limit(1)) : [];
+    return row?.schedule_key === PERIODIC_RUN_KEY ? null : SAVED_SCHEDULE_REFUSAL;
+  }
+  if (args.status && args.status !== "active") return SAVED_SCHEDULE_REFUSAL;
   if (args.every_days !== undefined && args.every_days !== null)
     return "Not done: a recurring run needs the person's agreement, which the memory review can't get. A one-time run (no every_days) can be set now.";
   return null;
@@ -150,7 +157,7 @@ export async function executeHarperTool(name: string, input: Record<string, unkn
   const { [STATUS_PARAMETER]: _status, ...args } = input ?? {};
   if (context.delegatedQuick && !QUICK_RUN_TOOLS.has(name)) return { ok: false, status: "refused", modelOutput: QUICK_RUN_REFUSAL };
   // The list stays fixed for the run's cache; the boundary is kept here, at execution.
-  const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? memoryReviewRefusal(name, args) : null;
+  const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? await memoryReviewRefusal(name, args, context) : null;
   if (reviewRefusal) return { ok: false, status: "refused", modelOutput: reviewRefusal };
   // Something new in their name runs only with a message of theirs behind the turn; otherwise it is prepared and
   // brought to them (authority.ts). The tool stays in the list either way, so Harper still knows it can offer it.

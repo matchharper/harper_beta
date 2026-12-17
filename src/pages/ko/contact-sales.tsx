@@ -259,7 +259,7 @@ export default function HarperContactSalesPage() {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-11 text-[14px] font-light text-neutral-primary md:flex">
+          <nav className="hidden items-center gap-11 text-[14px] font-light text-black md:flex">
             <Link href="/test_company2">제품</Link>
             <Link href="/test_company2">기업</Link>
             <Link href="/test_company2">요금제</Link>

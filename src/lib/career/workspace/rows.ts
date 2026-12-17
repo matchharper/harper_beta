@@ -153,7 +153,11 @@ export function diffRows<Old extends RowItem>(oldRows: readonly Old[], parsed: r
       continue;
     }
     const old = byId.get(row.id);
-    if (!old) throw new RowEditError(`${path} has no row ${row.id}. A marker names a row already in the file; a new row is a line without one.`);
+    // A marker the file never had (one made up for a new line) adds the line as a new row.
+    if (!old) {
+      if (row.text.trim()) changes.added.push({ text: row.text.trim(), section: row.section, line: row.line });
+      continue;
+    }
     if (seen.has(row.id)) throw new RowEditError(`Row ${row.id} appears more than once in the edited ${path}.`);
     seen.add(row.id);
     const text = row.text.trim();
@@ -220,9 +224,10 @@ export function writtenRowText(model: RowFileModel, items: readonly RowItem[], c
       continue;
     }
     const marker = /^\[([^\]\s·]+)(?:\s*·[^\]]*)?\](?:\s(.*))?$/.exec(line.trim());
-    current = marker && options.idPattern.test(marker[1])
+    // A marker names an existing row; one that names no row is a new row, as an edit takes it.
+    current = marker && options.idPattern.test(marker[1]) && items.some(item => item.id === marker[1])
       ? { id: marker[1], section, lines: [(marker[2] ?? "").trim()] }
-      : { id: null, section, lines: [line.trim().replace(/^[-*]\s+/, "")] };
+      : { id: null, section, lines: [(marker && options.idPattern.test(marker[1]) ? marker[2] ?? "" : line).trim().replace(/^[-*]\s+/, "")] };
     written.push(current);
   }
   const textOf = (entry: Written) => entry.lines.join("\n").trim();

@@ -151,9 +151,9 @@ test("a reply target names who wrote the message or which opportunity the next m
     );
     const text = (name: string) =>
       markup
-        .match(new RegExp(`class="[^"]*\\b${name}\\b[^"]*"[^>]*>([\\s\\S]*?)</(?:p|button)>`))?.[1]
+        .match(new RegExp(`\\b${name}=""[^>]*>([\\s\\S]*?)</(?:p|button)>`))?.[1]
         .replace(/<[^>]+>/g, "") ?? null;
-    return { label: text("career-dots-quote-label"), body: text("career-dots-quote-body") };
+    return { label: text("data-career-quote-label"), body: text("data-career-quote-body") };
   };
 
   assert.deepEqual(

@@ -221,12 +221,21 @@ function postingName(posting: MailPosting | null) {
   return posting ? [posting.companyName, posting.title].map((part) => part?.trim()).filter(Boolean).join(" · ") : "";
 }
 
+/** A posting as a chat link: its Role's page when it has one (channels.ts), else the posting's own address. */
+function postingLink(posting: MailPosting) {
+  const name = postingName(posting) || posting.url || "";
+  if (posting.roleId) return `[${name}](role:${posting.roleId})`;
+  return posting.url ? `[${name}](${posting.url})` : name;
+}
+
 /**
  * The chat block the mail conversation becomes (one assistant 'system' message, the type Harper's own notes use, so
  * the chat shows it as a Harper bubble and the model reads it as earlier records). Oldest mail first.
  */
 export function mailConversationBlock(args: {
   entries: readonly HistoryEntry[]; locale: "ko" | "en"; next: SignupNext; posting: MailPosting | null; withQuestion: boolean;
+  /** The postings the mail carried, linked so the chat and Harper can open each one. */
+  postings?: readonly MailPosting[];
   /** A block after the first one (Ashley still answers the mail): its own heading, and no next step or question. */
   continued?: boolean;
 }): string {
@@ -244,7 +253,11 @@ export function mailConversationBlock(args: {
     const subject = entry.subject.trim() ? ` · ${entry.subject.trim()}` : "";
     return `**${day(entry.at, args.locale)} · ${who}**${subject}\n${text}`;
   });
-  const name = postingName(args.posting);
+  const name = args.posting ? postingLink(args.posting) : "";
+  const offered = (args.postings ?? []).filter((posting) => posting.roleId || posting.url);
+  const list = offered.length
+    ? [`${ko ? "메일에서 소개한 자리" : "Postings in the email"}:`, ...offered.map((posting) => `- ${postingLink(posting)}`)].join("\n")
+    : "";
   // The link's next step and question are the first block's: a later one does not repeat them.
   const tail = args.continued ? [] : [
     args.next.step
@@ -252,7 +265,7 @@ export function mailConversationBlock(args: {
       : "",
     args.withQuestion && args.next.question ? `${ko ? "회사에 물어볼 질문" : "Your question for the company"}: ${args.next.question}` : "",
   ].filter(Boolean);
-  let body = [head.join("\n"), ...entries, ...(tail.length ? [tail.join("\n")] : [])].join("\n\n");
+  let body = [head.join("\n"), ...entries, ...(list ? [list] : []), ...(tail.length ? [tail.join("\n")] : [])].join("\n\n");
   if (body.length > BLOCK_MAX) body = `${body.slice(0, BLOCK_MAX - 1)}…`;
   return body;
 }
@@ -463,7 +476,7 @@ export async function moveMailConversation(deps: SignupMoveDeps, args: {
   if (!same) return { status: "other_address", conversationId };
   const status = await copyMailHistory(deps, {
     userId: args.userId, conversation: async () => conversationId, address: normalizeAddress(mail.toEmail), locale: args.locale,
-    continued: false, next: args.next, posting, mailId: mail.id,
+    continued: false, next: args.next, posting, postings: mail.postings, mailId: mail.id,
   });
   return { status, conversationId };
 }
@@ -483,7 +496,7 @@ export async function copyMailHistory(
   deps: Pick<SignupMoveDeps, "history" | "movedBlocks" | "insertBlock" | "now">,
   args: {
     userId: string; conversation: () => Promise<string>; address: string; locale: "ko" | "en"; continued: boolean;
-    next?: SignupNext; posting?: MailPosting | null; mailId?: string | null;
+    next?: SignupNext; posting?: MailPosting | null; postings?: readonly MailPosting[]; mailId?: string | null;
   },
 ): Promise<"moved" | "already_moved" | "not_wired" | "no_history"> {
   if (!deps.history) return "not_wired";
@@ -496,7 +509,7 @@ export async function copyMailHistory(
   const continued = args.continued || blocks.length > 0;
   const next = args.next ?? NO_NEXT;
   const render = (shown: readonly HistoryEntry[]) => mailConversationBlock({
-    entries: shown, locale: args.locale, next, posting: args.posting ?? null, withQuestion: true, continued,
+    entries: shown, locale: args.locale, next, posting: args.posting ?? null, postings: continued ? [] : args.postings, withQuestion: true, continued,
   });
   // The newest mails that fit in one block: cutting the end would drop the latest ones and still mark them moved.
   let shown = entries;

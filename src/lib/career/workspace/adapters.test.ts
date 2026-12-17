@@ -305,7 +305,11 @@ test("records/applications shows the browser sessions of an application, and of 
   assert.match(file, /- session 5e551011-0000-4000-a000-000000000001 · idle · updated 2026-11-23 13:49 · latest run 7a110001-0000-4000-a000-000000000001 · prepare · completed · https:\/\/acme\.com\/apply\/form/);
   const { recordIndexLines } = await import("./adapters/records");
   const lines = await recordIndexLines(scopeFor(admin, { opportunityHistory: async () => items as never }));
-  assert.ok(lines.includes("records/applications/ · 1 application or introduction (applied 1) · 1 more started in a browser"), lines.join("\n"));
+  // Each application, and each opportunity only started in a browser, is named with its stage, so none needs a folder read to find.
+  assert.ok(lines.includes("records/applications/ · 1 application or introduction, all listed · 1 more started in a browser"), lines.join("\n"));
+  assert.ok(lines.includes("  Acme · Backend Engineer: applied"), lines.join("\n"));
+  assert.ok(lines.includes("  Acme · Research Engineer: started in a browser, nothing submitted yet"), lines.join("\n"));
+  assert.ok(lines.includes("  Acme · Data Engineer: no reaction yet, recommended 2026-11-20"), lines.join("\n"));
 });
 
 test("the starting input reads documents while resolving the search whose goal it should carry", async t => {

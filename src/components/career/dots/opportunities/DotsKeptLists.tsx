@@ -6,8 +6,10 @@ import { formatRelativeTime } from "@/lib/utils";
 import { parseNegativeFeedbackReason } from "../../history/FeedbackModal";
 import { getCareerNegativeFeedbackOptions } from "../../opportunityTypeMeta";
 import type { CareerHistoryOpportunity } from "../../types";
-import { DotsOpportunityRow, DotsRowSection } from "./DotsOpportunityRow";
+import { DotsListSection } from "./DotsFeed";
+import { DotsOpportunityRow } from "./DotsOpportunityRow";
 import { getDotsOpportunityName } from "./labels";
+import { DotsButton } from "../CareerDotsControls";
 
 type T = ReturnType<typeof useCareerT>;
 
@@ -44,7 +46,7 @@ export function DotsPassedList({
   const t = useCareerT();
   const { locale } = useMessages();
   return (
-    <DotsRowSection id="career-dots-passed">
+    <DotsListSection id="career-dots-passed">
       {items.map((item) => {
         const name = getDotsOpportunityName(item);
         const internal = item.isInternal || item.sourceType === "internal";
@@ -69,20 +71,18 @@ export function DotsPassedList({
             onOpen={() => void onOpenDetail(item)}
             action={
               action ? (
-                <BareButton
-                  type="button"
-                  className="career-dots-button"
-                  data-size="sm"
+                <DotsButton
+                  size="sm"
                   pending={pending}
                   onClick={() => void action.run(item)}
                 >
                   {action.label}
-                </BareButton>
+                </DotsButton>
               ) : null
             }
           />
         );
       })}
-    </DotsRowSection>
+    </DotsListSection>
   );
 }

@@ -1,13 +1,5 @@
 export const OPS_AB_TESTS = [
-  { key: "history-feedback", title: "외부 공고 피드백 버튼" },
-  { key: "external", title: "외부 공고 추천" },
   { key: "jobs", title: "Jobs 목록·상세 UI" },
-  { key: "landing-stats", title: "홈 랜딩 통계 표시" },
-  { key: "onboarding", title: "Career 온보딩 공개 설정 순서" },
-  { key: "gmail-wait", title: "지원 준비 중 Gmail 카드" },
-  // Shown as "<company>·<company> 공고화면 A/B" once opened: the names come from the database, never this public code.
-  // Ended 12/10 (every posting signs up on its card); listed as ended, like history-feedback.
-  { key: "jobs-onescreen", title: "링크드인 공고화면 A/B" },
 ] as const;
 
 export type OpsAbTestKey = (typeof OPS_AB_TESTS)[number]["key"];

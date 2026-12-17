@@ -1,10 +1,11 @@
 import { ArrowUp, Check, LoaderCircle } from "lucide-react";
 import Image from "next/image";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { BareButton } from "@/components/ui/button";
 import RichText, { type RichTextVariant } from "@/components/ui/rich-text";
 import { cn } from "@/lib/utils";
+import { useFitWidthToLines } from "./useFitWidthToLines";
 
 export const CHAT_USER_BUBBLE_CLASS =
   "my-6 md:my-12 ml-auto w-fit max-w-[min(820px,92%)] self-end rounded-message rounded-br-message-tail bg-message-user shadow-(--shadow-message) backdrop-blur-message px-3 py-1.5 text-message-user-foreground font-body";
@@ -167,6 +168,7 @@ export function ChatMessageBubbleFrame({
   startAdornment,
   typographyClassName,
   unstyled = false,
+  fitToLines = false,
 }: {
   active?: boolean;
   animateEntrance?: boolean;
@@ -176,9 +178,14 @@ export function ChatMessageBubbleFrame({
   startAdornment?: ReactNode;
   typographyClassName?: string;
   unstyled?: boolean;
+  /** As wide as its longest line when its words wrap, not the widest it may grow (useFitWidthToLines). */
+  fitToLines?: boolean;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  useFitWidthToLines(ref, fitToLines);
   return (
     <article
+      ref={ref}
       data-chat-message-bubble="true"
       className={cn(
         animateEntrance && "chat-message-enter",
@@ -192,7 +199,7 @@ export function ChatMessageBubbleFrame({
     >
       <div className="flex items-start gap-2">
         {startAdornment}
-        <div className="min-w-0 flex-1 break-keep wrap-break-word">
+        <div data-chat-message-text="" className="min-w-0 flex-1 break-keep wrap-break-word">
           {children}
         </div>
       </div>
@@ -210,24 +217,29 @@ export function ChatChoiceList({
   className,
   disabled = false,
   hint,
+  itemClassName,
   keyPrefix = "choice",
   onSelect,
   selectedValue,
   typographyClassName,
+  ...data
 }: {
   choices: ChatChoice[];
   className?: string;
   disabled?: boolean;
   hint?: ReactNode;
+  /** A look of the caller's own for each answer, over the default one. */
+  itemClassName?: string;
   keyPrefix?: string;
   onSelect?: (choice: ChatChoice, index: number) => void | Promise<void>;
   selectedValue?: string;
   typographyClassName?: string;
-}) {
+} & Record<`data-${string}`, string | undefined>) {
   if (choices.length === 0) return null;
 
   return (
     <div
+      {...data}
       className={cn(
         "mt-3 flex max-w-[520px] min-w-[320px] w-full flex-col gap-2",
         className
@@ -244,7 +256,8 @@ export function ChatChoiceList({
             "flex cursor-pointer w-full items-center justify-start rounded-lg border border-neutral-1000-a05 bg-bg-floating px-3 py-2 text-left text-base font-medium text-neutral-primary transition-colors hover:bg-surface-tint disabled:cursor-not-allowed disabled:opacity-55",
             typographyClassName,
             choice.value === selectedValue &&
-              "gap-2 border-stroke-strong disabled:opacity-100"
+              "gap-2 border-stroke-strong disabled:opacity-100",
+            itemClassName
           )}
         >
           <span className="wrap-break-word min-w-0">{choice.label}</span>

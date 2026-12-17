@@ -40,7 +40,7 @@ test('synchronous publication SQL and parallel completion on a disposable local 
     const talentRows=await query(`SELECT talent.user_id::text AS id FROM talent_users talent JOIN talent_setting setting ON setting.user_id=talent.user_id
       JOIN company_workspace workspace ON workspace.company_workspace_id=$1::uuid
       WHERE talent.deleted_at IS NULL AND setting.is_onboarding_done IS TRUE AND setting.profile_visibility='open_to_matches'
-        AND setting.get_internal_recommendation IS NOT FALSE AND company_first_pair_is_available_v1(talent.user_id,$2::uuid)
+        AND company_first_pair_is_available_v1(talent.user_id,$2::uuid)
         AND NOT EXISTS(SELECT 1 FROM unnest(coalesce(setting.blocked_companies,'{}'::text[])) blocked(name)
           WHERE lower(btrim(blocked.name)) IN (lower(btrim(workspace.company_name)),lower(btrim(coalesce(workspace.published_name,'')))))
       ORDER BY talent.user_id LIMIT 4`,[base.workspaceId,base.roleId]);
@@ -110,14 +110,14 @@ test('synchronous publication SQL and parallel completion on a disposable local 
         const [original]=await query('SELECT bio FROM talent_users WHERE user_id=$1::uuid',[talentIds[0]]);
         await assert.rejects(publishRecommendations(makeCommand(),{transaction,write:async(role,candidate)=>{
           if(candidate.talentId===talentIds[0]) {
-            if(permission) await query('UPDATE talent_setting SET get_internal_recommendation=false WHERE user_id=$1::uuid',[candidate.talentId]);
+            if(permission) await query('UPDATE talent_setting SET profile_visibility=\'dont_share\' WHERE user_id=$1::uuid',[candidate.talentId]);
             else await query('UPDATE talent_users SET bio=coalesce(bio,\'\')||\' Source changed\' WHERE user_id=$1::uuid',[candidate.talentId]);
           }
           return makePresentation(role,candidate);
         }}),permission?/eligible/:/evidence/);
         assert.deepEqual(await effects(),before);
         await query('UPDATE talent_users SET bio=$2 WHERE user_id=$1::uuid',[talentIds[0],original.bio]);
-        await query('UPDATE talent_setting SET get_internal_recommendation=true WHERE user_id=$1::uuid',[talentIds[0]]);
+        await query('UPDATE talent_setting SET profile_visibility=\'open_to_matches\' WHERE user_id=$1::uuid',[talentIds[0]]);
       }
     });
     await t.test('database failure after the first insert rolls back cards, explanations and success history together',async()=>{

@@ -7,10 +7,17 @@ import {
 import { useStartDailyExternalRecommendations } from "@/hooks/career/useDailyExternalRecommendations";
 import { useGtmInviteClaim } from "@/hooks/career/useGtmInviteClaim";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEventCallback } from "@/hooks/useEventCallback";
 import type { ReactNode } from "react";
+import { canUseCareerDevControls } from "@/lib/internalAccess";
+import {
+  CAREER_THEME_AB_EXPOSURE_EVENT,
+  careerThemeExperimentArm,
+} from "@/lib/career/themeExperiment";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useIsMobile } from "@/hooks/useMediaQuery";
+import { useResolveCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { CareerFlowProvider } from "@/components/career/CareerFlowProvider";
 import CareerSettingsModal from "@/components/career/CareerSettingsModal";
 import CareerReferralModal from "@/components/career/referral/CareerReferralModal";
@@ -126,6 +133,9 @@ const CareerWorkspacePage = ({
   const logCareerEvent = useCareerLogEvent();
   const { fetchWithAuth } = useCareerApi();
   const { user, authLoading } = useCareerAuth();
+  // Theme B has no settings window: its settings are a page of the workspace, as on a phone.
+  const dotsSkin = useResolveCareerDotsSkin(user);
+  const settingsAsPage = isMobile || dotsSkin;
   const { locale } = useMessages();
   const t = useCareerT();
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -302,6 +312,18 @@ const CareerWorkspacePage = ({
       userId: user?.id ?? null,
     });
   useCareerVisitLog(!authLoading && isRouterReady && Boolean(user));
+  // Who is in the theme A/B and which half, once the workspace itself shows (sign-up questions are the same in both
+  // halves and open elsewhere): /ops A/B counts from these rows.
+  const themeArm =
+    authLoading || !isOnboardingStatusReady || needsOnboarding || canUseCareerDevControls(user?.email)
+      ? null
+      : careerThemeExperimentArm(user);
+  const themeArmLoggedForRef = useRef("");
+  useEffect(() => {
+    if (!themeArm || !user?.id || themeArmLoggedForRef.current === user.id) return;
+    themeArmLoggedForRef.current = user.id;
+    logCareerEvent(CAREER_THEME_AB_EXPOSURE_EVENT, { arm: themeArm });
+  }, [logCareerEvent, themeArm, user?.id]);
 
   useStartDailyExternalRecommendations(
     user?.id,
@@ -683,28 +705,28 @@ const CareerWorkspacePage = ({
 
   const handleOpenSettings = useCallback(() => {
     logCareerEvent("click_open_settings");
-    // Mobile has no settings modal: the profile page holds every setting.
-    if (isMobile) {
+    // Mobile and theme B have no settings modal: the profile page holds every setting.
+    if (settingsAsPage) {
       void router.push("/career/me");
       return;
     }
     setIsSettingsModalOpen(true);
-  }, [isMobile, logCareerEvent, router]);
+  }, [settingsAsPage, logCareerEvent, router]);
 
   const settingsPanelRequested = Boolean(user && requestedPanel === "settings");
   const legacyReferralPanel = settingsPanelRequested && router.query.settingsTab === "referral";
   const settingsModalOpen =
-    !isMobile &&
+    !settingsAsPage &&
     (isSettingsModalOpen || (settingsPanelRequested && !legacyReferralPanel));
   useEffect(() => {
-    if (!isMobile || !settingsPanelRequested || legacyReferralPanel) return;
+    if (!settingsAsPage || !settingsPanelRequested || legacyReferralPanel) return;
     const query = { ...router.query };
     delete query.tab;
     delete query.panel;
     delete query.settingsTab;
     if (requestedSettingsTab) query.section = requestedSettingsTab;
     void router.replace({ pathname: "/career/me", query });
-  }, [isMobile, legacyReferralPanel, requestedSettingsTab, router, settingsPanelRequested]);
+  }, [settingsAsPage, legacyReferralPanel, requestedSettingsTab, router, settingsPanelRequested]);
   useEffect(() => {
     if (!settingsModalOpen || !user) return;
     logCareerEvent("view_settings");
@@ -723,7 +745,9 @@ const CareerWorkspacePage = ({
     );
   }, [isRouterReady, requestedPanel, router]);
 
-  const handleChangeTab = useCallback(
+  // One function for the page's life: `router` changes with every route, and this reaches every list and card
+  // through the workspace's navigation, which would all re-render on each page change and as the chat opens.
+  const handleChangeTab = useEventCallback(
     (
       nextTab: CareerWorkspaceTab,
       options?: {
@@ -783,8 +807,7 @@ const CareerWorkspacePage = ({
         undefined,
         { scroll: false, shallow: true }
       );
-    },
-    [emailOnboardingToken, inviteToken, logCareerEvent, mail, router]
+    }
   );
 
   // A Harper GTM mail's button (/career?gtm=…): once signed in and onboarded, its posting goes into the inbox

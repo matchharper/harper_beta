@@ -119,7 +119,9 @@ export function useCareerOpenForms(conversationId?: string | null) {
       messageId: query.data.latestMessageId,
       completionCursor: query.data.completionCursor,
     };
-  }, [conversationId, query.data, query.dataUpdatedAt, queryClient, snapshot]);
+    // Not on `dataUpdatedAt`: a poll that brings the same status keeps `query.data` and has nothing to reconcile,
+    // and reading it here would re-render every part showing this status (rail, chat head, panels) on every poll.
+  }, [conversationId, query.data, queryClient, snapshot]);
   return snapshot === undefined
     ? query
     : {

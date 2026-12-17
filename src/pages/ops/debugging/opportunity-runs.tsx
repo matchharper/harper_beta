@@ -82,44 +82,24 @@ function getOpportunityRunDisplayName(item: OpsDebugOpportunityRunItem) {
   return item.talent.name || item.talent.email || "이름 없음";
 }
 
-function externalRecommendationLabel(value: boolean | null) {
-  if (value === true) return "오픈 포지션 받음";
-  if (value === false) return "오픈 포지션 안받음";
-  return "오픈 포지션 설정 없음";
+function periodicRunLabel(status: string | null) {
+  if (status === "active") return "정기 실행 켜짐";
+  if (status === "paused" || status === "cancelled") return "정기 실행 일시 중지";
+  return "정기 실행 없음";
 }
 
-function externalRecommendationClass(value: boolean | null) {
-  if (value === true) return "bg-positive-faded text-positive";
-  if (value === false) return "bg-bg-weak text-neutral-muted";
-  return "bg-critical-faded text-critical";
+function periodicRunClass(status: string | null) {
+  if (status === "active") return "bg-positive-faded text-positive";
+  return "bg-bg-weak text-neutral-muted";
 }
 
-function formatNullableBoolean(value: boolean | null) {
-  if (value === true) return "true";
-  if (value === false) return "false";
-  return "값 없음";
-}
-
-function buildExternalRecommendationTooltip(item: OpsDebugOpportunityRunItem) {
+function buildTalentTooltip(item: OpsDebugOpportunityRunItem) {
   return [
     `회원가입: ${formatDateOnlyKst(item.talent.createdAt)}`,
     `최근 로그인: ${formatAbsoluteKst(item.talent.lastLoginAt)} KST`,
     `최근 action: ${formatAbsoluteKst(item.talent.latestActionAt)} KST`,
-    `표시값: ${externalRecommendationLabel(
-      item.talent.getExternalRecommendation
-    )}`,
-    `현재 talent_setting.get_external_recommendation: ${formatNullableBoolean(
-      item.talent.getExternalRecommendationCurrent
-    )}`,
-    `run settings_snapshot.getExternalRecommendation: ${formatNullableBoolean(
-      item.talent.getExternalRecommendationRunSnapshot
-    )}`,
-    item.talent.getExternalRecommendationUpdatedAt
-      ? `설정 업데이트: ${formatAbsoluteKst(
-          item.talent.getExternalRecommendationUpdatedAt
-        )} KST`
-      : null,
-    "true면 외부 공개 오픈 포지션 추천을 받는 상태이고, false면 받지 않는 상태입니다.",
+    `지금 정기 실행: ${periodicRunLabel(item.talent.periodicRunStatus)}`,
+    "정기 실행이 일시 중지되면 Harper가 먼저 연락하지 않습니다.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -398,7 +378,7 @@ function OpportunityRunsTable({
                         가입 {formatDateOnlyKst(item.talent.createdAt)}
                       </div>
                       <Tooltips
-                        text={buildExternalRecommendationTooltip(item)}
+                        text={buildTalentTooltip(item)}
                         side="bottom"
                       >
                         <BareButton
@@ -406,16 +386,12 @@ function OpportunityRunsTable({
                           className={cx(
                             "mt-1 inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold",
                             "cursor-help truncate",
-                            externalRecommendationClass(
-                              item.talent.getExternalRecommendation
-                            )
+                            periodicRunClass(item.talent.periodicRunStatus)
                           )}
                         >
                           <Info className="h-3 w-3 shrink-0" aria-hidden />
                           <span className="truncate">
-                            {externalRecommendationLabel(
-                              item.talent.getExternalRecommendation
-                            )}
+                            {periodicRunLabel(item.talent.periodicRunStatus)}
                           </span>
                         </BareButton>
                       </Tooltips>

@@ -1,7 +1,7 @@
 import type { InternalCallChatSubmission } from "@/lib/career/internalCallAnswers";
 import type { SimulationCardRequest } from "@/lib/career/simulation/session";
 import type { User } from "@supabase/supabase-js";
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useRef, useState } from "react";
 import { BrowserSessionProvider } from "./BrowserSessionDock";
 import { CareerComposerReplyContext } from "./CareerComposerReplyContext";
 import type {
@@ -235,6 +235,7 @@ type CareerChatActivityContextValue = Pick<
   | "chatPending"
   | "chatAdmissionPending"
   | "assistantTyping"
+  | "canStopChat"
   | "sessionPending"
   | "onboardingWrapupPending"
   | "callWrapUpPending"
@@ -247,6 +248,47 @@ type CareerChatActivityContextValue = Pick<
 
 const CareerChatActivityContext =
   createContext<CareerChatActivityContextValue | null>(null);
+
+/**
+ * The conversation on screen, alone. The whole chat context changes with every streamed word (it holds the
+ * messages), so a part that needs only the conversation (the rail, the chat header, Harper's panel) reads this one.
+ */
+const CareerConversationIdContext = createContext<string | null>(null);
+
+/**
+ * The chat context as it is now, read when something is pressed rather than subscribed to: a list that only sends
+ * to the chat from its buttons (추천, 진행 상황) does not re-render with every streamed word.
+ */
+/** Who is chatting and where onboarding stands: what decides whether a list can send to the chat at all. */
+type CareerChatSessionContextValue = Pick<
+  CareerChatPanelCoreContextValue,
+  "user" | "stage" | "isOnboardingDone" | "profilePending" | "sessionPending"
+>;
+const CareerChatSessionContext = createContext<CareerChatSessionContextValue | null>(null);
+
+/** What a list or a page does with the chat from its buttons. See useCareerChatActions. */
+type CareerChatActionName =
+  | "onSendChatMessage"
+  | "onPrepareChatDraft"
+  | "onShowSameCompanyRoles"
+  | "onStartCallMode"
+  | "onOpenHistoryOpportunity";
+type CareerChatActions = Pick<CareerChatPanelCoreContextValue, CareerChatActionName>;
+const CareerChatActionsContext = createContext<CareerChatActions | null>(null);
+
+function forwardChatAction<K extends CareerChatActionName>(
+  latest: { current: CareerChatPanelCoreContextValue | null },
+  key: K
+) {
+  return ((...args: unknown[]) => {
+    const action = latest.current?.[key] as ((...values: unknown[]) => unknown) | undefined;
+    return action?.(...args);
+  }) as NonNullable<CareerChatActions[K]>;
+}
+
+const CareerChatPanelLatestContext = createContext<{ current: CareerChatPanelCoreContextValue | null }>({
+  current: null,
+});
 
 type CareerChatPanelProviderProps =
   | {
@@ -292,6 +334,7 @@ export const CareerChatPanelProvider = ({
     chatPending,
     chatAdmissionPending,
     assistantTyping,
+    canStopChat,
     sessionPending,
     onboardingWrapupPending,
     callWrapUpPending,
@@ -307,6 +350,7 @@ export const CareerChatPanelProvider = ({
       chatPending,
       chatAdmissionPending,
       assistantTyping,
+      canStopChat,
       sessionPending,
       onboardingWrapupPending,
       callWrapUpPending,
@@ -321,6 +365,7 @@ export const CareerChatPanelProvider = ({
       chatPending,
       chatAdmissionPending,
       assistantTyping,
+      canStopChat,
       sessionPending,
       onboardingWrapupPending,
       callWrapUpPending,
@@ -333,9 +378,36 @@ export const CareerChatPanelProvider = ({
   );
 
   const replyValue = useMemo(() => ({ replyTarget, setReplyTarget }), [replyTarget]);
+  const latest = useRef<CareerChatPanelCoreContextValue | null>(value);
+  latest.current = value;
+  const { user, stage, isOnboardingDone, profilePending } = value;
+  // Each action is a function that never changes and calls the chat's current one; an optional one is there exactly
+  // while the chat has it, so a button that needs it is enabled and disabled as before.
+  const hasDraft = Boolean(value.onPrepareChatDraft);
+  const hasSameCompany = Boolean(value.onShowSameCompanyRoles);
+  const hasCall = Boolean(value.onStartCallMode);
+  const hasOpenRole = Boolean(value.onOpenHistoryOpportunity);
+  const actionsValue = useMemo<CareerChatActions>(
+    () => ({
+      onSendChatMessage: forwardChatAction(latest, "onSendChatMessage"),
+      onPrepareChatDraft: hasDraft ? forwardChatAction(latest, "onPrepareChatDraft") : undefined,
+      onShowSameCompanyRoles: hasSameCompany ? forwardChatAction(latest, "onShowSameCompanyRoles") : undefined,
+      onStartCallMode: hasCall ? forwardChatAction(latest, "onStartCallMode") : undefined,
+      onOpenHistoryOpportunity: hasOpenRole ? forwardChatAction(latest, "onOpenHistoryOpportunity") : undefined,
+    }),
+    [hasDraft, hasSameCompany, hasCall, hasOpenRole]
+  );
+  const sessionValue = useMemo(
+    () => ({ user, stage, isOnboardingDone, profilePending, sessionPending }),
+    [user, stage, isOnboardingDone, profilePending, sessionPending]
+  );
 
   return (
     <CareerChatPanelContext.Provider value={value}>
+      <CareerConversationIdContext.Provider value={value.conversationId ?? null}>
+      <CareerChatPanelLatestContext.Provider value={latest}>
+      <CareerChatSessionContext.Provider value={sessionValue}>
+      <CareerChatActionsContext.Provider value={actionsValue}>
       <CareerChatActivityContext.Provider value={activityValue}>
         <CareerCallContext.Provider value={resolvedCallValue}>
           <CareerComposerReplyContext.Provider value={replyValue}>
@@ -350,11 +422,42 @@ export const CareerChatPanelProvider = ({
           </CareerComposerReplyContext.Provider>
         </CareerCallContext.Provider>
       </CareerChatActivityContext.Provider>
+      </CareerChatActionsContext.Provider>
+      </CareerChatSessionContext.Provider>
+      </CareerChatPanelLatestContext.Provider>
+      </CareerConversationIdContext.Provider>
     </CareerChatPanelContext.Provider>
   );
 };
 
 export const useOptionalCareerChatPanelContext = () => useContext(CareerChatPanelContext);
+
+/** The conversation on screen; null outside a chat or before it has one. */
+export const useCareerConversationId = () => useContext(CareerConversationIdContext);
+
+/**
+ * What a list or a page does with the chat from its buttons (send, put a draft in, open a role, start a call), as
+ * functions that never change. Reading these instead of the whole chat context keeps a list from re-rendering with
+ * every streamed word. Null outside a chat.
+ */
+export const useOptionalCareerChatActions = () => useContext(CareerChatActionsContext);
+
+export const useCareerChatActions = () => {
+  const context = useContext(CareerChatActionsContext);
+  if (!context) {
+    throw new Error("useCareerChatActions must be used inside CareerChatPanelProvider");
+  }
+  return context;
+};
+
+/** Who is chatting and where onboarding stands; null outside a chat. */
+export const useOptionalCareerChatSession = () => useContext(CareerChatSessionContext);
+
+/** The chat context as it is when read (`.current`), without re-rendering when it changes; null outside a chat. */
+export const useCareerChatPanelLatest = () => useContext(CareerChatPanelLatestContext);
+
+/** What the chat is doing (sending, writing, can be stopped); null outside a chat. */
+export const useOptionalCareerChatActivityContext = () => useContext(CareerChatActivityContext);
 
 export const useCareerChatActivityContext = () => {
   const context = useContext(CareerChatActivityContext);

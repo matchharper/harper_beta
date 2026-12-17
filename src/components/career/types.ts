@@ -132,6 +132,8 @@ export type CareerTalentDocument = {
   originType: string | null;
   originId: string | null;
   downloadUrl: string | null;
+  /** The first lines of a body kept as text (Harper's resumes and documents, Markdown), for the 자료 card. */
+  previewText?: string | null;
 };
 
 export type CareerCallNoteEntry = {
@@ -192,11 +194,7 @@ export type CareerTalentProfile = {
 
 export type CareerTalentPreferences = {
   engagementTypes: string[];
-  getExternalRecommendation: boolean;
-  getInternalRecommendation: boolean;
   isOnboardingDone: boolean;
-  periodicIntervalDays: number;
-  recommendationBatchSize: number;
 };
 
 export type CareerTalentInsights = Record<string, string>;

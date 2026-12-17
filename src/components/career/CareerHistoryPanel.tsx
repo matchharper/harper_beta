@@ -7,7 +7,6 @@ import { useEventCallback } from "@/hooks/useEventCallback";
 import type { CareerInternalOpportunityDecisionAction } from "@/lib/career/internalOpportunityDecision";
 import { isPostingRoleId } from "@/lib/career/postingLinks";
 import {
-  Archive,
   ArrowLeft,
   ArrowRight,
   BriefcaseBusiness,
@@ -36,7 +35,7 @@ import {
   useCareerSidebarContext,
   useOptionalCareerProfileContext,
 } from "./CareerSidebarContext";
-import { useCareerChatPanelContext } from "./CareerChatPanelContext";
+import { useCareerChatActivityContext } from "./CareerChatPanelContext";
 import CareerOpportunityTabs from "./history/CareerOpportunityTabs";
 import { PrimaryButton, BareButton, MuteButton } from "@/components/ui/button";
 import { Tooltips } from "@/components/ui/tooltip";
@@ -122,9 +121,18 @@ import {
   DotsPassedList,
 } from "./dots/opportunities/DotsKeptLists";
 import { getDotsPlaceLabels } from "./dots/opportunities/labels";
+import {
+  DOTS_PROGRESS_PAGE,
+  DOTS_QUIET_LINE,
+  DOTS_RECOMMENDED_PAGE,
+  DotsLoadMore,
+} from "./dots/opportunities/DotsFeed";
 import { holdKeptSave } from "./dots/opportunities/keptNotice";
 import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
 import { showToast } from "@/components/toast/toast";
+import { Archive02 } from "@/components/animate-ui/icons/hugeicons/archive-02";
+import { DotsIcon } from "./dots/DotsIcon";
+import { dotsIconButton } from "./dots/dotsStyles";
 type HistoryTabId = "new" | "saved" | "archived";
 // The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon; theme B keeps 종료 and 보관
 // ("hidden") together under 진행 상황's 완료 › 종료.
@@ -291,13 +299,24 @@ export const getOpportunityStatusLabel = (
   return null;
 };
 
+/**
+ * 대면근무 and 풀타임 are what most openings are, so a line in a list leaves them out and says only what differs; the
+ * opportunity's own page still names them.
+ */
+export const isUsualWorkMode = (value: string | null) => value === "onsite";
+export const isUsualEmploymentType = (value: string) =>
+  value.trim().toLowerCase().replaceAll("-", "_") === "full_time";
+
 export const getMetaItems = (
   item: CareerHistoryOpportunity,
-  t?: CareerTHelper
+  t?: CareerTHelper,
+  { inList = false }: { inList?: boolean } = {}
 ) =>
   [
-    formatWorkMode(item.workMode, t),
-    ...item.employmentTypes.map((value) => formatEmploymentType(value, t)),
+    inList && isUsualWorkMode(item.workMode) ? null : formatWorkMode(item.workMode, t),
+    ...item.employmentTypes
+      .filter((value) => !inList || !isUsualEmploymentType(value))
+      .map((value) => formatEmploymentType(value, t)),
   ].filter(Boolean) as string[];
 
 export const getOpportunityPanelTone = (item: CareerHistoryOpportunity) =>
@@ -959,7 +978,7 @@ const CareerHistoryPanel = ({
   ]);
 
   const isCareerOnboardingComplete = isOnboardingDone || stage === "completed";
-  const { onForceCompleteOnboarding } = useCareerChatPanelContext();
+  const { onForceCompleteOnboarding } = useCareerChatActivityContext();
   const interviewSkippedForGtmMail =
     !isCareerOnboardingComplete &&
     Boolean(internalConnectionAcceptanceOpportunity?.fromGtmMail) &&
@@ -1605,7 +1624,7 @@ const CareerHistoryPanel = ({
         card.getBoundingClientRect().top - careerScrollerTop(scroller) - origin.offset;
       card
         .querySelector<HTMLElement>(
-          '[role="button"], .career-dots-opp-open, .career-dots-row-open'
+          '[role="button"], [data-dots-part="open"]'
         )
         ?.focus({ preventScroll: true });
     });
@@ -1762,7 +1781,7 @@ const CareerHistoryPanel = ({
           <Tooltips text={getDotsPlaceLabels(t).passed} side="bottom">
             <BareButton
               type="button"
-              className="career-dots-icon-button"
+              className={dotsIconButton()}
               aria-label={getDotsPlaceLabels(t).passed}
               onClick={() => {
                 logCareerEvent("click_history_tab_archived");
@@ -1773,7 +1792,7 @@ const CareerHistoryPanel = ({
                 });
               }}
             >
-              <Archive aria-hidden size={20} />
+              <DotsIcon icon={Archive02} variant="control" />
             </BareButton>
           </Tooltips>
           <CareerJobLinkImportButton />
@@ -1913,7 +1932,7 @@ const CareerHistoryPanel = ({
       <div className="flex min-h-full flex-col">
         {historyNavigation}
         {dots ? (
-          <div className="career-dots-recommended" aria-busy="true">
+          <div className={cn(DOTS_RECOMMENDED_PAGE, "grid gap-3")} aria-busy="true">
             <Skeleton className="h-[196px] w-full rounded-[20px]" />
             <Skeleton className="h-[196px] w-full rounded-[20px]" />
             <Skeleton className="h-[196px] w-full rounded-[20px]" />
@@ -2267,9 +2286,9 @@ const CareerHistoryPanel = ({
           {dots &&
           dotsView === "passed" &&
           !showInlineOpportunityPage ? (
-            <div className="career-dots-progress">
+            <div className={DOTS_PROGRESS_PAGE}>
               {listInitialLoading ? (
-                <div className="career-dots-rows-loading" aria-busy="true">
+                <div className="grid" aria-busy="true">
                   <Skeleton className="h-[68px] w-full rounded-[12px]" />
                   <Skeleton className="h-[68px] w-full rounded-[12px]" />
                   <Skeleton className="h-[68px] w-full rounded-[12px]" />
@@ -2288,28 +2307,16 @@ const CareerHistoryPanel = ({
               {!listItems.length &&
               !listInitialLoading &&
               !historyUpdateError ? (
-                <p className="career-dots-opp-quiet-line">
+                <p className={cn(DOTS_QUIET_LINE, "py-0")}>
                   {t("career.dots.passed.empty", "넘긴 기회가 없어요.")}
                 </p>
               ) : null}
               {hasMoreListItems ? (
-                <div
+                <DotsLoadMore
                   ref={loadMoreSentinelRef}
-                  className="career-dots-load-more"
-                >
-                  <BareButton
-                    type="button"
-                    className="career-dots-button"
-                    data-variant="ghost"
-                    disabled={listLoading}
-                    onClick={loadMoreListItems}
-                  >
-                    {listLoading ? (
-                      <Loader2 aria-hidden className="animate-spin" />
-                    ) : null}
-                    {t("career.dots.opportunities.more", "더 보기")}
-                  </BareButton>
-                </div>
+                  loading={listLoading}
+                  onLoadMore={loadMoreListItems}
+                />
               ) : null}
             </div>
           ) : null}

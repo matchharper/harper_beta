@@ -7,7 +7,7 @@ One side is now holding a yes that leads nowhere. "A가 안 한다고 합니다"
 
 ## The company said yes, the person says no
 1. Understand the no first. If it hangs on something that can change (a day at home, the timing, a thirty-minute call instead of a process), see whether it can. People also change their minds between talking and meeting, so this happens with someone who had agreed.
-2. If it is final, the company has still given you the best information in the search: it saw a real person and said yes. Work out what it was saying yes to, and look for people who share that: `known_people`, those you had in reserve, people from the same teams and work.
+2. If it is final, the company has still given you the best information in the search: it saw a real person and said yes. Work out what it was saying yes to, and look for people who share that: those already placed in this search who stand where this one did on what the company liked, those you had in reserve, `known_people`, people from the same teams and work.
 3. With them the uncertain half is the person's will, since this company has shown it likes this kind. So put your effort there, and tell whoever will talk with them that this is so and what exactly the company liked. Choose the way in with care, push a little harder than you usually would, and settle what normally breaks a meeting (pay, days, timing, permission to give their name) before the company hears of them.
 4. Then go to the company with both at once:
 
@@ -24,5 +24,5 @@ You can prevent many of these. Before you raise someone's hopes, know whether th
 
 When it is you who concluded it isn't right, the guide on talking with a person says how. It counts the same: they wanted it and didn't get to meet.
 
-**Leave behind:** the person's answer with `record_answer`, the company's with `record_outcome`, the reason and what would have changed it. What the yes taught you goes in the brief.
+**Leave behind:** the person's answer with `record_answer`, the company's with `record_outcome`, the reason and what would have changed it. What the yes taught you goes in the criteria and the brief.
 **Done when:** the side that said yes has something better than the news, or knows honestly that there is nothing yet and when it will hear.

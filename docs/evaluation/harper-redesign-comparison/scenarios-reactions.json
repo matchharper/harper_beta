@@ -8,21 +8,21 @@
       "title": "외부 공고에 관심 있어요",
       "theme": "external like",
       "persona": "jihoon",
-      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "positive" }]
+      "steps": [{ "type": "react", "role": "b2000005-0000-4000-8000-000000000005", "action": "positive" }]
     },
     {
       "id": "F2",
       "title": "외부 공고를 이유와 함께 넘김",
       "theme": "external pass with a reason",
       "persona": "jihoon",
-      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "negative", "reason": "회사 수준이 기대에 못 미쳐요" }]
+      "steps": [{ "type": "react", "role": "b2000005-0000-4000-8000-000000000005", "action": "negative", "reason": "회사 수준이 기대에 못 미쳐요" }]
     },
     {
       "id": "F3",
       "title": "외부 공고를 이유 없이 넘김",
       "theme": "external pass without a reason",
       "persona": "jihoon",
-      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "negative" }]
+      "steps": [{ "type": "react", "role": "b2000005-0000-4000-8000-000000000005", "action": "negative" }]
     }
   ]
 }

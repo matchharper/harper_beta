@@ -44,8 +44,9 @@ export async function prepareProfile(number, run, setup) {
     const deadline = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(Date.now()+4*3600000);
     setup = {...setup,docs:setup.docs?.map(doc=>({...doc,text:doc.text.replaceAll('{DEADLINE}', deadline)})),cards:setup.cards?.map(card=>({...card,body:card.body.replaceAll('{DEADLINE}', deadline)}))};
     checked(await admin.from('talent_users').upsert({ user_id:user.id, email:user.email, name:setup.name, ...setup.profile }, {onConflict:'user_id'}));
-    checked(await admin.from('talent_setting').upsert({user_id:user.id, profile_visibility:'dont_share', get_internal_recommendation:false,
-      get_external_recommendation:false, status:'stopped', is_onboarding_done:setup.onboarded, preferred_locale:setup.locale??'ko'}, {onConflict:'user_id'}));
+    checked(await admin.from('talent_setting').upsert({user_id:user.id, profile_visibility:'dont_share',
+      is_onboarding_done:setup.onboarded, preferred_locale:setup.locale??'ko'}, {onConflict:'user_id'}));
+    checked(await admin.from('talent_agent_schedules').update({status:'paused'}).eq('talent_id',user.id).eq('schedule_key','career_check_in'));
     if (setup.onboarded) {
       const conversationId = account.conversationId ?? randomUUID();
       account.conversationId = conversationId;

@@ -39,7 +39,9 @@ class AppErrorBoundary extends React.Component<
     signOutError: false,
   };
 
-  static getDerivedStateFromError(error: Error): Partial<AppErrorBoundaryState> {
+  static getDerivedStateFromError(
+    error: Error
+  ): Partial<AppErrorBoundaryState> {
     return { error };
   }
 
@@ -86,15 +88,14 @@ class AppErrorBoundary extends React.Component<
 
     return (
       <main
-        className="notranslate flex min-h-svh items-center justify-center bg-bg-basement px-5 py-10 text-neutral-primary"
+        className="notranslate flex min-h-svh items-center justify-center px-5 py-10 bg-white text-neutral-primary"
         translate="no"
       >
-        <section className="w-full max-w-[420px] rounded-lg border border-neutral-1000-a10 bg-bg-floating p-5 shadow-(--shadow-sm)">
-          <p className="text-[13px] font-medium text-neutral-soft">Harper</p>
-          <h1 className="mt-3 text-xl font-medium leading-7">
+        <section className="w-full max-w-[420px] p-5 text-center">
+          <h1 className="mt-3 text-xl font-medium">
             페이지를 다시 불러와야 합니다
           </h1>
-          <p className="mt-3 text-sm leading-6 text-neutral-muted">
+          <p className="mt-3 text-base text-neutral-muted">
             {isDomMismatch
               ? "브라우저 번역이나 확장 프로그램이 화면 구조를 바꾸면서 표시가 꼬였습니다."
               : "일시적인 클라이언트 오류가 발생했습니다."}

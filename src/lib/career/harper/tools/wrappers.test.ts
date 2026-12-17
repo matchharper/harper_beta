@@ -279,13 +279,18 @@ test("schedule creates with a title from its instruction and changes status by r
 test("the memory review sets a one-time run but reaches no one and leaves saved and recurring schedules alone", async () => {
   const recorder = recordLegacyCalls();
   try {
-    const context = toolContext({ background: true, tables: { talent_agent_schedules: [{ id: id("8"), talent_id: USER, revision: 5, status: "active" }] } });
+    const context = toolContext({ background: true, tables: { talent_agent_schedules: [{ id: id("8"), talent_id: USER, revision: 5, status: "active" },
+      { id: id("9"), talent_id: USER, revision: 2, status: "active", schedule_key: "career_check_in" }] } });
     (context as unknown as Row).backgroundInvocation.trigger = "career_memory_review";
     const once = { instruction: "Find who leads Luminous Lab's design team and tell them, as promised.", when: "2026-11-26T10:00:00+09:00" };
     await executeHarperTool("schedule", once, context);
     await executeHarperTool("schedule", { ...once, every_days: null, status: "active" }, context);
-    assert.deepEqual(recorder.calls.map(call => [call.name, call.input.action]), [["upsert_schedule", "create"], ["upsert_schedule", "create"]]);
+    // How often Harper's default run comes is the one saved schedule it may change.
+    await executeHarperTool("schedule", { id: id("9"), every_days: 3 }, context);
+    assert.deepEqual(recorder.calls.map(call => [call.name, call.input.action]), [["upsert_schedule", "create"], ["upsert_schedule", "create"], ["upsert_schedule", "update"]]);
     for (const [name, input] of [
+      ["schedule", { id: id("8"), every_days: 3 }],
+      ["schedule", { id: id("9"), every_days: 3, status: "paused" }],
       ["schedule", { ...once, every_days: 3 }],
       ["schedule", { id: id("8"), status: "paused" }],
       ["schedule", { id: id("8"), when: "2026-11-27T10:00:00+09:00" }],
@@ -295,7 +300,7 @@ test("the memory review sets a one-time run but reaches no one and leaves saved 
       const result = await executeHarperTool(name, input, context) as Row;
       assert.equal(result.status, "refused", `${name} ${JSON.stringify(input)}`);
     }
-    assert.equal(recorder.calls.length, 2, "nothing refused reached an executor");
+    assert.equal(recorder.calls.length, 3, "nothing refused reached an executor");
   } finally {
     setHarperToolDeps();
   }
@@ -757,28 +762,19 @@ test("update_profile takes profile.md, a profiles/ path or an ID, and says where
     /No profile matches "4716af8304"\. Profile IDs are on profile\.md and in profiles\//);
 });
 
-test("update_settings changes scope, language and the default run's cadence as facts", async () => {
-  const { calls, cadence, result } = await run("update_settings", { recommendations: "connected_only", language: "en", every_days: 7 }, { responses: {
-    update_setting: () => ({ assistantInstruction: "Continue the conversation", settings: { getExternalRecommendation: false, profileVisibility: "exceptional_only" }, modelOutput: "Continue the conversation naturally." }),
+test("update_settings saves language, profile sharing and the whole blocked-company list as facts", async () => {
+  const { calls, settings, result } = await run("update_settings", { language: "en", profile_sharing: "dont_share", blocked_companies: ["메일브릿지"] }, { responses: {
     update_language_setting: () => ({ ok: true, language: "en" }),
   } });
-  // connected_only: profile sharing on, public postings off, whatever the state was before.
-  assert.deepEqual(calls, [
-    { name: "update_setting", input: { action: "resume" } },
-    { name: "update_setting", input: { action: "stop_external" } },
-    { name: "update_language_setting", input: { language: "en" } },
-  ]);
-  assert.deepEqual(cadence, [7]);
-  assert.doesNotMatch(String(result.modelOutput), /Continue the conversation/);
-  assert.match(String(result.modelOutput), /public postings off/);
-  assert.match(String(result.modelOutput), /every 7 days/);
+  assert.deepEqual(calls, [{ name: "update_language_setting", input: { language: "en" } }]);
+  assert.deepEqual(settings, [{ profileVisibility: "dont_share", blockedCompanies: ["메일브릿지"] }]);
+  assert.match(String(result.modelOutput), /Profile sharing: dont_share/);
+  assert.match(String(result.modelOutput), /Blocked companies \(1\): 메일브릿지/);
   await assert.rejects(run("update_settings", {}), /is needed/);
-  // none: both public postings and profile sharing off (stop_all alone only stops profile sharing).
-  const none = await run("update_settings", { recommendations: "none" }, { responses: {
-    update_setting: () => ({ settings: { getExternalRecommendation: false, profileVisibility: "dont_share" } }),
-  } });
-  assert.deepEqual(none.calls.map(call => call.input), [{ action: "stop_external" }, { action: "stop_all" }]);
-  assert.match(String(none.result.modelOutput), /public postings off; profile sharing dont_share/);
+  await assert.rejects(run("update_settings", { profile_sharing: "everyone" }), /profile_sharing is/);
+  // An empty list unblocks every company.
+  const cleared = await run("update_settings", { blocked_companies: [] });
+  assert.deepEqual(cleared.settings, [{ blockedCompanies: [] }]);
 });
 
 test("role:<id> and recommendation:<id>, as search candidates and stalled steps print them, work as message and schedule targets", async () => {

@@ -321,7 +321,7 @@ async function main() {
     const userRow = testCase.kind === "chat" ? {
       id: 900, user_id: seeded.userId, conversation_id: seeded.conversationId, role: "user", content: testCase.message,
       // --chat-model picks the model the way the Career model picker does: on the person's message.
-      message_type: "chat", payload: option("--chat-model") ? { careerTextChatModel: option("--chat-model") } : {},
+      message_type: "chat", payload: option("--chat-model") ? { careerTextChatModel: option("--chat-model"), careerTextChatModelPicked: true } : {},
       thinking_logs: null, is_mobile: false, created_at: now.toISOString(),
     } : undefined;
     if (userRow) admin.tables.talent_messages.push(userRow);
@@ -446,7 +446,7 @@ async function main() {
 
 /** The due run of the account's default reservation (seeded with the account in seed.ts). */
 function seedPeriodicRun(admin: any, seeded: any, _runtime: string, now: Date) {
-  const runId = "d3000000-0000-4000-8000-000000000002";
+  const runId = "d3000002-0000-4000-8000-000000000002";
   const schedule = (admin.tables.talent_agent_schedules ?? []).find((row: any) => row.schedule_key === "career_check_in");
   if (!schedule) throw new Error("A periodic case needs an onboarded persona with its default reservation");
   const scheduleId = schedule.id, instruction = schedule.instruction;
@@ -463,7 +463,7 @@ function seedPeriodicRun(admin: any, seeded: any, _runtime: string, now: Date) {
 /** An ops email test job carrying the person's mail (src/lib/email/runtime/opsTest.ts). */
 function seedEmailReply(admin: any, seeded: any, testCase: any, now: Date) {
   const job = {
-    id: "d4000000-0000-4000-8000-000000000001", inbound_event_id: "d4000000-0000-4000-8000-000000000002", kind: "ops_email_test",
+    id: "d4000001-0000-4000-8000-000000000001", inbound_event_id: "d4000002-0000-4000-8000-000000000002", kind: "ops_email_test",
     talent_id: seeded.userId, conversation_id: seeded.conversationId, worker_target: "vercel_queue", status: "processing", locked_by: "evaluation",
     created_at: now.toISOString(), updated_at: now.toISOString(),
     metadata: { opsEmailTest: { actorId: "evaluation", email: { from: seeded.persona.email, to: ["harper@reply.evaluation.invalid"],

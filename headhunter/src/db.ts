@@ -4,8 +4,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import pg from "pg";
 import { ROOT } from "./config.js";
+import { indexPages } from "./store.js";
 
 export type Row = Record<string, any>;
 
@@ -16,7 +18,7 @@ export interface Db {
   close(): Promise<void>;
 }
 
-const MIGRATIONS = ["20261214120500_headhunter.sql", "20261215160000_headhunter_ledger.sql", "20261216140000_headhunter_docs_calls.sql", "20261216180000_headhunter_message_opened.sql", "20261216200000_headhunter_scores.sql"].map((f) => path.resolve(ROOT, "..", "supabase", "migrations", f));
+const MIGRATIONS = ["20261214120500_headhunter.sql", "20261215160000_headhunter_ledger.sql", "20261216140000_headhunter_docs_calls.sql", "20261216180000_headhunter_message_opened.sql", "20261216200000_headhunter_scores.sql", "20261216220000_headhunter_person_pages.sql"].map((f) => path.resolve(ROOT, "..", "supabase", "migrations", f));
 
 // Text arrays and json come back parsed from both drivers; numbers stored as numeric come
 // back as strings from pg, and are read with Number() where they are used.
@@ -70,10 +72,11 @@ export async function connectPostgres(url: string): Promise<Db> {
 // An embedded database in `dir`, with the headhunter migrations applied.
 export async function openLocal(dir: string): Promise<Db> {
   fs.mkdirSync(dir, { recursive: true });
-  const lite = await PGlite.create(dir);
+  const lite = await PGlite.create(dir, { extensions: { pg_trgm } });
   const db = new LiteDb(lite);
   // Written to be applied again, so a workspace made before the latest one catches up.
   await applyMigrationTo(db, (sql) => lite.exec(sql).then(() => undefined));
+  await indexPages(db);
   return db;
 }
 

@@ -26,18 +26,31 @@ const cases: [string, string, string][] = [
   ["searches/acme", ".system/state.json", "none"],
   ["searches/acme", "desk/HARPER.md", "r"],
   ["searches/acme", "playbook/proposals/x.md", "rw"],
+  ["searches/acme", "pool/anyone.md", "rw"],
+  ["people/kim", "pool/anyone.md", "none"],
+  ["people/kim", "pool/kim-own.md", "rw"],
   ["people/kim", "people/kim/PERSON.md", "rw"],
   ["people/kim", "people/kim/thread.md", "r"],
   ["people/kim", "searches/acme/PITCH.md", "r"],
-  ["people/kim", "searches/acme/BRIEF.md", "r"],
-  ["people/kim", "searches/acme/thread.md", "r"],
+  ["people/kim", "searches/acme/BRIEF.md", "none"],
+  ["people/kim", "searches/acme/thread.md", "none"],
+  ["people/kim", "searches/acme/research/company.md", "none"],
   ["people/kim", "searches/acme/conversations.md", "none"],
-  ["people/kim", "searches/acme/research/r1.md", "r"],
+  ["searches/acme", "searches/acme/CRITERIA.md", "rw"],
+  ["searches/acme", "searches/acme/scores/people.md", "r"],
+  ["people/kim", "searches/acme/CRITERIA.md", "none"],
+  ["people/kim", "searches/acme/scores/people.md", "none"],
+  ["harper/review", "searches/acme/CRITERIA.md", "r"],
+  ["people/kim", "searches/acme/research/people.md", "none"],
+  ["people/kim", "searches/acme/people.md", "none"],
+  ["people/kim", "searches/acme/STATUS.md", "none"],
+  ["people/kim", "searches/acme/docs/d1.md", "r"],
   ["people/kim", "searches/acme/people/kim/ask.md", "r"],
   ["people/kim", "searches/acme/people/lee/ask.md", "none"],
   ["harper/review", "searches/acme/thread.md", "r"],
   ["harper/review", "playbook/LESSONS.md", "rw"],
-  ["searches/acme", "playbook/LESSONS.md", "r"],
+  ["searches/acme", "playbook/finding-and-judging.md", "rw"],
+  ["people/lee", "playbook/approaching-people.md", "rw"],
   ["searches/acme", "harper/review/STATUS.md", "none"],
   ["people/kim", "searches/other/PITCH.md", "none"],
   ["people/kim", "searches/other/MATCHING.md", "r"],
@@ -47,7 +60,7 @@ const cases: [string, string, string][] = [
 ];
 let bad = 0;
 for (const [desk, p, want] of cases) {
-  const got = fileAccess(linked(desk), desk, p);
+  const got = fileAccess(linked(desk), desk, p, desk === "people/kim" ? "pool/kim-own.md" : undefined);
   if (got !== want) { bad++; console.log(`MISMATCH ${desk} ${p}: got ${got}, want ${want}`); }
 }
 console.log(`fileAccess: ${cases.length - bad}/${cases.length} as expected`);
@@ -82,7 +95,8 @@ const expect = (label: string, ok: boolean) => {
 };
 const view = await openView(store, "people/kim", new Date(at));
 const has = (p: string) => fs.existsSync(path.join(view.root, p));
-expect("kim's folder has the whole opportunity and kim's own record", ["searches/acme/PITCH.md", "searches/acme/BRIEF.md", "searches/acme/thread.md", "searches/acme/people/kim/ask.md", "people/kim/PERSON.md", "people/kim/thread.md", "desk/HARPER.md"].every(has));
+expect("kim's folder has the opportunity and kim's own record", ["searches/acme/PITCH.md", "searches/acme/people/kim/ask.md", "people/kim/PERSON.md", "people/kim/thread.md", "desk/HARPER.md"].every(has));
+expect("but not the brief or the conversation with the company, which tell of confidences and other candidates", !["searches/acme/BRIEF.md", "searches/acme/thread.md"].some(has));
 expect("kim's folder has no other candidate's folder, other search, other person", !["searches/acme/people/lee/ask.md", "searches/other/PITCH.md", "people/lee/PERSON.md"].some(has));
 fs.writeFileSync(path.join(view.root, "searches/acme/PITCH.md"), "tampered");
 fs.writeFileSync(path.join(view.root, "searches/acme/thread.md"), "tampered");
@@ -91,7 +105,7 @@ fs.mkdirSync(path.join(view.root, "people/kim/notes"), { recursive: true });
 fs.writeFileSync(path.join(view.root, "people/kim/notes/a.md"), "note");
 const changed = await saveView(store, view, at, "w1");
 closeView(view);
-expect("save writes back the new note only", changed.join(",") === "people/kim/notes/a.md");
+expect("save writes back the new note only", changed.saved.join(",") === "people/kim/notes/a.md");
 expect("the pitch kim cannot write is unchanged", (await store.readFile("searches/acme/PITCH.md")) === "pitch");
 await store.updatePerson("lee", { suppressed: { at, reason: "asked to stop" } });
 const searchView = await openView(store, "searches/acme", new Date(at));
@@ -108,7 +122,7 @@ closeView(otherView);
 const reviewView = await openView(store, "harper/review", new Date(at));
 fs.writeFileSync(path.join(reviewView.root, "playbook/LESSONS.md"), "ask about pay first");
 fs.writeFileSync(path.join(reviewView.root, "searches/acme/BRIEF.md"), "tampered");
-expect("the review reads both sides and writes only the playbook", fs.existsSync(path.join(reviewView.root, "people/kim/PERSON.md")) && (await saveView(store, reviewView, at, "w3")).join(",") === "playbook/LESSONS.md");
+expect("the review reads both sides and writes only the playbook", fs.existsSync(path.join(reviewView.root, "people/kim/PERSON.md")) && (await saveView(store, reviewView, at, "w3")).saved.join(",") === "playbook/LESSONS.md");
 closeView(reviewView);
 await db.close();
 fs.rmSync(ws, { recursive: true, force: true });

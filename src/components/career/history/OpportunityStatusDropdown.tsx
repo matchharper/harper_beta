@@ -6,7 +6,11 @@ import {
 } from "@/components/ui/action-dropdown";
 import { useCareerT } from "@/i18n/useCareerT";
 import { cn } from "@/lib/utils";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import {
+  useCareerConversationId,
+  useOptionalCareerChatActivityContext,
+  useOptionalCareerChatSession,
+} from "../CareerChatPanelContext";
 import {
   getCareerOpportunityManagementStatusLabel,
   getCareerOpportunityManagementStatusOptions,
@@ -36,7 +40,10 @@ export default function OpportunityStatusDropdown({
   onChange?: (status: CareerOpportunityManagementStatus) => void;
 }) {
   const t = useCareerT();
-  const chat = useOptionalCareerChatPanelContext();
+  // Not the whole chat context, which changes with every streamed word; this is on every card.
+  const session = useOptionalCareerChatSession();
+  const conversationId = useCareerConversationId();
+  const activity = useOptionalCareerChatActivityContext();
   const closedLabel = t("career.common.career_history_panel.1hsndwk", "진행 종료");
   const label =
     includeArchive && status === "hidden"
@@ -90,12 +97,12 @@ export default function OpportunityStatusDropdown({
               disabled ||
               (option.id === "offer" &&
                 Boolean(
-                  !chat?.user ||
-                  !chat.conversationId ||
-                  chat.chatPending ||
-                  chat.assistantTyping ||
-                  chat.sessionPending ||
-                  chat.profilePending
+                  !session?.user ||
+                  !conversationId ||
+                  activity?.chatPending ||
+                  activity?.assistantTyping ||
+                  session.sessionPending ||
+                  session.profilePending
                 ))
             }
             onSelect={() => onChange(option.id)}

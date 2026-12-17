@@ -8,8 +8,39 @@ import type {
   CareerApplicationSubStep,
 } from "@/lib/career/applicationProgress/types";
 import { statusLine } from "../../../chat/CareerApplicationProgressPanel";
+import { cn } from "@/lib/utils";
+import { DotsIcon } from "../../DotsIcon";
+import { dotsText } from "../../DotsText";
 
 type CareerT = ReturnType<typeof useCareerT>;
+
+/** A step: its mark, then its name and line; a thin rule joins each mark to the next. `data-tone` is a StepTone. */
+const STEP = cn(
+  "group/step relative grid grid-cols-[24px_minmax(0,1fr)] gap-3 pb-4 last:pb-0",
+  "not-last:before:absolute not-last:before:top-7 not-last:before:bottom-1 not-last:before:left-[11.5px]",
+  "not-last:before:w-px not-last:before:bg-dots-border"
+);
+const STEP_MARK = cn(
+  "grid size-6 place-items-center rounded-full bg-dots-fill text-dots-2xs leading-none font-dots-medium tabular-nums text-dots-secondary",
+  "group-data-[tone=done]/step:bg-dots-ink group-data-[tone=done]/step:text-white",
+  "group-data-[tone=working]/step:bg-dots-blue group-data-[tone=working]/step:text-white",
+  "group-data-[tone=working]/step:motion-safe:animate-dots-pulse",
+  "group-data-[tone=you]/step:bg-dots-attention group-data-[tone=you]/step:text-white",
+  "group-data-[tone=failed]/step:bg-critical/12 group-data-[tone=failed]/step:text-critical",
+  "group-data-[tone=skipped]/step:bg-transparent group-data-[tone=skipped]/step:inset-ring group-data-[tone=skipped]/step:inset-ring-dots-border-heavy"
+);
+// The name's 22px line sits in the mark's 24px with a pixel above and below.
+const STEP_TITLE = dotsText(
+  "item",
+  cn(
+    "flex flex-wrap items-baseline gap-x-2 py-px",
+    "group-data-[tone=todo]/step:text-dots-secondary group-data-[tone=skipped]/step:text-dots-secondary"
+  )
+);
+const STEP_STATE = dotsText(
+  "overline",
+  "group-data-[tone=you]/step:text-dots-attention group-data-[tone=failed]/step:text-critical"
+);
 /** you: waits on the person. working: Harper is on it, or between two steps. */
 type StepTone = "done" | "skipped" | "failed" | "you" | "working" | "todo";
 
@@ -89,7 +120,6 @@ export default function CareerDotsApplicationSteps({
 
   return (
     <ol
-      className="career-dots-detail-steps"
       aria-label={t("career.dots.detail.steps.label", "Harper의 지원 단계")}
     >
       {application.steps.map((step, index) => {
@@ -97,24 +127,24 @@ export default function CareerDotsApplicationSteps({
         // The step that carries the line needs no state word: the line says it, and more exactly.
         const word = index === lineIndex ? null : toneWord(tone, t);
         return (
-          <li key={step.key} className="career-dots-detail-step" data-tone={tone}>
-            <span className="career-dots-detail-step-mark" aria-hidden>
+          <li key={step.key} className={STEP} data-tone={tone}>
+            <span className={STEP_MARK} aria-hidden>
               {tone === "done" ? (
-                <Check size={14} />
+                <DotsIcon icon={Check} variant="small" />
               ) : tone === "failed" ? (
-                <Cancel01 size={14} />
+                <DotsIcon icon={Cancel01} variant="small" />
               ) : (
                 index + 1
               )}
             </span>
-            <div className="career-dots-detail-step-text">
-              <p className="career-dots-detail-step-title">
+            <div>
+              <p className={STEP_TITLE}>
                 {stepLabel(step, t)}
-                {word ? <span className="career-dots-detail-step-state">{word}</span> : null}
+                {word ? <span className={STEP_STATE}>{word}</span> : null}
               </p>
               {index === lineIndex ? (
                 <p
-                  className="career-dots-detail-step-line"
+                  className={dotsText("description", "mt-0.5 break-keep data-critical:text-critical")}
                   data-critical={line.critical || undefined}
                   role="status"
                 >
@@ -122,11 +152,15 @@ export default function CareerDotsApplicationSteps({
                 </p>
               ) : null}
               {step.subSteps?.length ? (
-                <ul className="career-dots-detail-substeps">
+                <ul className="mt-1.5 grid gap-0.5">
                   {step.subSteps.map((sub, subIndex) => (
-                    <li key={`${sub.key}:${subIndex}`} data-state={sub.state}>
+                    <li
+                      key={`${sub.key}:${subIndex}`}
+                      className={dotsText("meta", "group/sub flex gap-2 data-[state=current]:text-dots-ink")}
+                      data-state={sub.state}
+                    >
                       {subStepLabel(sub, t)}
-                      <span>
+                      <span className="text-dots-tertiary group-data-[state=failed]/sub:text-critical">
                         {sub.state === "done"
                           ? t("career.dots.detail.steps.done", "완료")
                           : sub.state === "failed"

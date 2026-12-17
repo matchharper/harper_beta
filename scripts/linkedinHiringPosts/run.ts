@@ -14,7 +14,7 @@
  * cached under --out/cache. The model reads --today, so repeating a run on a later day costs nothing only when
  * it passes the first run's date.
  *
- *   DECISIONS_MODEL=gpt-6-luna DECISIONS_FALLBACK_MODEL= pnpm exec tsx --env-file=.env.local \
+ *   pnpm exec tsx --env-file=.env.local \
  *     --tsconfig scripts/tsconfig.json scripts/linkedinHiringPosts/run.ts --out ../outputs/linkedin-hiring-posts
  *     [--queries <file>] [--today YYYY-MM-DD] [--days 30] [--max-treg-usd 0.25] [--max-pages 5]
  */

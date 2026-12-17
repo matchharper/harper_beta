@@ -22,7 +22,6 @@ function fixture(options: { blocked?: boolean; testOnly?: boolean; existing?: ob
     company_intro_candidates: options.candidateLink ? [{ id: "card", role_id: "role", role_fingerprint: "share-link:link" }] : [],
     company_workspace: { company_name: "Company", published_name: "Published" },
     talent_setting: { is_onboarding_done: true, profile_visibility: options.private ? "dont_share" : "open_to_matches",
-      get_internal_recommendation: !options.private,
       blocked_companies: options.blocked ? ["Company"] : [] },
     talent_users: { user_id: "talent", deleted_at: null, name: "Candidate", bio: "Public bio", headline: "Engineer",
       email: "PRIVATE_EMAIL", memory: "PRIVATE_MEMORY", location: "Seoul", profile_picture: null },

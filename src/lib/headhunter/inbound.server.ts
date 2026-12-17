@@ -105,12 +105,11 @@ export async function processHeadhunterEmailReply(ctx: Context): Promise<void> {
         await query("update public.headhunter_searches set contacts = $2 where id = $1", [target.desk.split("/")[1], JSON.stringify(next)]);
       }
     } else {
-      who = target.person.name;
-      // 다른 주소에서 답했으면 그 주소를 더한다. 다음 메일은 마지막으로 쓴 주소로 간다.
+      // 모르는 주소에서 온 답은 그 사람이 쓴 것인지 알 수 없다(메일을 전달받은 동료일 수 있다).
+      // 주소록에 더하지 않고, 누가 썼는지 그대로 적어 책상이 판단하게 한다. 다음 메일은 원래 주소로 간다.
       const emails: string[] = target.person.emails ?? [];
-      if (!emails.map((e) => e.toLowerCase()).includes(ctx.sender)) {
-        await query("update public.headhunter_people set emails = array_append(emails, $2) where id = $1", [target.desk.split("/")[1], ctx.sender]);
-      }
+      const onFile = emails.map((e) => e.toLowerCase()).includes(ctx.sender);
+      who = onFile ? target.person.name : `${name || ctx.sender} <${ctx.sender}>, writing from an address not on file for ${target.person.name}`;
     }
     await ingestHeadhunterMessage(query, {
       desk: target.desk, party, who, channel: "email", text, subject: ctx.subject.slice(0, 500), fromEmail: ctx.sender,

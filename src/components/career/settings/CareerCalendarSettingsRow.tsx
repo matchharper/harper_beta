@@ -12,7 +12,7 @@ import { Typography } from "@/components/ui/typography";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerCalendar } from "@/hooks/career/useCareerCalendar";
-import CareerProfileSourceCard from "./CareerProfileSourceCard";
+import CareerProfileSourceCard, { CareerProfileSourceCardCta } from "./CareerProfileSourceCard";
 import {
   readCalendarCallback,
   withoutCalendarCallback,
@@ -112,9 +112,7 @@ export function CareerCalendarSettingsRow() {
               {statusText}
             </Badge>
           ) : (
-            <span className="inline-flex rounded-md bg-primary px-2 py-1 text-[11px] font-medium leading-none text-neutral-00">
-              {statusText}
-            </span>
+            <CareerProfileSourceCardCta>{statusText}</CareerProfileSourceCardCta>
           )
         }
         onActivate={

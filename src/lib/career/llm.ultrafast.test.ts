@@ -10,6 +10,7 @@ import { toChatCompletionFromOpenAIResponse } from "@/lib/llm/responsesChatAdapt
 import { logLlmUsageToConsole } from "@/lib/llm/usageLogging";
 import {
   careerTextAssistantModelOptions,
+  careerTextChatModelRecord,
   readCareerSourceTextChatModel,
   resolveCareerTextChatModelForRequest,
 } from "./textChatModelConfig";
@@ -26,9 +27,7 @@ for (const preset of SOL_CHAT_PRESETS) {
       preset.id,
       true
     );
-    const restored = readCareerSourceTextChatModel({
-      careerTextChatModel: selected.model,
-    });
+    const restored = readCareerSourceTextChatModel(careerTextChatModelRecord(selected.model));
     assert.ok(restored);
     const { primaryModel, openAIResponsesReasoningEffort } =
       careerTextAssistantModelOptions(restored.model);

@@ -11,6 +11,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
 import { sqlLiteral } from "@/lib/sqlLiteral";
+import { normalizeFeedback } from "@/lib/career/opportunityFacts";
 import { formatLlmDateTime, formatLlmElapsed, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } from "../reengagementOpportunities";
 import { findClosedPostings } from "../matching/postingLiveness";
@@ -61,11 +62,12 @@ export async function readRecentRecommendations(admin: TalentAdminClient, userId
     const rows = await executeSql<Row>(admin, recentRecommendationsSql(userId), RECENT_RECOMMENDATIONS_SHOWN);
     return [
       ...rows.map(row => {
-        const reaction = row.feedback
-          ? `they marked it ${row.feedback}${row.feedback_reason ? ` ("${String(row.feedback_reason).replace(/\s+/g, " ").trim()}")` : ""}`
+        const feedback = normalizeFeedback(row.feedback);
+        const reaction = feedback
+          ? `they marked it ${feedback}${row.feedback_reason ? ` ("${String(row.feedback_reason).replace(/\s+/g, " ").trim()}")` : ""}`
           : "no reaction yet";
-        const stage = row.processed_stage ?? row.saved_stage;
-        return `${dated(row.recommended_at, now)}: ${roleLabel(row)}${row.role_id ? ` (role ${row.role_id})` : ""}; ${reaction}${stage ? `; stage ${stage}` : ""}.`;
+        const stages = [row.processed_stage ? `Harper-connected stage ${row.processed_stage}` : "", row.saved_stage ? `stage on their Career screen ${row.saved_stage}` : ""].filter(Boolean);
+        return `${dated(row.recommended_at, now)}: ${roleLabel(row)}${row.role_id ? ` (role ${row.role_id})` : ""}; ${[reaction, ...stages].join("; ")}.`;
       }),
       ...more(Number(rows[0]?.total ?? 0), rows.length, "earlier recommendations"),
     ];
@@ -241,8 +243,7 @@ export function periodicFactsSql(args: { userId: string; runId: string; schedule
       WHERE lower(btrim(b.name)) IN (lower(btrim(${alias}.company_name)),lower(btrim(coalesce(${alias}.published_name,''))),${alias}.company_workspace_id::text))`;
   return `
   WITH setting AS (
-    SELECT s.status,s.get_external_recommendation,s.get_internal_recommendation,s.profile_visibility,
-      s.periodic_interval_days,s.recommendation_batch_size,s.engagement_types,s.blocked_companies
+    SELECT s.status,s.profile_visibility,s.engagement_types,s.blocked_companies
     FROM public.talent_setting s WHERE s.user_id=${owner}
   ), schedule AS (
     SELECT s.id,s.interval_days,s.status FROM public.talent_agent_schedules s
@@ -432,13 +433,11 @@ function connectedNoAnswer(row: Row, refs: string, now: Date) {
 
 function settingFacts(setting: Row | null, schedule: Row | null, everyDays: number | null) {
   if (!setting) return ["Their settings could not be read."];
-  const internal = setting.get_internal_recommendation !== false && setting.profile_visibility !== "dont_share";
   const types = Array.isArray(setting.engagement_types) ? setting.engagement_types.filter(Boolean) : [];
   const blockedCompanies = Array.isArray(setting.blocked_companies) ? setting.blocked_companies.filter(Boolean) : [];
   return [
-    `Contact setting: ${setting.status ?? "active"}.`,
-    `External opportunity recommendations: ${setting.get_external_recommendation === false ? "off" : "on"}.`,
-    `Harper-connected opportunities (companies hiring through Harper): ${internal ? "on" : "off"}.`,
+    `Job search: ${setting.status ?? "active"}.`,
+    `Profile sharing with companies hiring through Harper: ${setting.profile_visibility ?? "exceptional_only"}.`,
     everyDays ? `This run comes every ${everyDays} days${schedule?.status && schedule.status !== "active" ? `; the reservation is ${schedule.status}` : ""}.` : "",
     types.length ? `Kinds of work they are open to: ${types.join(", ")}.` : "",
     blockedCompanies.length ? `Companies they blocked: ${blockedCompanies.join(", ")}.` : "",
@@ -479,8 +478,8 @@ export async function buildPeriodicRunInput(args: {
       heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
       onFacts: (facts) => { candidateFacts = facts; },
       ...(deps.closedPostings ? { findClosed: roles => deps.closedPostings!(args.admin, roles) } : {}),
-      // Postings that went up since the candidates were scored: searched and scored as the run begins, unless they turned public postings off.
-      ...(deps.recentPostings && core.setting?.get_external_recommendation !== false && core.setting?.status !== "stopped"
+      // Postings that went up since the candidates were scored: searched and scored as the run begins.
+      ...(deps.recentPostings
         ? { recent: matchingId => deps.recentPostings!({ admin: args.admin, userId: args.userId, matchingId, backgroundRunId: args.run.id }) } : {}) })
       .catch(() => "Saved search results could not be read for this run. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     signalWorkspaceIds.length

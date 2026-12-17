@@ -80,10 +80,9 @@ const IMPACT_LEVELS = new Set<TalentActivityImpactLevel>([
 
 const PREFERENCE_FIELD_LABELS: Record<string, string> = {
   engagementTypes: "engagement types",
-  getExternalRecommendation: "external recommendations",
-  getInternalRecommendation: "internal recommendations",
+  periodicContact: "Harper's periodic run",
+  periodicEveryDays: "periodic run interval",
   profileVisibility: "profile visibility",
-  recommendationBatchSize: "recommendation batch size",
 };
 
 const HIDDEN_TALENT_SETTING_SUMMARY_PATTERNS = [
@@ -159,16 +158,13 @@ function formatPreferenceActivityValue(field: string, value: unknown) {
   if (field === "engagementTypes") {
     return formatLabeledArray(getTalentEngagementLabels(value), value);
   }
-  if (field === "recommendationBatchSize") {
-    const formatted = formatActivityValue(value);
-    return formatted === "none" ? formatted : `${formatted} opportunities`;
+  if (field === "periodicContact") {
+    if (value === true) return "on";
+    if (value === false) return "paused";
   }
-  if (
-    field === "getExternalRecommendation" ||
-    field === "getInternalRecommendation"
-  ) {
-    if (value === true) return "enabled";
-    if (value === false) return "disabled";
+  if (field === "periodicEveryDays") {
+    const formatted = formatActivityValue(value);
+    return formatted === "none" ? formatted : `every ${formatted} days`;
   }
   return formatActivityValue(value);
 }
@@ -203,9 +199,7 @@ export function compactActivityChanges(
   changes: readonly TalentActivityChange[]
 ) {
   return changes.filter(
-    (change) =>
-      change.field !== "periodicIntervalDays" &&
-      !isSameActivityValue(change.from, change.to)
+    (change) => !isSameActivityValue(change.from, change.to)
   );
 }
 
@@ -268,10 +262,9 @@ export function getPreferenceActivityImpact(
 ): TalentActivityImpactLevel {
   const highImpactFields = new Set([
     "engagementTypes",
-    "getExternalRecommendation",
-    "getInternalRecommendation",
+    "periodicContact",
+    "periodicEveryDays",
     "profileVisibility",
-    "recommendationBatchSize",
   ]);
   return changes.some((change) => highImpactFields.has(change.field))
     ? "high"

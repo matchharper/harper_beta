@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { SmilePlus } from "lucide-react";
+import { SmilePlus } from "@/components/animate-ui/icons/hugeicons/smile-plus";
 import { Check } from "@/components/animate-ui/icons/hugeicons/check";
 import { Copy01 } from "@/components/animate-ui/icons/hugeicons/copy-01";
 import { Delete02 } from "@/components/animate-ui/icons/hugeicons/delete-02";
@@ -37,6 +37,10 @@ import {
   CAREER_REACTION_EMOJI_GROUPS,
   type CareerReactionEmojiGroupId,
 } from "./careerReactionEmoji";
+import { DotsIcon } from "../dots/DotsIcon";
+import { DOTS_CHAT } from "../dots/dotsChat";
+import { dotsText } from "../dots/DotsText";
+import { dotsIconButton } from "../dots/dotsStyles";
 
 /** The day is already named by the timeline's date dividers: the menu gives the time alone (오후 6:58). */
 const clock = {
@@ -51,6 +55,71 @@ const clock = {
     hour12: true,
   }),
 };
+
+/**
+ * The three buttons stand beside the message's last bubble, 8px out and 9px above its bottom edge, at its right
+ * for Harper and its left for the person, so they hold no row of their own. Every bubble names the anchor
+ * (DOTS_CHAT.bubble) and the row scopes it, so the last one is followed. A row with no bubble, or a browser without
+ * anchor positioning, keeps them at the row's far end.
+ */
+const ACTIONS_PLACE = {
+  base: "absolute bottom-[9px] z-1 items-center transition-opacity duration-(--career-dots-fast) ease-dots",
+  assistant: cn(
+    "right-0",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:[position-anchor:--career-dots-bubble]",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:bottom-[calc(anchor(bottom)+9px)]",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:right-auto",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:left-[calc(anchor(right)+8px)]"
+  ),
+  user: cn(
+    "left-0",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:[position-anchor:--career-dots-bubble]",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:bottom-[calc(anchor(bottom)+9px)]",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:left-auto",
+    "anchored:group-has-[[data-chat-message-bubble]]/message:right-[calc(anchor(left)+8px)]"
+  ),
+};
+
+/**
+ * The menu: a white sheet with the time, a row of emoji, then the actions. From the react button it is the row of
+ * emoji alone, a pill; behind "+" it is the grid.
+ */
+const MENU = cn(
+  "min-w-[220px] select-none rounded-dots-card bg-white p-1.5 text-dots-ink shadow-dots-2",
+  "origin-(--radix-popover-content-transform-origin)",
+  "data-[view=reactions]:min-w-0 data-[view=reactions]:rounded-full data-[view=reactions]:px-1.5 data-[view=reactions]:py-1",
+  "data-[view=picker]:py-1 data-[view=picker]:pr-1 data-[view=picker]:pl-2"
+);
+
+/**
+ * One emoji to react with (or the "+" that opens the grid): a 36px disc that fills and grows under the pointer and
+ * stays filled while it is the message's reaction. `!` on the transition: theme A's rule for every button sits
+ * outside Tailwind's layer.
+ */
+const EMOJI_BUTTON = cn(
+  "grid size-9 flex-none place-items-center rounded-full text-[20px]",
+  DOTS_CHAT.emoji,
+  "!transition-[background-color,scale] !duration-(--career-dots-fast) !ease-dots motion-reduce:!transition-none",
+  "hover:scale-112 hover:bg-dots-fill active:scale-94 motion-reduce:hover:scale-100",
+  "aria-pressed:bg-dots-fill-strong aria-pressed:hover:bg-dots-fill-strong",
+  "focus-visible:bg-dots-fill focus-visible:outline-none"
+);
+
+/**
+ * A row of the menu: its icon in the quieter ink, a delete that turns red and asks once more. `!` on the
+ * transition as above.
+ */
+const MENU_ITEM = dotsText(
+  "body-line",
+  cn(
+    "flex h-10 w-full items-center gap-3 rounded-menu-item px-2.5 text-left",
+    "!transition-[background-color] !duration-(--career-dots-fast) !ease-dots",
+    "[&>svg]:text-dots-secondary not-disabled:hover:bg-dots-fill focus-visible:bg-dots-fill focus-visible:outline-none",
+    "disabled:opacity-50",
+    "data-[tone=critical]:text-critical data-[tone=critical]:[&>svg]:text-critical",
+    "data-armed:bg-critical/8 data-armed:not-disabled:hover:bg-critical/12"
+  )
+);
 
 /** What is open: the whole menu, the emoji row alone (from the react button), or the emoji grid behind "+". */
 type MenuState = {
@@ -257,7 +326,8 @@ export function CareerDotsMessageActions({
     <BareButton
       key={emoji}
       type="button"
-      className="career-dots-emoji-button"
+      className={EMOJI_BUTTON}
+      data-career-emoji=""
       aria-pressed={reaction === emoji}
       onClick={() => react(emoji)}
     >
@@ -272,7 +342,9 @@ export function CareerDotsMessageActions({
         data-career-message-actions="true"
         data-career-message-actions-open={open ? "true" : undefined}
         className={cn(
-          "career-dots-message-actions hidden md:flex",
+          "hidden md:flex",
+          ACTIONS_PLACE.base,
+          isUser ? ACTIONS_PLACE.user : ACTIONS_PLACE.assistant,
           open
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
@@ -282,7 +354,7 @@ export function CareerDotsMessageActions({
           <BareButton
             ref={reactButtonRef}
             type="button"
-            className="career-dots-icon-button career-dots-message-action"
+            className={dotsIconButton({ size: "sm" })}
             aria-label={reactLabel}
             aria-haspopup="dialog"
             aria-expanded={menu?.from === "react"}
@@ -290,22 +362,22 @@ export function CareerDotsMessageActions({
             title={reactLabel}
             onClick={toggle("react")}
           >
-            <SmilePlus size={18} aria-hidden="true" />
+            <DotsIcon icon={SmilePlus} variant="control" />
           </BareButton>
         ) : null}
         <BareButton
           type="button"
-          className="career-dots-icon-button career-dots-message-action"
+          className={dotsIconButton({ size: "sm" })}
           aria-label={replyLabel}
           title={replyLabel}
           onClick={reply}
         >
-          <Reply size={18} />
+          <DotsIcon icon={Reply} variant="control" />
         </BareButton>
         <BareButton
           ref={moreButtonRef}
           type="button"
-          className="career-dots-icon-button career-dots-message-action"
+          className={dotsIconButton({ size: "sm" })}
           aria-label={moreLabel}
           aria-haspopup="dialog"
           aria-expanded={menu?.from === "more"}
@@ -313,7 +385,7 @@ export function CareerDotsMessageActions({
           title={moreLabel}
           onClick={toggle("more")}
         >
-          <MoreHorizontal size={18} />
+          <DotsIcon icon={MoreHorizontal} variant="control" />
         </BareButton>
       </div>
       <Popover
@@ -342,7 +414,8 @@ export function CareerDotsMessageActions({
               sideOffset={6}
               collisionPadding={8}
               aria-label={t("career.dots.chat.message_menu", "메시지 메뉴")}
-              className="career-dots-message-menu"
+              className={MENU}
+              data-career-message-menu=""
               data-view={menu.view}
               // A right-click leaves the keyboard where it was; a button hands it to the menu.
               onOpenAutoFocus={(event) => {
@@ -384,14 +457,14 @@ export function CareerDotsMessageActions({
                       "career.dots.chat.emoji_picker",
                       "이모지 고르기"
                     )}
-                    className="career-dots-emoji-picker"
+                    className="max-h-[324px] overflow-y-auto overscroll-contain pr-1 scrollbar-thin"
                   >
                     {CAREER_REACTION_EMOJI_GROUPS.map((group) => (
                       <section key={group.id}>
-                        <h3 className="career-dots-emoji-picker-label">
+                        <h3 className={dotsText("overline", "px-1.5 pt-2 pb-1")}>
                           {groupLabel[group.id]}
                         </h3>
-                        <div className="career-dots-emoji-grid">
+                        <div className="grid grid-cols-[repeat(8,36px)] gap-0.5">
                           {group.emoji.map(emojiButton)}
                         </div>
                       </section>
@@ -400,7 +473,12 @@ export function CareerDotsMessageActions({
                 ) : (
                   <>
                     {menu.view === "menu" ? (
-                      <div className="career-dots-message-menu-time">
+                      <div
+                        className={dotsText(
+                          "caption",
+                          "flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 tabular-nums"
+                        )}
+                      >
                         <time dateTime={message.createdAt || undefined}>
                           {timeLabel}
                         </time>
@@ -411,51 +489,56 @@ export function CareerDotsMessageActions({
                       <div
                         role="group"
                         aria-label={reactLabel}
-                        className="career-dots-emoji-row"
+                        data-career-emoji-row=""
+                        className={cn(
+                          "flex items-center gap-0.5",
+                          menu.view === "menu" &&
+                            "mb-1.5 border-b border-dots-border px-0.5 pt-0.5 pb-1.5"
+                        )}
                       >
                         {CAREER_QUICK_REACTIONS.map(emojiButton)}
                         <BareButton
                           type="button"
-                          className="career-dots-emoji-button"
+                          className={EMOJI_BUTTON}
                           aria-label={t(
                             "career.dots.chat.emoji_more",
                             "다른 이모지 고르기"
                           )}
                           onClick={() => setMenu({ ...menu, view: "picker" })}
                         >
-                          <PlusSign size={18} />
+                          <DotsIcon icon={PlusSign} variant="control" />
                         </BareButton>
                       </div>
                     ) : null}
                     {menu.view === "menu" ? (
                       <div
                         role="menu"
-                        className="career-dots-message-menu-items"
+                        className="flex flex-col"
                         onKeyDown={moveThroughMenu}
                       >
                         <BareButton
                           type="button"
                           role="menuitem"
-                          className="career-dots-message-menu-item"
+                          className={MENU_ITEM}
                           onClick={reply}
                         >
-                          <Reply size={18} />
+                          <DotsIcon icon={Reply} variant="control" />
                           {replyLabel}
                         </BareButton>
                         <BareButton
                           type="button"
                           role="menuitem"
-                          className="career-dots-message-menu-item"
+                          className={MENU_ITEM}
                           onClick={() => void copy()}
                         >
-                          <Copy01 size={18} />
+                          <DotsIcon icon={Copy01} variant="control" />
                           {t("career.profile.documents.copy_content", "복사")}
                         </BareButton>
                         {onDelete ? (
                           <BareButton
                             type="button"
                             role="menuitem"
-                            className="career-dots-message-menu-item"
+                            className={MENU_ITEM}
                             data-tone="critical"
                             data-armed={deleteArmed ? "true" : undefined}
                             aria-label={
@@ -470,9 +553,9 @@ export function CareerDotsMessageActions({
                             onClick={() => void onDelete()}
                           >
                             {deleting ? null : deleteArmed ? (
-                              <Check size={18} />
+                              <DotsIcon icon={Check} variant="control" />
                             ) : (
-                              <Delete02 size={18} />
+                              <DotsIcon icon={Delete02} variant="control" />
                             )}
                             {deleteArmed
                               ? t(

@@ -112,7 +112,7 @@ const PLAN_B6: Record<string, string[]> = {
   upsert_opportunities: ["upsert_opportunities", "update_recommended_opportunity_feedback", "apply_to_internal_role"],
   read_companies: ["read_companies"], upsert_company: ["upsert_company"], save_job_posting: ["save_job_posting"],
   update_profile: ["update_talent_profile"], upsert_document: ["upsert_document"],
-  update_settings: ["update_setting", "update_language_setting"],
+  update_settings: ["update_language_setting"],
   follow_company: ["follow_company"],
 };
 

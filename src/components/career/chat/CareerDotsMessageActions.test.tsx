@@ -142,9 +142,9 @@ test("theme B: react, reply and more beside the bubble, the same menu on right-c
     assert.ok(element);
     return act(async () => element.click());
   };
-  const menu = () => doc.querySelector<HTMLElement>(".career-dots-message-menu");
+  const menu = () => doc.querySelector<HTMLElement>("[data-career-message-menu]");
   const emoji = (value: string) =>
-    [...(menu()?.querySelectorAll<HTMLButtonElement>(".career-dots-emoji-button") ?? [])].find(
+    [...(menu()?.querySelectorAll<HTMLButtonElement>("[data-career-emoji]") ?? [])].find(
       (item) => item.textContent === value
     );
   const menuItems = () =>
@@ -170,7 +170,7 @@ test("theme B: react, reply and more beside the bubble, the same menu on right-c
     assert.equal(actions.getAttribute("data-career-message-actions-open"), "true");
     assert.match(menu()?.querySelector("time")?.textContent ?? "", /^오(전|후) \d{1,2}:\d{2}$/);
     assert.deepEqual(
-      [...menu()!.querySelectorAll(".career-dots-emoji-row button")].map((item) => item.textContent),
+      [...menu()!.querySelectorAll("[data-career-emoji-row] button")].map((item) => item.textContent),
       ["👍", "❤️", "😂", "😮", "😢", "🙏", ""]
     );
     assert.deepEqual(menuItems().map((item) => item.textContent), ["답장하기", "복사", "삭제"]);
@@ -199,7 +199,7 @@ test("theme B: react, reply and more beside the bubble, the same menu on right-c
     await click(button("반응 남기기"));
     await click(button("다른 이모지 고르기"));
     assert.equal(menu()?.getAttribute("data-view"), "picker");
-    assert.equal(menu()?.querySelectorAll(".career-dots-emoji-button").length, 80);
+    assert.equal(menu()?.querySelectorAll("[data-career-emoji]").length, 80);
     assert.deepEqual(
       [...menu()!.querySelectorAll("h3")].map((item) => item.textContent),
       ["표정", "손짓", "마음과 기호", "축하와 일"]

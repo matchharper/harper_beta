@@ -209,7 +209,6 @@ async function main() {
             timeZone: "Asia/Seoul",
             currentPreferences: {
               preferredLocale: "ko",
-              getExternalRecommendation: true,
               profileVisibility: "open_to_matches",
               talentSettingStatus: "active",
             },

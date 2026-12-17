@@ -12,12 +12,18 @@ import { RECENT_POSTING_OPERATION } from "../matching/recentPostingOperation";
 import { formatDay, formatTime } from "./paths";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { seniorityText } from "@/lib/companyRoles/seniority";
+import { companyStandingFacts, rankByCompany, readCompanyStanding, type CompanyStanding } from "../matching/companyStanding";
 
 type Row = Record<string, any>;
 export type PoolStanding = "open" | "recommended" | "closed";
 /** Which option a line is, for readers that add to it (matching/candidatePool's option lines). */
 export type PoolOptionRef = { roleId: string | null; companyWorkspaceId: string | null; number: number; score: number | null; angles: string[]; companyName: string };
-export type PoolOption = { text: string; companyWorkspaceId: string | null; standing: PoolStanding; ref?: PoolOptionRef };
+export type PoolOption = { text: string; companyWorkspaceId: string | null; standing: PoolStanding; ref?: PoolOptionRef;
+  /**
+   * For an option not yet recommended, listed one company per entry: a line on the company's place in the list and its
+   * other options not yet recommended (companyStanding.ts). It follows whatever detail the option shows.
+   */
+  company?: string };
 
 /** PostgREST returns at most 1,000 rows a request; a search can hold more options than that. */
 const PAGE = 1000;
@@ -71,6 +77,8 @@ const POOL_COLUMNS = "number,role_id,company_workspace_id,latest_score,angles,up
 const HEAD_COLUMNS = POOL_COLUMNS.replace("role:company_roles(role_id,name,", "role:company_roles(role_id,name,summary,");
 /** The best options come back on their own small page, so what follows from them can start before the rest arrives. */
 const HEAD = 100;
+/** The best options read when the first page settles too few companies for a request for more (readLeadingOpenOptions). */
+const WIDE_HEAD = 1000;
 
 /**
  * Every option of a search in score order. The count comes back before the first full page, so the other pages are
@@ -157,11 +165,42 @@ function optionBuilder(admin: TalentAdminClient, args: { userId: string; timeZon
   });
 }
 
+/** An option's own lines followed by its company line, when it has one. */
+export function optionText(option: PoolOption) {
+  return option.company ? `${option.text}\n${option.company}` : option.text;
+}
+
+/**
+ * Options not yet recommended, one entry per company: the company's best option, ordered by its score times the
+ * company's weight (companyStanding.ts), with the company's other options named on its company line.
+ * `settledBelow`: when only the pool's best rows were read, the lowest score among them. An entry whose weighted score
+ * is below it could still be passed by a company outside those rows, so the entries stop before the first such one.
+ */
+export function byCompany(open: readonly PoolOption[], standing: ReadonlyMap<string, CompanyStanding>, now: Date, settledBelow?: number | null) {
+  const groups = rankByCompany(open, { company: option => option.companyWorkspaceId, score: option => option.ref?.score ?? null }, standing, now);
+  const firstUnsettled = settledBelow === undefined || settledBelow === null ? -1
+    : groups.findIndex(group => group.adjusted === null || group.adjusted < settledBelow);
+  return (firstUnsettled < 0 ? groups : groups.slice(0, firstUnsettled)).map(({ lead, more, weight }) => {
+    const facts = companyStandingFacts(lead.companyWorkspaceId ? standing.get(lead.companyWorkspaceId) : undefined, weight);
+    // The company's name is on the entry's own line; the other options leave it out.
+    const others = more.map(option => {
+      const line = option.text.split("\n")[0];
+      const name = option.ref?.companyName || "?";
+      const prefix = /^\[\d+\] /.exec(line)?.[0] ?? "";
+      const own = line.startsWith(`${prefix}${name} · `) ? prefix + line.slice(prefix.length + name.length + 3) : line;
+      // Its number, title and score are enough here; the rest is on its own entry when it leads.
+      return own.replace(/ · scored .*$/, "");
+    }).join("; ");
+    const line = [facts, others ? `Other options here: ${others}` : ""].filter(Boolean).join(" ");
+    return line ? { ...lead, company: line } : lead;
+  });
+}
+
 /** The first page of a pool alone, in score order. */
-async function readPoolHead(admin: TalentAdminClient, args: { userId: string; matchingId: string }) {
+async function readPoolHead(admin: TalentAdminClient, args: { userId: string; matchingId: string }, size = HEAD) {
   const { data, error } = await db(admin, "talent_matching_candidates").select(HEAD_COLUMNS)
     .eq("matching_id", args.matchingId).eq("talent_id", args.userId)
-    .order("latest_score", { ascending: false, nullsFirst: false }).order("number").range(0, HEAD - 1);
+    .order("latest_score", { ascending: false, nullsFirst: false }).order("number").range(0, size - 1);
   if (error) throw new Error(error.message);
   return (data ?? []) as Row[];
 }
@@ -171,8 +210,22 @@ async function readPoolHead(admin: TalentAdminClient, args: { userId: string; ma
  * candidates.md's "not yet recommended" part, for a request whose work is known to be bringing more.
  */
 export async function readLeadingOpenOptions(admin: TalentAdminClient, args: { userId: string; matchingId: string; timeZone: string; count: number; locale?: string | null }) {
-  const [rows, build] = await Promise.all([readPoolHead(admin, args), optionBuilder(admin, args, Date.now())]);
-  return rows.map(build).filter(item => item.option.standing === "open").slice(0, args.count).map(item => item.option);
+  const now = Date.now();
+  const [rows, build, standing] = await Promise.all([readPoolHead(admin, args), optionBuilder(admin, args, now), readCompanyStanding(admin, args.userId)]);
+  const settle = (page: readonly Row[], size: number) =>
+    byCompany(page.map(build).filter(item => item.option.standing === "open").map(item => item.option), standing, new Date(now), headFloor(page, size));
+  const first = settle(rows, HEAD);
+  if (first.length >= args.count || rows.length < HEAD) return first.slice(0, args.count);
+  // A few companies with many options can fill the first page; a wider page settles more companies.
+  const wider = await readPoolHead(admin, args, WIDE_HEAD);
+  return settle(wider, WIDE_HEAD).slice(0, args.count);
+}
+
+/** The lowest score of a first page that is not the whole pool: what lies past it scores no higher. */
+function headFloor(rows: readonly Row[], size = HEAD) {
+  if (rows.length < size) return null;
+  const scores = rows.map(row => Number(row.latest_score)).filter(Number.isFinite);
+  return scores.length ? Math.min(...scores) : null;
 }
 
 /**
@@ -180,7 +233,7 @@ export async function readLeadingOpenOptions(admin: TalentAdminClient, args: { u
  * facts, what has passed between the person and the company), in place of its own short detail line.
  */
 export function withOptionDetails(option: PoolOption, details: readonly string[]) {
-  return details.length ? [option.text.split("\n")[0], ...details].join("\n") : option.text;
+  return details.length ? [option.text.split("\n")[0], ...details, ...option.company ? [option.company] : []].join("\n") : optionText(option);
 }
 
 export async function readCandidatePool(admin: TalentAdminClient, args: {
@@ -189,35 +242,39 @@ export async function readCandidatePool(admin: TalentAdminClient, args: {
   timeZone: string;
   locale?: string | null;
   /**
-   * Hears the first `count` options not yet recommended as soon as the first page settles them (fewer when the pool
-   * has fewer), so work on them can start while the rest loads. Not called when the first page cannot settle them.
+   * Hears the first entries not yet recommended (at most `count`) that the first page settles, so work on them can
+   * start while the rest loads. They are the start of the final list; not called when the first page settles none.
    */
   leadingOpen?: { count: number; found: (options: PoolOption[]) => void };
 }) {
   const now = Date.now();
   const { head, rows } = readPool(admin, args);
   const context = optionBuilder(admin, args, now);
+  const standingRead = readCompanyStanding(admin, args.userId);
   if (args.leadingOpen) {
     const { count, found } = args.leadingOpen;
-    // The pool is in score order and the first page is its start, so the first `count` open options of the
-    // first page are those of the whole pool once it holds that many, or once it is the whole pool.
-    Promise.all([head, context]).then(([first, build]) => {
-      const open = first.map(build).filter(item => item.option.standing === "open").map(item => item.option);
-      if (open.length >= count || first.length < HEAD) found(open.slice(0, count));
+    // The pool is in score order and the first page is its start, so the first `count` entries the first page
+    // settles are those of the whole pool once it settles that many, or once it is the whole pool.
+    Promise.all([head, context, standingRead]).then(([first, build, standing]) => {
+      const open = byCompany(first.map(build).filter(item => item.option.standing === "open").map(item => item.option), standing, new Date(now), headFloor(first));
+      // What the first page settles can be fewer than `count` when a few companies fill it; those start early anyway.
+      if (open.length) found(open.slice(0, count));
     }).catch(() => undefined);
   }
-  const [pool, build] = await Promise.all([rows, context]);
+  standingRead.catch(() => undefined);
+  const [pool, build, standing] = await Promise.all([rows, context, standingRead]);
   const options = pool.map(build);
   const recommendedFirst = options.filter(item => item.option.standing === "recommended")
     .sort((a, b) => String(b.recommendedAt ?? "").localeCompare(String(a.recommendedAt ?? "")));
   return {
     total: pool.length,
-    // Not yet recommended keeps the pool's score order; recommended goes newest first; closed ones come last.
+    // Not yet recommended goes one company per entry (byCompany); recommended goes newest first; closed ones come last.
+    /** Options not yet recommended, the companies' other options included. */
+    openOptions: options.filter(item => item.option.standing === "open").length,
     options: [
-      ...options.filter(item => item.option.standing === "open"),
-      ...recommendedFirst,
-      ...options.filter(item => item.option.standing === "closed"),
-    ].map(item => item.option),
+      ...byCompany(options.filter(item => item.option.standing === "open").map(item => item.option), standing, new Date(now)),
+      ...[...recommendedFirst, ...options.filter(item => item.option.standing === "closed")].map(item => item.option),
+    ],
   };
 }
 

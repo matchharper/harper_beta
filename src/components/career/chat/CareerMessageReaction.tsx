@@ -2,7 +2,31 @@ import { useState, type AnimationEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BareButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
+import { cn } from "@/lib/utils";
+import { DOTS_CHAT } from "../dots/dotsChat";
 import { DOTS_DURATION, DOTS_EASE_OUT, dotsPop } from "../dots/motion";
+
+/**
+ * The pill: white on the lightest shadow, the emoji at 15px. It grows a little under the pointer and gives under a
+ * press. `!` on the transition: theme A's rule for every button sits outside Tailwind's layer.
+ */
+const PILL = cn(
+  "grid h-[26px] min-w-9 place-items-center rounded-full bg-white px-[9px] text-[15px] shadow-dots-1",
+  DOTS_CHAT.emoji,
+  "!transition-[scale] !duration-(--career-dots-fast) !ease-dots motion-reduce:!transition-none",
+  "not-disabled:cursor-pointer not-disabled:hover:scale-106 not-disabled:active:scale-94 motion-reduce:hover:scale-100"
+);
+
+/** Three small copies float up from the pill, each its own way, a beat after the one before. */
+const FLOAT = cn(
+  "absolute bottom-[60%] left-1/2 opacity-0 animate-dots-reaction-float",
+  DOTS_CHAT.emoji
+);
+const FLOATS = [
+  "text-[13px] [--career-dots-float-x:-16px] [--career-dots-float-y:-32px] [--career-dots-float-turn:-14deg]",
+  "text-[15px] [animation-delay:40ms] [--career-dots-float-x:3px] [--career-dots-float-y:-44px] [--career-dots-float-turn:6deg]",
+  "text-[11px] [animation-delay:80ms] [--career-dots-float-x:18px] [--career-dots-float-y:-28px] [--career-dots-float-turn:16deg]",
+];
 
 /**
  * Theme B: the person's reaction to a message, a small white pill over the bubble's bottom edge (Harper's at the
@@ -36,7 +60,7 @@ export function CareerMessageReaction({
         <motion.span
           key={reaction}
           data-career-message-reaction={isUser ? "user" : "assistant"}
-          className="career-dots-reaction"
+          className={cn("absolute -bottom-[13px] z-1 block", isUser ? "left-3" : "right-3")}
           initial={reducedMotion ? false : { opacity: 0, scale: 0.4 }}
           animate={{ opacity: 1, scale: 1, transition: dotsPop }}
           exit={{
@@ -47,7 +71,8 @@ export function CareerMessageReaction({
         >
           <BareButton
             type="button"
-            className="career-dots-reaction-pill"
+            className={PILL}
+            data-career-reaction-pill=""
             aria-label={`${reaction} ${t("career.dots.chat.reaction_remove", "반응 지우기")}`}
             disabled={!onRemove}
             onClick={onRemove}
@@ -58,12 +83,15 @@ export function CareerMessageReaction({
             <span
               key={burst}
               aria-hidden="true"
-              className="career-dots-reaction-burst"
+              className="pointer-events-none absolute inset-0 motion-reduce:hidden"
+              data-career-reaction-burst=""
               onAnimationEnd={endBurst}
             >
-              <span>{reaction}</span>
-              <span>{reaction}</span>
-              <span>{reaction}</span>
+              {FLOATS.map((float) => (
+                <span key={float} className={cn(FLOAT, float)}>
+                  {reaction}
+                </span>
+              ))}
             </span>
           ) : null}
         </motion.span>

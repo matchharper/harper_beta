@@ -204,17 +204,24 @@ async function previousReadCandidatePool(admin: TalentAdminClient, args: { userI
     ].filter(Boolean).join(" · ");
     const detail = role ? [role.location_text, role.posted_at ? `posted ${String(role.posted_at).slice(0, 10)}` : "", payText(role)]
       .filter(Boolean).join(" · ") : "";
-    return { option: { text: detail ? `${head}\n${detail}` : head, companyWorkspaceId: companyId, standing: standing as "open" | "recommended" | "closed" }, recommendedAt };
+    const scored = row.latest_score !== null && Number.isFinite(Number(row.latest_score)) ? Number(row.latest_score) : null;
+    return { option: { text: detail ? `${head}\n${detail}` : head, companyWorkspaceId: companyId, standing: standing as "open" | "recommended" | "closed",
+      ref: { score: scored, companyName: String((companyId && nameOf.get(companyId)) || "") } as never }, recommendedAt };
   });
   const recommendedFirst = options.filter(item => item.option.standing === "recommended")
     .sort((a, b) => String(b.recommendedAt ?? "").localeCompare(String(a.recommendedAt ?? "")));
+  // Not yet recommended goes one company per entry, by the same rule as the reader (companyStanding.ts).
+  const [{ byCompany }, { readCompanyStanding }] = await Promise.all([candidates, import("../matching/companyStanding")]);
+  const standingOf = await readCompanyStanding(admin, args.userId);
+  const strip = <T extends { ref?: unknown }>({ ref: _ref, ...option }: T) => option;
   return {
     total: pool.length,
+    openOptions: options.filter(item => item.option.standing === "open").length,
     options: [
-      ...options.filter(item => item.option.standing === "open"),
-      ...recommendedFirst,
-      ...options.filter(item => item.option.standing === "closed"),
-    ].map(item => item.option),
+      ...byCompany(options.filter(item => item.option.standing === "open").map(item => item.option), standingOf, new Date(now)),
+      ...recommendedFirst.map(item => item.option),
+      ...options.filter(item => item.option.standing === "closed").map(item => item.option),
+    ].map(strip),
   };
 }
 
@@ -304,7 +311,7 @@ async function reads(tables: Record<string, Row[]>, poolOptions: WorkspaceDeps["
     poolOptionDetails: async (_admin, args) => {
       const heads = args.options.map(option => option.text.split("\n")[0]);
       cardCalls.push({ ids: heads, startedAt: fake.tick() });
-      return heads.map((head, index) => index % 4 === 3 ? [] : [`Posting: what ${head.slice(0, 12)} is`, `Company facts for ${head.slice(-6)}`]);
+      return heads.map(head => Number(/^\[(\d+)\]/.exec(head)?.[1]) % 4 === 3 ? [] : [`Posting: what ${head.slice(0, 12)} is`, `Company facts for ${head.slice(-6)}`]);
     },
     ...(poolOptions ? { poolOptions } : {}),
   };
@@ -323,7 +330,7 @@ test("every window of candidates.md is the text the previous reader gave", async
   const after = await reads(tables, undefined, WINDOWS);
   for (const [index, window] of WINDOWS.entries()) assert.equal(after.texts[index], before.texts[index], `window ${JSON.stringify(window)}`);
   assert.match(after.texts[0], /^goals\/seoul-ai-roles--00000000\/candidates\.md · updated .* · read-only\nlines 1–100 of [\d,]+ · [\d,]+ of [\d,]+ tokens · next offset 101\n/);
-  assert.match(after.texts[0], /2,350 options evaluated: [\d,]+ not yet recommended, [\d,]+ recommended to them, [\d,]+ postings closed since/);
+  assert.match(after.texts[0], /2,350 options evaluated: [\d,]+ not yet recommended at [\d,]+ companies, [\d,]+ recommended to them, [\d,]+ postings closed since/);
 
   // Postings and company names arrive with the options: no separate role or company reads, every page asked once.
   const tablesRead = new Set(after.fake.requests.map(request => request.table));
@@ -332,9 +339,9 @@ test("every window of candidates.md is the text the previous reader gave", async
   assert.equal(pages.length, WINDOWS.length * 4, "pages 1–100, 101–1,100, 1,101–2,100 and 2,101–2,350 of each read");
 
   // The leading options are settled by the first page, so their details are read once, before the last page arrives.
-  assert.equal(after.cardCalls.length, WINDOWS.length);
-  assert.deepEqual(after.cardCalls.map(call => call.ids), before.cardCalls.map(call => call.ids));
-  assert.equal(after.cardCalls[0].ids.length, 30);
+  // When a few companies fill the first page, the entries after what it settled are read once the pool is in.
+  assert.deepEqual(after.cardCalls.flatMap(call => call.ids), before.cardCalls.flatMap(call => call.ids));
+  assert.equal(after.cardCalls.flatMap(call => call.ids).length, 30 * WINDOWS.length);
   assert.match(after.texts[0], /\t  Posting: what \[\d+\]/);
   const lastPage = Math.max(...pages.slice(0, 4).map(request => request.settledAt));
   assert.ok(after.cardCalls[0].startedAt < lastPage, "details start while later pages load");
@@ -347,7 +354,7 @@ test("background reads, a first page without ten open options, a small pool and 
   const before = await reads(crowded, previousReadCandidatePool, windows, "background");
   const after = await reads(crowded, undefined, windows, "background");
   assert.deepEqual(after.texts, before.texts);
-  assert.deepEqual(after.cardCalls.map(call => call.ids), before.cardCalls.map(call => call.ids));
+  assert.deepEqual(after.cardCalls.flatMap(call => call.ids), before.cardCalls.flatMap(call => call.ids));
 
   const small = fixture({ size: 37, seed: 3 });
   assert.deepEqual((await reads(small, undefined, [{}, { offset: 5, limit: 10 }])).texts, (await reads(small, previousReadCandidatePool, [{}, { offset: 5, limit: 10 }])).texts);

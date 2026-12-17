@@ -1,72 +1,28 @@
 import type { TalentProfileVisibility } from "@/lib/talentOnboarding/server";
 
-export type AccountSubscriptionSettings = {
-  getExternalRecommendation: boolean;
-  harperEnabled: boolean;
+/**
+ * Who reaches out to the person (2026-12-17). Harper contacts them on its own only through its default periodic run;
+ * companies propose through Harper only while the profile is shared (profile_visibility other than dont_share).
+ */
+export type CareerContactSettings = {
+  periodicContact: { on: boolean; everyDays: number | null };
+  profileVisibility: TalentProfileVisibility;
 };
 
-export type AccountSubscriptionConfirmationKind = "pause_all" | "stop_external";
-
-export function requiresAccountPauseConfirmation(
-  settings: AccountSubscriptionSettings
-) {
-  return !settings.harperEnabled && !settings.getExternalRecommendation;
-}
-
-export function getAccountSubscriptionConfirmationKind(args: {
-  current: AccountSubscriptionSettings;
-  next: AccountSubscriptionSettings;
-}): AccountSubscriptionConfirmationKind | null {
-  if (requiresAccountPauseConfirmation(args.next)) return "pause_all";
-  if (
-    args.current.getExternalRecommendation &&
-    !args.next.getExternalRecommendation
-  ) {
-    return "stop_external";
-  }
-  return null;
-}
-
-export function toAccountSubscriptionSettings(args: {
-  getExternalRecommendation: boolean;
-  profileVisibility: TalentProfileVisibility;
-}): AccountSubscriptionSettings {
-  return {
-    getExternalRecommendation: args.getExternalRecommendation !== false,
-    harperEnabled: args.profileVisibility !== "dont_share",
-  };
-}
-
-export function resolveAccountSubscriptionUpdate(args: {
-  currentGetExternalRecommendation: boolean;
+/**
+ * Stopping all contact pauses the periodic run and stops sharing the profile. Turning it back on resumes the run, and a
+ * profile that was not shared at all goes to exceptional_only: Harper asks before introducing them to a company.
+ */
+export function resolveAllContact(args: {
+  on: boolean;
   currentProfileVisibility: TalentProfileVisibility;
-  getExternalRecommendation?: boolean;
-  harperEnabled?: boolean;
-}) {
-  if (args.harperEnabled === undefined) {
-    return {
-      getExternalRecommendation:
-        args.getExternalRecommendation ?? args.currentGetExternalRecommendation,
-      profileVisibility: args.currentProfileVisibility,
-    };
-  }
-
-  if (!args.harperEnabled) {
-    return {
-      getExternalRecommendation: false,
-      profileVisibility: "dont_share" as const,
-    };
-  }
-
+}): { periodicOn: boolean; profileVisibility: TalentProfileVisibility } {
+  if (!args.on) return { periodicOn: false, profileVisibility: "dont_share" };
   return {
-    getExternalRecommendation:
-      args.currentProfileVisibility === "dont_share"
-        ? true
-        : (args.getExternalRecommendation ??
-          args.currentGetExternalRecommendation),
+    periodicOn: true,
     profileVisibility:
       args.currentProfileVisibility === "dont_share"
-        ? ("exceptional_only" as const)
+        ? "exceptional_only"
         : args.currentProfileVisibility,
   };
 }

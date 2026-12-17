@@ -41,9 +41,8 @@ test("an estimate is the probability-weighted band, and its pay lies between the
 
 test("the estimate asks the configured decider and falls back to the cheaper decider", async () => {
   const { estimateWantedLevel } = await loaded;
-  const saved = { model: process.env.DECISIONS_MODEL, fallback: process.env.DECISIONS_FALLBACK_MODEL, key: process.env.OPENROUTER_API_KEY };
-  delete process.env.DECISIONS_MODEL;
-  delete process.env.DECISIONS_FALLBACK_MODEL;
+  const saved = { key: process.env.OPENROUTER_API_KEY, unitTestModel: (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__ };
+  delete (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
   process.env.OPENROUTER_API_KEY = "fixture-key";
   try {
     const sent: string[] = [];
@@ -64,7 +63,7 @@ test("the estimate asks the configured decider and falls back to the cheaper dec
     assert.equal(wanted?.salaryKrw, 80_000_000);
     assert.equal(wanted?.model, PPLX_DECIDER_FLASH_MODEL);
   } finally {
-    for (const [name, value] of [["DECISIONS_MODEL", saved.model], ["DECISIONS_FALLBACK_MODEL", saved.fallback], ["OPENROUTER_API_KEY", saved.key]] as const)
-      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    if (saved.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = saved.key;
+    (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__ = saved.unitTestModel;
   }
 });

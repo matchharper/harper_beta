@@ -19,7 +19,7 @@ for(const id of ids){
     const record={id:scheduled.id,before,lastRun:scheduled.last_run_id};
     writeFileSync(marker,JSON.stringify({...record,phase:'starting'}),{flag:'wx',mode:0o600});
     try{
-      unwrap(await admin.from('talent_setting').update({get_external_recommendation:true,status:'active',get_internal_recommendation:false,profile_visibility:'dont_share'}).eq('user_id',account.userId));
+      unwrap(await admin.from('talent_setting').update({profile_visibility:'dont_share'}).eq('user_id',account.userId));
       const updated=unwrap(await admin.from('talent_agent_schedules').update({next_run_at:before,status:'active'}).eq('talent_id',account.userId).eq('id',scheduled.id).select('id').single());
       const written=marker+'.'+randomUUID();
       writeFileSync(written,JSON.stringify({...record,phase:'scheduled'}),{mode:0o600});
@@ -27,7 +27,7 @@ for(const id of ids){
       console.log(id,'due',before,updated.id);
     }catch(error){console.error(id,'setup incomplete',error.message);process.exitCode=1;}
   }else if(command==='stop'){
-    unwrap(await admin.from('talent_setting').update({get_external_recommendation:false,status:'stopped',get_internal_recommendation:false,profile_visibility:'dont_share'}).eq('user_id',account.userId));
+    unwrap(await admin.from('talent_setting').update({profile_visibility:'dont_share'}).eq('user_id',account.userId));
     const paused=unwrap(await admin.from('talent_agent_schedules').update({status:'paused'}).eq('talent_id',account.userId).eq('status','active').select('id'));
     console.log(id,'paused future discovery and',paused.length,'other active reservations on the QA account');
   }else if(existsSync(marker)){

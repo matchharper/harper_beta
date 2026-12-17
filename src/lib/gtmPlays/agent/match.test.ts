@@ -113,8 +113,7 @@ test("the planner is Career's plan prompt plus #5's fields; only an explicit fal
   assert.equal(outreachPlanFields(null).language, null);
   assert.equal(outreachPlanFields({ reviseReason: "직함을 넓혔어요" }).reviseReason, "직함을 넓혔어요");
   // Career's envelope parses as it does for members.
-  const envelope = planDecisionSchema.parse({ defaultAction: "explore", targetSalaryKrw: null, plan: { role_titles: ["Backend"] }, jobSeeking: true });
-  assert.equal(envelope.defaultAction, "explore");
+  assert.deepEqual(planDecisionSchema.parse({ targetSalaryKrw: null, plan: { role_titles: ["Backend"] }, jobSeeking: true }).plan, { role_titles: ["Backend"] });
 });
 
 test("postings stay within 90 days, also when the planner asks for none or for more", () => {

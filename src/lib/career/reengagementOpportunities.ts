@@ -1,3 +1,4 @@
+import { readCompanyStanding, type CompanyStanding } from "./matching/companyStanding";
 import { RECENT_POSTING_OPERATION } from "./matching/recentPostingOperation";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
@@ -140,7 +141,7 @@ export function formatCareerReengagementOpportunities(
       lines.push(`Roles posted in the last ${recent.days} days were searched and scored as this run began: none that is not already above or already recommended.`);
     else if (recent)
       lines.push(
-        `Posted in the last ${recent.days} days, searched and scored as this run began; the ${recent.evaluations!.length} with the highest fit that are not above:`,
+        `Posted in the last ${recent.days} days, searched and scored as this run began; the ${recent.evaluations!.length} first in the same order (one per company, fit times the company's weight) whose companies are not above:`,
         formatCareerMatchingResult({ evaluations: recent.evaluations, companyCards: recent.companyCards,
           ...(compact ? { roleFacts: recent.roleFacts } : {}) }, undefined, { compact, continuesList: true })
       );
@@ -199,17 +200,20 @@ async function readRecentPostings(
   args: { admin: TalentAdminClient; userId: string; blockedCompanies: string[]; findClosed?: (roles: PostingRef[]) => Promise<Set<string>> },
   search: RecentPostingSearch,
   listed: Awaited<ReturnType<typeof readExternalEvaluationResults>>["evaluations"],
+  standing: Promise<ReadonlyMap<string, CompanyStanding>>,
 ): Promise<NonNullable<ReengagementOpportunitySnapshot["recent"]>> {
   if (!search.finished) return { state: "unfinished", days: search.days };
-  const listedRoles = new Set(listed.map((value) => value.role_id));
+  // A company the candidates above already list is not listed again here.
+  const listedCompanies = new Set(listed.map(evaluationEmployerId));
   const read = await readExternalEvaluationResults({
     admin: args.admin, userId: args.userId, runId: search.runId,
     // Enough to fill the list when every candidate above is also among this search's best.
     limit: RECENT_POSTINGS_SHOWN + listed.length + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
     excludePreviouslyRecommended: true,
     recommendationCandidates: { blockedCompanies: args.blockedCompanies },
+    byCompany: { standing },
   });
-  let evaluations = read.evaluations.filter((value) => value.role_id && !listedRoles.has(value.role_id))
+  let evaluations = read.evaluations.filter((value) => value.role_id && !listedCompanies.has(evaluationEmployerId(value)))
     .slice(0, RECENT_POSTINGS_SHOWN + (args.findClosed ? CLOSED_POSTING_SPARES : 0));
   if (!evaluations.length) return { state: "finished", days: search.days, evaluations: [] };
   const { data, error } = await args.admin.from("company_roles").select(ROLE_FACT_COLUMNS)
@@ -278,6 +282,11 @@ export async function readCareerReengagementOpportunities(args: {
       console.warn("[career] search of recent postings failed", { userId: args.userId, error: error instanceof Error ? error.message : String(error) });
       return "failed" as const;
     });
+    // One option per company, ordered by its score times the company's weight (matching/companyStanding.ts).
+    const standing = readCompanyStanding(args.admin, args.userId).catch((error: unknown) => {
+      console.warn("[career] company standing not read; companies listed by score alone", { userId: args.userId, error: error instanceof Error ? error.message : String(error) });
+      return new Map<string, CompanyStanding>();
+    });
     const [read, revision] = await Promise.all([
       readExternalEvaluationResults({
         ...args,
@@ -285,6 +294,7 @@ export async function readCareerReengagementOpportunities(args: {
         limit: INITIAL_CANDIDATES + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
         excludePreviouslyRecommended: true,
         recommendationCandidates: { blockedCompanies: args.blockedCompanies },
+        byCompany: { standing },
       }),
       args.admin.rpc(
         "career_opportunity_list_revision" as never,
@@ -318,7 +328,7 @@ export async function readCareerReengagementOpportunities(args: {
     snapshot.results = results;
     const found = await recentSearch;
     if (found === "failed") snapshot.recent = { state: "failed" };
-    else if (found) snapshot.recent = await readRecentPostings(args, found, results.evaluations).catch((error) => {
+    else if (found) snapshot.recent = await readRecentPostings(args, found, results.evaluations, standing).catch((error) => {
       console.warn("[career] recent postings not read", { userId: args.userId, error: error instanceof Error ? error.message : String(error) });
       return { state: "failed" as const };
     });

@@ -104,7 +104,7 @@ async function main() {
       talentEducations: scenario.educations.map((row: Row, i: number) => ({ id: `${scenario.id}-edu-${i + 1}`, memo: null, ...row })),
       talentExtras: scenario.extras.map((row: Row, i: number) => ({ id: `${scenario.id}-extra-${i + 1}`, memo: null, ...row })),
     };
-    const setting = { ...scenario.setting, preferred_locale: "ko", is_onboarding_done: true, status: "active", get_external_recommendation: true };
+    const setting = { ...scenario.setting, preferred_locale: "ko", is_onboarding_done: true, status: "active" };
     const structuredProfileText = buildTalentProfileContext({ profile: profileRow as any, structuredProfile: structuredProfile as any, setting: setting as any, includeResumeText: true, maxResumeChars: 3000 });
     const contextRows = {
       briefs: scenario.brief.map((row: Row) => ({ id: row.ref, collection: "brief", ...row })),
@@ -142,8 +142,8 @@ async function main() {
       isMobile: false, careerCoachingActivity: null, conversationMode: "default", activeInternalFitHoldQuestion: null,
       channel: "chat", backgroundInvocation: false, scheduledWork: undefined, includePostOnboardingConversationGuide: true,
       companyTalentRequestText: null, talentContextSection,
-      currentPreferences: { engagementTypes: scenario.setting.engagement_types, getExternalRecommendation: true, periodicIntervalDays: null,
-        preferredLocale: "ko", profileVisibility: scenario.setting.profile_visibility, recommendationBatchSize: null, talentSettingStatus: "active" },
+      currentPreferences: { engagementTypes: scenario.setting.engagement_types,
+        preferredLocale: "ko", profileVisibility: scenario.setting.profile_visibility, talentSettingStatus: "active" },
       gmailCapability: "not_connected", userChatTurnCount: history.filter((row: Row) => row.role === "user").length,
       isConversationCompletedOpportunityRunActive: true, isOnboardingDone: true, officialJobSignupIntentPrompt: null,
       opportunityStatus: { activeRunCreatedAt: onboardingCompletedAt, activeRunStatus: "handed_off", isInitialSearchRunning: false, onboardingCompletedAt },

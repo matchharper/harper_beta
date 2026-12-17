@@ -77,9 +77,9 @@ export const pub = {
   /* ---------- Nav ---------- */
   navHeight: "h-16",
   navLink: [
-    "inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium text-pub-ink-2",
-    "transition-colors duration-150 hover:bg-pub-hover hover:text-pub-ink",
-    "data-[open=true]:bg-pub-hover data-[open=true]:text-pub-ink",
+    "inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium text-black",
+    "transition-colors duration-150 hover:bg-pub-hover",
+    "data-[open=true]:bg-pub-hover",
     FOCUS,
   ].join(" "),
   navMenu:

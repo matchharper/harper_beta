@@ -107,19 +107,16 @@ test("meeting delivery requires the currently active owned round, email and expi
     "meeting_invitation_schedule_mismatch"
   );
 });
-test("CRM respects paused/deleted identities and the actual all-contact privacy setting", () => {
+test("CRM respects deleted identities and a paused default run; profile sharing is only about companies", () => {
   const broadcast = { status: "queued" },
     profile = { email: "talent@example.com" };
   assert.equal(
     crmRecipientBlock(
       broadcast,
       profile,
-      {
-        profile_visibility: "open_to_matches",
-        get_external_recommendation: false,
-        get_internal_recommendation: true,
-      },
-      profile.email
+      { profile_visibility: "open_to_matches" },
+      profile.email,
+      true
     ),
     null
   );
@@ -127,8 +124,19 @@ test("CRM respects paused/deleted identities and the actual all-contact privacy 
     crmRecipientBlock(
       broadcast,
       profile,
-      { profile_visibility: "dont_share", get_external_recommendation: true },
-      profile.email
+      { profile_visibility: "dont_share" },
+      profile.email,
+      true
+    ),
+    null
+  );
+  assert.equal(
+    crmRecipientBlock(
+      broadcast,
+      profile,
+      { profile_visibility: "open_to_matches" },
+      profile.email,
+      false
     ),
     "all_harper_contact_stopped"
   );
@@ -137,7 +145,8 @@ test("CRM respects paused/deleted identities and the actual all-contact privacy 
       broadcast,
       { ...profile, deleted_at: "now" },
       {},
-      profile.email
+      profile.email,
+      true
     ),
     "talent_account_deleted"
   );

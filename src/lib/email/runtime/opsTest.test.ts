@@ -137,9 +137,9 @@ test("Ops uses the email adapter, persists both sides, renders links and never c
     assert.match(f.job.metadata.delivery.html, /href="https:\/\/example.com\/resume"/);
     assert.equal(turns, 1);
     assert.equal(lastTurn.assistantModel, EMAIL_ASSISTANT_MODEL);
-    // Email replies run on Haiku 5.5 at effort high (2026-11-27).
-    assert.equal(lastTurn.assistantModel, "claude-haiku-5-5");
-    assert.equal(lastTurn.assistantAnthropicEffort, "high");
+    // Email replies run on Gemini 3.8 Flash low (2026-12-17).
+    assert.equal(lastTurn.assistantModel, "google/gemini-3.8-flash-low");
+    assert.equal(lastTurn.assistantAnthropicEffort, undefined);
     assert.equal(lastTurn.assistantOpenAIResponsesReasoningEffort, undefined);
     Object.assign(f.job, { status: "processing", locked_by: "owner" });
     await processEmailReply(f.admin, f.job, "owner");

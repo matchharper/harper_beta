@@ -4,7 +4,6 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { formatScheduleTargets } from "./targetText";
 import { formatTalentMessageContentForLlmPrompt } from "../opportunityFeedbackNote";
-import { normalizeTalentPeriodicIntervalDays } from "@/lib/talentOnboarding/recommendationSettings";
 
 /** Harper's default periodic run (migration 20261125100000). The account
  * reservation, schedule_key career_check_in, carries this title; rows still holding
@@ -338,32 +337,98 @@ export async function readCareerCheckInContext(args: {
     : "";
 }
 
-/** The periodic-run setting. Its existing contract (preferences and the Worker
- * scheduler) is whole days from 1 to 7; the run's own interval keeps the exact value. */
-export async function savePeriodicIntervalSetting(admin: TalentAdminClient, userId: string, everyDays: number) {
-  const periodicIntervalDays = normalizeTalentPeriodicIntervalDays(Math.round(everyDays));
-  const { error } = await database(admin).from("talent_setting")
-    .update({ periodic_interval_days: periodicIntervalDays, updated_at: new Date().toISOString() })
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  return periodicIntervalDays;
+/**
+ * Harper reaches out on its own only through the default periodic run (schedule_key career_check_in). While it is
+ * paused or cancelled Harper does not contact them first: no runs, no mail, no recommendations of its own accord.
+ * No other setting turns this on or off (2026-12-17). An account whose run is not created yet is not stopped.
+ */
+export const PERIODIC_RUN_KEY = "career_check_in";
+/** The interval a new default run starts at (ensure_career_check_in). */
+export const PERIODIC_RUN_START_DAYS = 3;
+export function periodicContactOffSql(userIdExpression: string) {
+  return `EXISTS (SELECT 1 FROM public.talent_agent_schedules periodic_run WHERE periodic_run.talent_id=${userIdExpression}
+    AND periodic_run.schedule_key='${PERIODIC_RUN_KEY}' AND periodic_run.status IN ('paused','cancelled'))`;
 }
 
-/** Their own periodic-run setting as stored; the reservation is built from it (doubled while passive). */
-export async function readPeriodicIntervalSetting(admin: TalentAdminClient, userId: string) {
-  const { data, error } = await database(admin).from("talent_setting")
-    .select("periodic_interval_days,status").eq("user_id", userId).maybeSingle();
+export type PeriodicContact = { on: boolean; scheduleId: string | null; status: string | null; everyDays: number | null };
+
+export async function readPeriodicContact(admin: TalentAdminClient, userId: string): Promise<PeriodicContact> {
+  const { data, error } = await database(admin).from("talent_agent_schedules").select("id,status,interval_days")
+    .eq("talent_id", userId).eq("schedule_key", PERIODIC_RUN_KEY).maybeSingle();
   if (error) throw new Error(error.message);
-  return { days: normalizeTalentPeriodicIntervalDays(data?.periodic_interval_days), passive: data?.status === "passive" };
+  // One default run per person (talent_agent_schedules_key).
+  const row = data as { id: string; status: string; interval_days: number | null } | null;
+  return {
+    on: !row || !["paused", "cancelled"].includes(row.status),
+    scheduleId: row?.id ?? null,
+    status: row?.status ?? null,
+    everyDays: row?.interval_days == null ? null : Number(row.interval_days),
+  };
+}
+
+const SYSTEM_PAUSE_MARKERS = ["signupContactsDone", "externalPolicyPaused"];
+
+/**
+ * Turns Harper's own contact off or on: pauses or resumes the default run. Pausing keeps the reservation, so resuming
+ * brings back the same cadence. Idempotent per requestId (write_career_schedule).
+ */
+export async function setPeriodicContact(args: {
+  admin: TalentAdminClient;
+  userId: string;
+  on: boolean;
+  requestId: string;
+  conversationId?: string | null;
+  sourceMessageId?: number;
+  backgroundRunId?: string;
+  actor?: "user" | "career_agent";
+  reason?: string;
+}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await readCareerCheckIn(args);
+    if (!current) return null;
+    const on = current.status === "active";
+    // A pause the system made (after the signup runs, or the old setting) is lifted by a later message or by finishing
+    // signup. Their own choice replaces it, so neither undoes what they chose.
+    const refs = current.target_refs ?? {};
+    const systemPause = SYSTEM_PAUSE_MARKERS.some((key) => key in refs);
+    if (on === args.on && !systemPause) return current;
+    try {
+      return await writeCareerSchedule({
+        admin: args.admin, userId: args.userId, conversationId: args.conversationId,
+        requestId: `${args.requestId}:periodic-contact:${args.on ? "on" : "off"}`, sourceMessageId: args.sourceMessageId,
+        backgroundRunId: args.backgroundRunId, actor: args.actor ?? "user",
+        input: { action: on === args.on ? "update" : args.on ? "resume" : "pause", schedule_id: current.id,
+          expected_revision: current.revision,
+          ...(systemPause ? { target_refs: Object.fromEntries(Object.entries(refs).filter(([key]) => !SYSTEM_PAUSE_MARKERS.includes(key))) } : {}),
+          ...(args.reason ? { reason: args.reason } : {}) },
+      });
+    } catch (error) {
+      if (attempt || !(error instanceof Error && /revision conflict/i.test(error.message))) throw error;
+    }
+  }
+  return null;
+}
+
+/**
+ * The cadence the person chose themselves: the interval of the latest change to the default run made with a message
+ * of theirs behind it. Harper may change the interval in a run without them; this is what it can go back to.
+ */
+export async function readOwnCadence(admin: TalentAdminClient, userId: string, scheduleId: string) {
+  const { data, error } = await database(admin).from("talent_external_operations").select("request,created_at")
+    .eq("user_id", userId).eq("kind", "career_schedule_mutation")
+    // Theirs: asked for in a message, or set by them in settings.
+    .eq("request->>schedule_id", scheduleId).or("request->>source_message_id.not.is.null,request->>actor.eq.user")
+    .not("request->>interval_days", "is", null).order("created_at", { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  const days = Number((data ?? [])[0]?.request?.interval_days);
+  return Number.isFinite(days) && days > 0 ? days : null;
 }
 
 /**
  * The person said how often Harper's periodic run should come ("weekly"). Instead of a
- * second recurring reservation, the run's interval and the periodic_interval_days
- * setting change together (README 6.5). The same requestId makes a retry idempotent.
- * When Harper changes the interval in a run without them (keepSetting), only the run's
- * interval changes: their setting stays what they chose, and it is what a later run
- * can go back to.
+ * second recurring reservation, the run's interval changes (README 6.5). The same requestId makes a retry idempotent.
+ * A change with their message behind it, or one they make in settings, is their own cadence (readOwnCadence); one Harper
+ * makes in a run without them is Harper's, and a later run can go back to theirs.
  */
 export async function setCareerPeriodicCadence(args: {
   admin: TalentAdminClient;
@@ -376,7 +441,6 @@ export async function setCareerPeriodicCadence(args: {
   backgroundRunId?: string;
   actor?: "user" | "career_agent";
   reason?: string;
-  keepSetting?: boolean;
 }) {
   if (!Number.isFinite(args.everyDays) || args.everyDays <= 0)
     throw new Error("everyDays must be a positive number of days.");
@@ -398,10 +462,7 @@ export async function setCareerPeriodicCadence(args: {
       if (attempt || !(error instanceof Error && /revision conflict/i.test(error.message))) throw error;
     }
   }
-  const periodicIntervalDays = args.keepSetting
-    ? (await readPeriodicIntervalSetting(args.admin, args.userId)).days
-    : await savePeriodicIntervalSetting(args.admin, args.userId, args.everyDays);
-  return { schedule, periodicIntervalDays };
+  return { schedule };
 }
 
 export function formatCareerSchedules(
@@ -412,7 +473,7 @@ export function formatCareerSchedules(
     `Schedule times: ${PROMPT_TIME_ZONE}.`,
     ...schedules.map((item) =>
       [
-        `Schedule ${item.id}; revision ${item.revision}; ${item.status}; ${item.title}${item.schedule_key === "career_check_in" ? "; Harper's default periodic run" : ""}`,
+        `Schedule ${item.id}; revision ${item.revision}; ${item.status}; ${item.title}${item.schedule_key === PERIODIC_RUN_KEY ? "; Harper's default periodic run: while it is paused or cancelled Harper does not contact them first" : ""}`,
         `Instruction: ${item.instruction}`,
         `${item.status === "paused" || item.status === "cancelled" ? "Saved execution time (inactive)" : "Next execution"}: ${item.next_run_at ? formatLlmDateTime(item.next_run_at) : "none"}; recurrence: ${item.interval_days != null ? `every ${item.interval_days} days` : (item.recurrence ?? "one time")}; recurrence timezone: ${item.timezone}`,
         item.last_run_id

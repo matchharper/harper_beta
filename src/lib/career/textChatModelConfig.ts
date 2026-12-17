@@ -8,6 +8,7 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_TERRA_MODEL,
   OPENROUTER_CHAT_PRESETS,
+  OPENROUTER_GEMINI_38_FLASH_MODEL,
   getOpenRouterChatPreset,
 } from "@/lib/llm/modelConfig";
 import type { ChatCompletionReasoningEffort } from "@/lib/llm/llm";
@@ -29,28 +30,23 @@ export type CareerTextChatModelId = (typeof CAREER_TEXT_CHAT_MODEL_IDS)[number];
 export const CAREER_TEXT_CHAT_MODEL_HEADER = "x-career-text-chat-model";
 
 /**
- * A Career text chat model ID from the env, or Sonnet (medium) when it is unset or not a Career text chat model.
- * The same ID also names the effort: `claude-sonnet-5-5` is medium, `claude-sonnet-5-5-high` is high.
+ * The chat model for everyone whose request cannot pick one, and the team picker's starting value.
+ * Models are chosen here in code, never by environment variables (2026-12-17). The ID also names the
+ * effort: `claude-sonnet-5-5` is medium, `claude-sonnet-5-5-high` is high.
  */
-export function careerTextChatModelFromEnv(value: string | undefined): CareerTextChatModelId {
-  const configured = value?.trim();
-  if (!configured) return CLAUDE_MODEL;
-  if (isCareerTextChatModelId(configured)) return configured;
-  console.warn("[career-text-chat-model] NEXT_PUBLIC_CAREER_TEXT_CHAT_MODEL is not a Career text chat model ID; using the code default", {
-    configured,
-    fallback: CLAUDE_MODEL,
-  });
-  return CLAUDE_MODEL;
-}
+export const DEFAULT_CAREER_TEXT_CHAT_MODEL: CareerTextChatModelId = `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`;
 
 /**
- * The chat model for everyone whose request cannot pick one, and the team picker's starting value.
- * NEXT_PUBLIC_ so the server and the picker read the same value; Next.js fixes it at build time,
- * so a change in Vercel takes effect from the next deployment.
+ * The payload fields that record a request's chat model on the person's message. Only a model the team picked
+ * (one other than the default) is marked as picked; server events read back only picked models, so a message
+ * sent under an older default does not keep that default running after the code changes.
  */
-export const DEFAULT_CAREER_TEXT_CHAT_MODEL: CareerTextChatModelId = careerTextChatModelFromEnv(
-  process.env.NEXT_PUBLIC_CAREER_TEXT_CHAT_MODEL
-);
+export function careerTextChatModelRecord(model: CareerTextChatModelId) {
+  return {
+    careerTextChatModel: model,
+    ...(model !== DEFAULT_CAREER_TEXT_CHAT_MODEL ? { careerTextChatModelPicked: true } : {}),
+  };
+}
 
 /** Work Harper hands off to run in the background (delegate, not quick): nobody waits on each step, so medium effort. */
 export const CAREER_DELEGATED_TEXT_CHAT_MODEL: CareerTextChatModelId = `${GPT_61_TERRA_MODEL}-medium`;
@@ -116,9 +112,16 @@ export function careerTextAssistantModelOptions(value: unknown) {
   return { primaryModel: model, ...reasoning };
 }
 
-/** Read only the server-resolved model saved with the original user turn. */
+/** Whether a message recorded its request's server-resolved choices (model, version, pace, ...). */
+export function recordsCareerRequestChoices(payload: unknown) {
+  return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) &&
+    isCareerTextChatModelId((payload as Record<string, unknown>).careerTextChatModel));
+}
+
+/** Read only a model the team picked for the original user turn; any other turn runs on the code default. */
 export function readCareerSourceTextChatModel(payload: unknown) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
-  const model = (payload as Record<string, unknown>).careerTextChatModel;
-  return isCareerTextChatModelId(model) ? resolveCareerTextChatModel(model) : undefined;
+  const record = payload as Record<string, unknown>;
+  if (record.careerTextChatModelPicked !== true) return undefined;
+  return isCareerTextChatModelId(record.careerTextChatModel) ? resolveCareerTextChatModel(record.careerTextChatModel) : undefined;
 }

@@ -8,8 +8,8 @@ export type OrgInternalRecommendationStats = {
 export type OrgInternalTalentSystemResponse = {
   account: {
     createdAt: string | null;
-    externalRecommendationsEnabled: boolean;
-    internalRecommendationsEnabled: boolean;
+    /** Harper's default periodic run is on: Harper contacts them on its own. */
+    periodicContactOn: boolean;
     isOnboardingDone: boolean;
     lastActiveAt: string | null;
     lastLoginAt: string | null;

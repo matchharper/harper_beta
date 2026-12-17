@@ -3,9 +3,12 @@ import { ArrowLeft01 } from "@/components/animate-ui/icons/hugeicons/arrow-left-
 import { SlidersHorizontal } from "@/components/animate-ui/icons/hugeicons/sliders-horizontal";
 import { BareButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
-import { DotsSegment } from "./CareerDotsControls";
-import { CareerPageBack, CareerPanelActions } from "./CareerDotsPanelChrome";
+import { DotsSegment, DotsButton } from "./CareerDotsControls";
+import { CareerPageBack, CareerPanelActions, DOTS_PANEL_TABS } from "./CareerDotsPanelChrome";
 import { getDotsPlaceLabels } from "./opportunities/labels";
+import { DotsIcon } from "./DotsIcon";
+import { dotsIconButton } from "./dotsStyles";
+import { cn } from "@/lib/utils";
 
 /** What theme B's opportunity panel shows when no single opportunity is open. */
 export type DotsOpportunityView =
@@ -49,18 +52,17 @@ export default function CareerDotsOpportunityTabs({
     view === "progress" || archive ? "progress" : "recommended";
 
   return (
-    <div className="career-dots-opp-nav">
+    // Where there is no panel bar (theme B on a phone) the page's switch and tools sit here; in the panel it is empty.
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden">
       {archive ? (
         <CareerPageBack label={places.progress} onBack={onBackToProgress}>
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-variant="ghost"
+          <DotsButton
+            variant="ghost"
             onClick={onBackToProgress}
           >
-            <ArrowLeft01 size={18} />
+            <DotsIcon icon={ArrowLeft01} variant="control" />
             {places.progress}
-          </BareButton>
+          </DotsButton>
         </CareerPageBack>
       ) : null}
       <CareerPanelActions>
@@ -68,7 +70,7 @@ export default function CareerDotsOpportunityTabs({
           <>
             <DotsSegment<ListView>
               size="sm"
-              className="career-dots-panel-tabs"
+              className={DOTS_PANEL_TABS}
               label={places.recommended}
               value={view === "reviewed" ? view : "new"}
               items={[
@@ -82,11 +84,11 @@ export default function CareerDotsOpportunityTabs({
             {onOpenCriteria ? (
               <BareButton
                 type="button"
-                className="career-dots-icon-button career-dots-opp-criteria"
+                className={cn(dotsIconButton(), "ml-auto")}
                 aria-label={t("career.dots.recommended.criteria", "추천 기준")}
                 onClick={onOpenCriteria}
               >
-                <SlidersHorizontal size={20} />
+                <DotsIcon icon={SlidersHorizontal} variant="control" />
               </BareButton>
             ) : null}
           </>

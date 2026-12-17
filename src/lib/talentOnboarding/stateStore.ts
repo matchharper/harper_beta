@@ -3,15 +3,6 @@ import {
   type TalentNetworkEngagementOptionId,
 } from "@/lib/talentNetworkOptions";
 import { INSIGHT_CHECKLIST } from "@/lib/talentOnboarding/insightChecklist";
-import {
-  DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_GET_INTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
-  DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-  normalizeTalentRecommendationToggle,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import {
   DEFAULT_TALENT_PROFILE_VISIBILITY,
@@ -266,10 +257,7 @@ export async function upsertTalentSetting(args: {
   profileVisibility?: TalentProfileVisibility;
   blockedCompanies?: string[];
   engagementTypes?: TalentNetworkEngagementOptionId[];
-  getExternalRecommendation?: boolean;
-  periodicIntervalDays?: number;
   preferredLocale?: string | null;
-  recommendationBatchSize?: number;
   settingLocale?: string | null;
 }) {
   const { admin, userId } = args;
@@ -298,21 +286,9 @@ export async function upsertTalentSetting(args: {
     engagement_types: normalizeTalentEngagementTypes(
       args.engagementTypes ?? current?.engagement_types ?? []
     ),
-    get_external_recommendation: normalizeTalentRecommendationToggle(
-      args.getExternalRecommendation ??
-        current?.get_external_recommendation ??
-        DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION
-    ),
-    get_internal_recommendation: true,
     is_onboarding_done: current?.is_onboarding_done ?? false,
-    periodic_interval_days: normalizeTalentPeriodicIntervalDays(
-      args.periodicIntervalDays ?? current?.periodic_interval_days
-    ),
     preferred_locale: preferredLocale,
     setting_locale: settingLocale,
-    recommendation_batch_size: normalizeTalentRecommendationBatchSize(
-      args.recommendationBatchSize ?? current?.recommendation_batch_size
-    ),
     updated_at: now,
   };
 
@@ -411,12 +387,8 @@ export async function setTalentOnboardingDone(args: {
       profile_visibility: DEFAULT_TALENT_PROFILE_VISIBILITY,
       blocked_companies: [],
       engagement_types: [],
-      get_external_recommendation: DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-      get_internal_recommendation: DEFAULT_TALENT_GET_INTERNAL_RECOMMENDATION,
       is_onboarding_done: isOnboardingDone,
-      periodic_interval_days: DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
       preferred_locale: preferredLocale,
-      recommendation_batch_size: DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
       setting_locale: settingLocale,
       updated_at: now,
     })

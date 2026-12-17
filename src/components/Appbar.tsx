@@ -25,11 +25,11 @@ const Appbar = ({ back = true }: AppbarProps) => {
         height={28}
       />
 
-      <nav className="flex items-center gap-8 text-sm text-slate-600">
-        <BareButton className="hover:text-slate-900">For companies</BareButton>
-        <BareButton className="hover:text-slate-900">FAQ</BareButton>
+      <nav className="flex items-center gap-8 text-sm text-black">
+        <BareButton className="hover:opacity-70">For companies</BareButton>
+        <BareButton className="hover:opacity-70">FAQ</BareButton>
         {showReferralEntryPoints ? (
-          <BareButton className="hover:text-slate-900">Referral</BareButton>
+          <BareButton className="hover:opacity-70">Referral</BareButton>
         ) : null}
       </nav>
 

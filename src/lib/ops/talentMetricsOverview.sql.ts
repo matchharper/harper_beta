@@ -1,6 +1,7 @@
 // Read-only SQL behind the top of /ops/metrics (연결·가입·퍼널·대신 지원·연결 대기).
 // Shared parameters: $1 from (KST date), $2 to (KST date), $3 interval (day|week|month), $4 excluded email terms,
 // $5 / $6 the sentences that open a browser run's report when it did / did not submit (SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE in talentMetricsOverview.server.ts).
+// $7 / $8 the approve-button labels that do / do not ask to submit (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL there).
 // The period, people and test-only Role rules match get_ops_talent_metrics_*_v1.
 
 const PERIOD_CTES = String.raw`
@@ -204,15 +205,161 @@ applications as materialized (
 )`;
 }
 
-// 외부 연결 = a submitted application.
-// `submitted` and `notSubmitted` name the query parameters holding SUBMITTED_SENTENCE and NOT_SUBMITTED_SENTENCE.
-// Needs the included_users and test_only_roles CTEs before it.
-export const applicationCtes = (params: { submitted: string; notSubmitted: string }) =>
+/**
+ * 'Harper와 지원하기' by step, one row per person and posting at its first click that `clickSince` lets in (no bound:
+ * the first click ever). A start is a click whose request reached Harper: the user chat it sends (applyRequest)
+ * naming the Role within minutes of the click. The company card's 연락하기 logs the same event without a Role, and a
+ * hiring post's 'Harper와 연락 준비하기' asks for a message to its author, not an application: neither is one.
+ * - readyAt: the first career_form after the start that names the Role (payload.relatedRefs) and asks to approve the
+ *   submission. A form records no such field, so its approve button's label (or, without one, its title) decides:
+ *   `approval` matches a submission, `notApproval` a form that only prepares, says a sign-in is needed, saves answers
+ *   or sends an inquiry (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL in talentMetricsOverview.server.ts).
+ * - confirmed: after such a form, the talent answered it with anything but its negative action, or Harper started a
+ *   submitting run for the Role (a confirmation in chat leaves only the run).
+ * - submittedAt: when, after such a form, a run for the Role first submitted, or an application mail Gmail accepted was
+ *   sent from the answer to such a form. A mail names no Role; the form it came from does.
+ * CTE names start with `name`. Needs application_runs before it.
+ */
+function harperApplyCtes(p: { name: string; clickSince: string | null; approval: string; notApproval: string }) {
+  const n = p.name;
+  return String.raw`
+${n}_clicks as materialized (
+  select distinct on (log.user_id, role.role_id)
+    log.user_id,
+    role.role_id,
+    log.created_at as clicked_at
+  from public.logs log
+  join included_users users on users.user_id = log.user_id
+  join public.company_roles role on role.role_id = case
+    when pg_input_is_valid(log.meta_data ->> 'roleId', 'uuid') then (log.meta_data ->> 'roleId')::uuid
+  end
+  where log.type = 'career_click_apply_with_harper'
+    ${p.clickSince ? `and log.created_at >= ${p.clickSince} and log.created_at < (select end_at from params)` : ""}
+    and not (coalesce(role.information, '{}'::jsonb) ? 'hiringPost')
+    and not exists (select 1 from test_only_roles test where test.role_id = role.role_id)
+  order by log.user_id, role.role_id, log.created_at
+),
+-- The request is saved right after the click is logged; its mention carries the Role id.
+${n}_starts as materialized (
+  select clicks.user_id, clicks.role_id, request.created_at as started_at, request.conversation_id
+  from ${n}_clicks clicks
+  cross join lateral (
+    select message.created_at, message.conversation_id
+    from public.talent_messages message
+    where message.user_id = clicks.user_id
+      and message.role = 'user'
+      and message.message_type = 'chat'
+      and message.created_at >= clicks.clicked_at - interval '1 minute'
+      and message.created_at < clicks.clicked_at + interval '5 minutes'
+      and strpos(message.content, clicks.role_id::text) > 0
+    order by message.created_at
+    limit 1
+  ) request
+),
+${n}_ready_forms as materialized (
+  select starts.user_id, starts.role_id, form.id, form.created_at, form.payload -> 'negative' ->> 'id' as negative_id
+  from ${n}_starts starts
+  join public.talent_messages form
+    on form.user_id = starts.user_id
+    and form.message_type = 'career_form'
+    and form.created_at >= starts.started_at
+  cross join lateral (
+    select coalesce(nullif(btrim(form.payload -> 'positive' ->> 'label'), ''), form.payload ->> 'title', '') as label
+  ) action
+  where exists (
+      select 1
+      from jsonb_array_elements(
+        case when jsonb_typeof(form.payload -> 'relatedRefs') = 'array' then form.payload -> 'relatedRefs' else '[]'::jsonb end
+      ) ref
+      where ref ->> 'type' = 'role' and ref ->> 'id' = starts.role_id::text
+    )
+    and action.label ~* ${p.approval}
+    and action.label !~* ${p.notApproval}
+),
+-- A form answered on its own carries formId; forms answered together list theirs under responses.
+${n}_answers as materialized (
+  select ready.user_id, ready.role_id, answer.id, answer.created_at
+  from ${n}_ready_forms ready
+  join public.talent_messages answer
+    on answer.user_id = ready.user_id
+    and answer.message_type = 'career_form_response'
+    and answer.created_at >= ready.created_at
+  where (
+      answer.payload ->> 'formId' = ready.id::text
+      and answer.payload ->> 'actionId' is distinct from ready.negative_id
+    )
+    or exists (
+      select 1
+      from jsonb_array_elements(
+        case when jsonb_typeof(answer.payload -> 'responses') = 'array' then answer.payload -> 'responses' else '[]'::jsonb end
+      ) item
+      where item ->> 'formId' = ready.id::text
+        and item ->> 'actionId' is distinct from ready.negative_id
+    )
+),
+${n}_steps as materialized (
+  select
+    starts.user_id,
+    starts.role_id,
+    starts.started_at,
+    starts.conversation_id,
+    ready.ready_at,
+    ready.ready_at is not null and (answered.ok or run.started) as confirmed,
+    case when ready.ready_at is not null and (answered.ok or run.started) then least(run.submitted_at, mail.submitted_at) end
+      as submitted_at
+  from ${n}_starts starts
+  left join lateral (
+    select min(form.created_at) as ready_at
+    from ${n}_ready_forms form
+    where form.user_id = starts.user_id and form.role_id = starts.role_id
+  ) ready on true
+  cross join lateral (
+    select exists (
+      select 1 from ${n}_answers answer where answer.user_id = starts.user_id and answer.role_id = starts.role_id
+    ) as ok
+  ) answered
+  cross join lateral (
+    select
+      -- A run that is no attempt (a look at the page) counts only for its receipt.
+      coalesce(bool_or(attempt.attempt), false) as started,
+      min(attempt.finished_at) filter (where attempt.submitted) as submitted_at
+    from application_runs attempt
+    where attempt.user_id = starts.user_id
+      and attempt.application_key = starts.role_id::text
+      and attempt.started_at >= ready.ready_at
+  ) run
+  cross join lateral (
+    select min(attempt.finished_at) as submitted_at
+    from ${n}_answers answer
+    join public.talent_external_operations sent
+      on sent.request ->> 'source_message_id' = answer.id::text
+      and sent.kind = 'email_send'
+    join application_runs attempt
+      on attempt.application_key = 'mail:' || sent.id::text
+      and attempt.submitted
+    where answer.user_id = starts.user_id and answer.role_id = starts.role_id
+  ) mail
+)`;
+}
+
+// 외부 연결 = a posting the talent handed to 'Harper와 지원하기', confirmed on its approval form and saw submitted
+// (harperApplyCtes), counted once per person and posting when it was first submitted. An application Harper made
+// without that click (asked in chat) or without the approval form is 대신 지원 but not 외부 연결.
+// `submitted` / `notSubmitted` name the query parameters holding SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE, and
+// `approval` / `notApproval` those holding APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL.
+// Needs the params, included_users and test_only_roles CTEs before it.
+export const applicationCtes = (params: {
+  approval: string;
+  notApproval: string;
+  notSubmitted: string;
+  submitted: string;
+}) =>
   String.raw`${confirmedApplicationCtes(params)},
+${harperApplyCtes({ name: "harper_apply", clickSince: null, approval: params.approval, notApproval: params.notApproval })},
 external_connections as materialized (
-  select user_id, finished_at as connected_at
-  from applications
-  where submitted
+  select user_id, submitted_at as connected_at
+  from harper_apply_steps
+  where submitted_at is not null
 ),
 -- 내부 연결: an introduction contact_company delivered to the company's agent (the first message of the thread).
 internal_connections as materialized (
@@ -238,7 +385,7 @@ delegation_clicks as materialized (
   join included_users users on users.user_id = log.user_id
   where log.type = 'career_click_history_submit_internal_connection_acceptance'
 )`;
-const APPLICATION_CTES = applicationCtes({ submitted: "$5", notSubmitted: "$6" });
+const APPLICATION_CTES = applicationCtes({ submitted: "$5", notSubmitted: "$6", approval: "$7", notApproval: "$8" });
 
 /**
  * One row per talent who signed up in the period, the comparison period or the funnel's 7 days, with when they
@@ -468,154 +615,35 @@ order by application.confirmed_at
 `;
 
 /**
- * 'Harper와 지원하기' from start to submission, one row per person and posting at its first click in the period or
- * the comparison period. A start is a click whose request reached Harper: the user chat it sends (applyRequest)
- * naming the Role within minutes of the click. The company card's 연락하기 logs the same event without a Role, and a
- * hiring post's 'Harper와 연락 준비하기' asks for a message to its author, not an application: neither is one.
+ * 'Harper와 지원하기' from start to submission (harperApplyCtes), one row per person and posting at its first click in
+ * the period or the comparison period.
  * - replied: Harper finished a reply in that conversation after the request (payload.workCompletedAt), whatever it was.
- * - formReady: a career_form after the click that names the Role (payload.relatedRefs) and asks to approve the
- *   submission. A form records no such field, so its approve button's label (or, without one, its title) decides:
- *   $7 matches a submission, $8 a form that only prepares, says a sign-in is needed, saves answers or sends an
- *   inquiry (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL in talentMetricsOverview.server.ts).
- * - confirmed: after such a form, the talent answered it with anything but its negative action, or Harper started a
- *   submitting run for the Role (a confirmation in chat leaves only the run).
- * - submitted: after such a form, a run for the Role submitted, or an application mail Gmail accepted was sent from
- *   the answer to such a form. A mail names no Role; the form it came from does.
- * Each step counts only when the one before it does.
+ * - formReady, confirmed, submitted: harperApplyCtes. Each step counts only when the one before it does.
  */
 export const OVERVIEW_APPLY_FUNNEL_SQL = String.raw`
 with ${PERIOD_CTES},
 ${APPLICATION_CTES},
-clicks as materialized (
-  select distinct on (log.user_id, role.role_id)
-    log.user_id,
-    role.role_id,
-    log.created_at as clicked_at
-  from public.logs log
-  join included_users users on users.user_id = log.user_id
-  join public.company_roles role on role.role_id = case
-    when pg_input_is_valid(log.meta_data ->> 'roleId', 'uuid') then (log.meta_data ->> 'roleId')::uuid
-  end
-  where log.type = 'career_click_apply_with_harper'
-    and log.created_at >= (select comparison_start_at from params)
-    and log.created_at < (select end_at from params)
-    and not (coalesce(role.information, '{}'::jsonb) ? 'hiringPost')
-    and not exists (select 1 from test_only_roles test where test.role_id = role.role_id)
-  order by log.user_id, role.role_id, log.created_at
-),
--- The request is saved right after the click is logged; its mention carries the Role id.
-starts as materialized (
-  select clicks.user_id, clicks.role_id, request.created_at as started_at, request.conversation_id
-  from clicks
-  cross join lateral (
-    select message.created_at, message.conversation_id
-    from public.talent_messages message
-    where message.user_id = clicks.user_id
-      and message.role = 'user'
-      and message.message_type = 'chat'
-      and message.created_at >= clicks.clicked_at - interval '1 minute'
-      and message.created_at < clicks.clicked_at + interval '5 minutes'
-      and strpos(message.content, clicks.role_id::text) > 0
-    order by message.created_at
-    limit 1
-  ) request
-),
-ready_forms as materialized (
-  select starts.user_id, starts.role_id, form.id, form.created_at, form.payload -> 'negative' ->> 'id' as negative_id
-  from starts
-  join public.talent_messages form
-    on form.user_id = starts.user_id
-    and form.message_type = 'career_form'
-    and form.created_at >= starts.started_at
-  cross join lateral (
-    select coalesce(nullif(btrim(form.payload -> 'positive' ->> 'label'), ''), form.payload ->> 'title', '') as label
-  ) action
-  where exists (
-      select 1
-      from jsonb_array_elements(
-        case when jsonb_typeof(form.payload -> 'relatedRefs') = 'array' then form.payload -> 'relatedRefs' else '[]'::jsonb end
-      ) ref
-      where ref ->> 'type' = 'role' and ref ->> 'id' = starts.role_id::text
-    )
-    and action.label ~* $7
-    and action.label !~* $8
-),
--- A form answered on its own carries formId; forms answered together list theirs under responses.
-answers as materialized (
-  select ready.user_id, ready.role_id, answer.id, answer.created_at
-  from ready_forms ready
-  join public.talent_messages answer
-    on answer.user_id = ready.user_id
-    and answer.message_type = 'career_form_response'
-    and answer.created_at >= ready.created_at
-  where (
-      answer.payload ->> 'formId' = ready.id::text
-      and answer.payload ->> 'actionId' is distinct from ready.negative_id
-    )
-    or exists (
-      select 1
-      from jsonb_array_elements(
-        case when jsonb_typeof(answer.payload -> 'responses') = 'array' then answer.payload -> 'responses' else '[]'::jsonb end
-      ) item
-      where item ->> 'formId' = ready.id::text
-        and item ->> 'actionId' is distinct from ready.negative_id
-    )
-),
-ready_since as (
-  select user_id, role_id, min(created_at) as ready_at
-  from ready_forms
-  group by 1, 2
-)
+${harperApplyCtes({ name: "funnel", clickSince: "(select comparison_start_at from params)", approval: "$7", notApproval: "$8" })}
 select
-  date_trunc((select unit from params), starts.started_at at time zone 'Asia/Seoul')::date::text as "bucketStart",
-  starts.started_at >= (select start_at from params) as "isCurrent",
+  date_trunc((select unit from params), steps.started_at at time zone 'Asia/Seoul')::date::text as "bucketStart",
+  steps.started_at >= (select start_at from params) as "isCurrent",
   reply.replied as "replied",
-  reply.replied and ready.ready_at is not null as "formReady",
-  reply.replied and ready.ready_at is not null and (answered.ok or run.started) as "confirmed",
-  reply.replied and ready.ready_at is not null and (answered.ok or run.started) and (run.submitted or mail.submitted)
-    as "submitted"
-from starts
+  reply.replied and steps.ready_at is not null as "formReady",
+  reply.replied and steps.confirmed as "confirmed",
+  reply.replied and steps.submitted_at is not null as "submitted"
+from funnel_steps steps
 cross join lateral (
   select exists (
     select 1
     from public.talent_messages reply
-    where reply.conversation_id = starts.conversation_id
+    where reply.conversation_id = steps.conversation_id
       and reply.role = 'assistant'
       and reply.message_type = 'chat'
-      and reply.created_at > starts.started_at
+      and reply.created_at > steps.started_at
       and reply.payload ? 'workCompletedAt'
   ) as replied
 ) reply
-left join ready_since ready on ready.user_id = starts.user_id and ready.role_id = starts.role_id
-cross join lateral (
-  select exists (
-    select 1 from answers answer where answer.user_id = starts.user_id and answer.role_id = starts.role_id
-  ) as ok
-) answered
-cross join lateral (
-  select
-    -- A run that is no attempt (a look at the page) counts only for its receipt.
-    coalesce(bool_or(attempt.attempt), false) as started,
-    coalesce(bool_or(attempt.submitted), false) as submitted
-  from application_runs attempt
-  where attempt.user_id = starts.user_id
-    and attempt.application_key = starts.role_id::text
-    and attempt.started_at >= ready.ready_at
-) run
-cross join lateral (
-  select exists (
-    select 1
-    from answers answer
-    join public.talent_external_operations sent
-      on sent.request ->> 'source_message_id' = answer.id::text
-      and sent.kind = 'email_send'
-    join application_runs attempt
-      on attempt.application_key = 'mail:' || sent.id::text
-      and attempt.submitted
-    where answer.user_id = starts.user_id and answer.role_id = starts.role_id
-  ) as submitted
-) mail
-order by starts.started_at
+order by steps.started_at
 `;
 
 /**

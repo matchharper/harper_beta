@@ -28,6 +28,8 @@ export function stepLabel(step: Row): string {
       return (Array.isArray(input.words) ? input.words : []).join(", ");
     case "save_people":
       return (Array.isArray(input.people) ? input.people : []).map((p: Row) => p.name).join(", ");
+    case "score_people":
+      return (Array.isArray(input.placings) ? input.placings : []).map((p: Row) => `${p.criterion} ${p.n ?? (Array.isArray(p.people) ? p.people.length : 0)}명`).join(", ");
     case "open_conversation":
       return String(input.name ?? "");
     case "research":
@@ -41,6 +43,8 @@ export function stepLabel(step: Row): string {
       return [input.person, input.kind ?? input.answer].filter(Boolean).join(" · ");
     case "tell":
       return `${input.desk ?? ""}: ${clip(input.note ?? input.text ?? "", 120)}`;
+    case "take_back":
+      return clip(input.why ?? "", 120);
     case "wake":
       return String(input.when ?? input.at ?? "");
     default:

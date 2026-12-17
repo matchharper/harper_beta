@@ -404,14 +404,17 @@ const AccountDeleteConfirmDialog = ({
   );
 };
 
-const AccountSection = ({
+export const AccountSection = ({
   email,
+  grouped,
   name,
   onLogout,
   onProfileSaved,
   userId,
 }: {
   email: string;
+  /** Rows on a grouped list, as on a phone (theme B's settings page asks for this on a desktop too). */
+  grouped?: boolean;
   name: string;
   onLogout: () => void | Promise<void>;
   onProfileSaved: (profile: {
@@ -426,6 +429,7 @@ const AccountSection = ({
       name
     )}`}
     email={email}
+    grouped={grouped}
     name={name}
     onLogout={onLogout}
     onProfileSaved={onProfileSaved}
@@ -435,12 +439,14 @@ const AccountSection = ({
 
 const AccountSectionContent = ({
   email,
+  grouped: groupedProp,
   name,
   onLogout,
   onProfileSaved,
   userId,
 }: {
   email: string;
+  grouped?: boolean;
   name: string;
   onLogout: () => void | Promise<void>;
   onProfileSaved: (profile: {
@@ -452,6 +458,7 @@ const AccountSectionContent = ({
 }) => {
   const t = useCareerT();
   const isMobile = useIsMobile();
+  const grouped = groupedProp || isMobile;
   const portalContainer = useFloatingPortalContainer();
   const accountNameLabel = t(
     "career.settings.career_settings_modal.account_name",
@@ -652,19 +659,16 @@ const AccountSectionContent = ({
   const saveButton = hasAccountChanges ? (
     <div
       className={
-        isMobile
-          ? "absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 z-10"
-          : "absolute bottom-4 right-4"
+        grouped && !isMobile
+          ? "flex justify-end pt-3"
+          : "absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-10 md:bottom-4 md:left-auto md:z-auto"
       }
     >
       <BareButton
         type="submit"
         form="career-settings-account-form"
         disabled={savePending}
-        className={[
-          "pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-surface-inverse px-4 text-[13px] font-normal text-neutral-00 transition-colors hover:bg-surface-inverse/85 disabled:cursor-not-allowed disabled:opacity-60",
-          isMobile ? "w-full" : "w-auto",
-        ].join(" ")}
+        className="pointer-events-auto inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-surface-inverse px-4 text-[13px] font-normal text-neutral-00 transition-colors hover:bg-surface-inverse/85 disabled:cursor-not-allowed disabled:opacity-60 md:w-auto"
       >
         {savePending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
         {savePending
@@ -678,13 +682,14 @@ const AccountSectionContent = ({
     <>
       <form
         id="career-settings-account-form"
-        className={[
-          isMobile ? "space-y-4" : "space-y-8",
-          hasAccountChanges ? "pb-14" : "",
-        ].join(" ")}
+        className={
+          grouped && !isMobile
+            ? "space-y-3"
+            : ["space-y-4 md:space-y-8", hasAccountChanges ? "pb-14" : ""].join(" ")
+        }
         onSubmit={handleSaveAccount}
       >
-        {isMobile ? (
+        {grouped ? (
           <>
             <GroupedList>
               <GroupedListRow asChild className="gap-3">
@@ -697,10 +702,6 @@ const AccountSectionContent = ({
                     value={draftName}
                     onChange={handleNameChange}
                     className="min-w-0 flex-1 bg-transparent text-right text-base text-neutral-muted outline-none focus:text-neutral-primary focus-visible:underline"
-                  />
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-neutral-soft"
                   />
                 </label>
               </GroupedListRow>
@@ -724,15 +725,34 @@ const AccountSectionContent = ({
               <CareerCrmBroadcastSetting grouped />
             </GroupedList>
             {saveFeedback}
-            <div className="flex flex-col items-start px-5">
-              <BareButton
-                type="button"
-                onClick={handleOpenDeleteConfirm}
-                className="min-h-11 text-sm text-critical"
-              >
-                {deleteLabel}
-              </BareButton>
-            </div>
+            {isMobile ? (
+              <div className="flex flex-col items-start px-5">
+                <BareButton
+                  type="button"
+                  onClick={handleOpenDeleteConfirm}
+                  className="min-h-11 text-sm text-critical"
+                >
+                  {deleteLabel}
+                </BareButton>
+              </div>
+            ) : (
+              // A phone signs out from its menu; a desktop page has no menu, so its sign-out is here.
+              <>
+                {saveButton}
+                <GroupedList>
+                  <GroupedListRow asChild>
+                    <button type="button" onClick={handleLogout}>
+                      {logoutLabel}
+                    </button>
+                  </GroupedListRow>
+                  <GroupedListRow asChild className="text-critical">
+                    <button type="button" onClick={handleOpenDeleteConfirm}>
+                      {deleteLabel}
+                    </button>
+                  </GroupedListRow>
+                </GroupedList>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -819,9 +839,11 @@ const AccountSectionContent = ({
         )}
       </form>
 
-      {isMobile && saveButton && portalContainer
-        ? createPortal(saveButton, portalContainer)
-        : saveButton}
+      {grouped && !isMobile
+        ? null
+        : isMobile && saveButton && portalContainer
+          ? createPortal(saveButton, portalContainer)
+          : saveButton}
 
       <AccountDeleteConfirmDialog
         detail={deleteReasonDetail}
@@ -1140,7 +1162,7 @@ const renderSection = (
   );
 };
 
-const useCareerSettingsAccount = () => {
+export const useCareerSettingsAccount = () => {
   const t = useCareerT();
   const { onLogout } = useCareerSidebarContext();
   const { onUpdateAccountProfile, talentProfile, user } =
@@ -1261,7 +1283,7 @@ const CareerSettingsModal = ({
     useCareerSettingsAccount();
   const settingsTabs = getSettingsTabs(t);
   // The window opens outside the workspace, so it reads the theme the way the workspace does.
-  const dots = useResolveCareerDotsSkin(user?.email);
+  const dots = useResolveCareerDotsSkin(user);
   const [activeTab, setActiveTab] = useState<CareerSettingsTab>("profile");
 
   const handleClose = useCallback(() => {

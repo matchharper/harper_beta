@@ -109,7 +109,7 @@ async function main() {
         const resumeSource = process.argv.includes('--resume-source') && content === messages[0] ? Number(opt('--resume-source', '')) : null;
         const inserted = resumeSource
           ? await admin.from('talent_messages').select('*').eq('id', resumeSource).eq('user_id', userId).eq('conversation_id', conversationId).eq('role', 'user').single()
-          : await admin.from('talent_messages').insert({ user_id: userId, conversation_id: conversationId, role: 'user', message_type: 'chat', content, payload: { careerTextChatModel: model.model } }).select('*').single();
+          : await admin.from('talent_messages').insert({ user_id: userId, conversation_id: conversationId, role: 'user', message_type: 'chat', content, payload: { careerTextChatModel: model.model, careerTextChatModelPicked: true } }).select('*').single();
         if (inserted.error || !inserted.data) throw new Error('Could not read or insert scenario action');
         if (resumeSource && inserted.data.content !== content) throw new Error('Resume source does not match the selected frozen action');
         const sourceMessage = inserted.data as TalentMessageRow;

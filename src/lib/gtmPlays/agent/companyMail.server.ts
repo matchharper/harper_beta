@@ -378,7 +378,6 @@ async function visibleMembers(companyNames: readonly string[], ids?: readonly st
     from public.talent_users t
     join public.talent_setting s on s.user_id = t.user_id
     where t.deleted_at is null and s.is_onboarding_done is true and s.profile_visibility = 'open_to_matches'
-      and s.get_internal_recommendation is not false
       ${ids ? sql`and t.user_id = any(${[...ids]}::uuid[])` : sql``}
       and not exists (
         select 1 from unnest(coalesce(s.blocked_companies, '{}'::text[])) blocked(name)

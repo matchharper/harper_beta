@@ -184,9 +184,7 @@ async function setup() {
     await insert("talent_setting", {
       user_id: row.user_id,
       is_onboarding_done: true,
-      status: "stopped",
       preferred_locale: "ko",
-      get_external_recommendation: false,
     });
   }
   const candidateA = capture.talents.find(

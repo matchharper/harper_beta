@@ -8,9 +8,9 @@ import type { ApplicationFixture, CalendarFixture, MailFixture } from "./network
 
 export type Dataset = {
   version: string;
-  companies: Array<{ id: string; name: string; description: string; homepage?: string; internal?: boolean }>;
+  companies: Array<{ id: string; name: string; description: string; homepage?: string; internal?: boolean; location?: string }>;
   /** source: internal is a Harper-connected Role (company-side selection, introductions); external is a public posting in the index. */
-  roles: Array<{ id: string; source?: "internal" | "external"; company: string; name: string; location: string; workMode: string; salary?: [number, number]; posted: string; description: string; url?: string }>;
+  roles: Array<{ id: string; source?: "internal" | "external"; company: string; name: string; location: string; workMode: string; salary?: [number, number]; posted: string; description: string; url?: string; country?: string }>;
   market: Array<{ url: string; title: string; text: string; publishedDate?: string; company?: string }>;
   personas: Record<string, Persona>;
   cases: Case[];
@@ -60,7 +60,25 @@ export function at(offset: string, now: Date) {
 
 export const CONVERSATION = (userId: string) => `${userId.slice(0, 24)}9${userId.slice(25)}`;
 
-export const CHECK_IN_ID = "d3000000-0000-4000-8000-000000000001";
+/**
+ * What production stores for a company and a posting, read from the fixture's own text: LinkedIn's headcount band
+ * from "직원 N명" / "N employees", and the years asked as the collector writes them ("5년 이상"). Unknown stays null,
+ * as in production, rather than a made-up value every company shares.
+ */
+const HEADCOUNT_BANDS: Array<[number, number | null]> = [[1, 10], [11, 50], [51, 200], [201, 500], [501, 1000], [1001, 5000], [5001, 10000], [10001, null]];
+function headcountRange(description: string) {
+  const match = description.match(/직원\s*([\d,]+)\s*명|([\d,]+)\s+employees/);
+  if (!match) return null;
+  const count = Number((match[1] ?? match[2]).replace(/,/g, ""));
+  const [start, end] = HEADCOUNT_BANDS.find(([low, high]) => count >= low && (high === null || count <= high)) ?? HEADCOUNT_BANDS[0];
+  return { start, end };
+}
+function requiredYears(description: string) {
+  const match = description.match(/(\d+)\s*년 이상|(\d+)\+\s*years/);
+  return match ? `${match[1] ?? match[2]}년 이상` : null;
+}
+
+export const CHECK_IN_ID = "d3000001-0000-4000-8000-000000000001";
 
 /**
  * The default reservation an onboarded account has, as each runtime's migrations write it
@@ -90,7 +108,7 @@ export function seedTables(dataset: Dataset, testCase: Case, now: Date, runtime:
   const connected = new Set(dataset.roles.filter(role => role.source === "internal").map(role => role.company));
   const companyDb = dataset.companies.map((company, index) => ({
     id: 9100 + index, name: company.name, description: company.description, short_description: company.description.slice(0, 80),
-    location: "Seoul, South Korea", website_url: company.homepage ?? null, employee_count_range: { start: 51, end: 500 },
+    location: company.location ?? "Seoul, South Korea", website_url: company.homepage ?? null, employee_count_range: headcountRange(company.description),
   }));
   const workspaces = dataset.companies.map((company, index) => ({
     company_workspace_id: company.id, company_name: company.name, published_name: company.name,
@@ -101,14 +119,14 @@ export function seedTables(dataset: Dataset, testCase: Case, now: Date, runtime:
   const roles = dataset.roles.map(role => ({
     role_id: role.id, company_workspace_id: role.company, name: role.name, description: role.description,
     description_summary: role.description.slice(0, 160), summary: role.description.slice(0, 160),
-    location_text: role.location, work_mode: role.workMode, country_code: "KR",
+    location_text: role.location, work_mode: role.workMode, country_code: role.country ?? "KR",
     salary_min: role.salary?.[0] ?? null, salary_max: role.salary?.[1] ?? null, salary_currency: role.salary ? "KRW" : null,
     salary_period: role.salary ? "year" : null, salary_is_predicted: false,
     // The display text production keeps beside the numbers (company_roles.salary_range); role context reads only this.
     salary_range: role.salary ? `${role.salary[0]} ~ ${role.salary[1]} KRW / year` : null,
     status: "active", is_expired: false, expires_at: null, expired_at: null, type: ["full_time"], source_type: role.source ?? "external",
     source_provider: role.source === "internal" ? null : "linkedin", source_job_id: role.source === "internal" ? null : role.id,
-    external_jd_url: role.url ?? null, information: {}, request: null, priority: null, seniority_level: null,
+    external_jd_url: role.url ?? null, information: {}, request: null, priority: null, seniority_level: requiredYears(role.description),
     posted_at: iso(role.posted), created_at: iso(role.posted), updated_at: iso(role.posted),
     company_workspace: workspaceOf(role.company),
   }));
@@ -121,7 +139,7 @@ export function seedTables(dataset: Dataset, testCase: Case, now: Date, runtime:
       career_context_revision: randomUUID(), deleted_at: null, created_at: iso("-30d"), updated_at: iso("-2d"), last_logined_at: iso("-1h"),
     }],
     talent_setting: [{ user_id: userId, created_at: iso("-30d"), updated_at: iso("-5d"), status_updated_at: iso("-30d"), setting_locale: null,
-      external_search_default: null, recommendation_source_conversation_id: conversationId, crm_broadcast_unsubscribed_at: null, ...persona.setting }],
+      recommendation_source_conversation_id: conversationId, crm_broadcast_unsubscribed_at: null, ...persona.setting }],
     // Career opens on the signup form until it is finished (the onboarding redirect reads stage "profile").
     talent_conversations: [{ id: conversationId, user_id: userId, stage: persona.setting?.is_onboarding_done === false ? "profile" : "chat", created_at: iso("-30d"), updated_at: iso("-1h"),
       career_coaching_activity_message_id: null, profile_ingestion_status: "completed", profile_ingestion_error: null, relief_nudge_sent: false }],
@@ -170,7 +188,7 @@ export function seedTables(dataset: Dataset, testCase: Case, now: Date, runtime:
     }] : [],
     career_action_items: [], logs: [],
     talent_agent_schedules: persona.setting.is_onboarding_done
-      ? [checkInSchedule(runtime, userId, conversationId, Number(persona.setting.periodic_interval_days ?? 3), iso)] : [],
+      ? [checkInSchedule(runtime, userId, conversationId, Number((persona as { everyDays?: number }).everyDays ?? 3), iso)] : [],
   };
   // Every account has a default profile with its first revision (ensure_talent_profile_v1 at signup).
   const profileId = `${userId.slice(0, 24)}7${userId.slice(25)}`;

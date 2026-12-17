@@ -11,6 +11,10 @@ import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getCareerWorkspaceTabFromPath } from "../CareerWorkspaceNav";
 import { previousCareerPath } from "./careerNavTrail";
+import { DotsIcon, DotsIconButton } from "./DotsIcon";
+import { dotsIconButton } from "./dotsStyles";
+import { dotsText } from "./DotsText";
+import { cn } from "@/lib/utils";
 
 type PanelChrome = {
   backTarget: HTMLElement | null;
@@ -18,6 +22,49 @@ type PanelChrome = {
   /** Where a page says what it is about once its own header has scrolled away (CareerPanelIdentity). */
   identityTarget?: HTMLElement | null;
 };
+
+/*
+ * The panel column (CareerWorkspaceScreen's .career-right-column) is the `panel` group. useDotsPanelScroll writes
+ * the scroll state without re-rendering: `data-career-dots-scrolled` on the column, which the bar and the page read
+ * through `group-data-[career-dots-scrolled]/panel:`, and `--career-dots-title-progress` on the page's large name. A page opened from
+ * another puts its way back (.career-dots-panel-back) into the bar; `group-has-[.career-dots-panel-back]/panel:`
+ * is that state. Tailwind reads classes as written, so these stay whole strings.
+ */
+const RISE = "!transition-[opacity,translate] ease-dots";
+
+const CHROME = {
+  // career-dots-panel-head and career-dots-aside-head are names only: the desktop layout (career-dots.css) sizes
+  // the column's children by them.
+  head: cn(
+    "career-dots-panel-head relative z-3 flex-none border-b border-transparent transition-[border-color] duration-(--career-dots-base) ease-dots",
+    "group-data-[career-dots-scrolled]/panel:border-dots-border",
+    // Once the page's own header is in the bar, the page's buttons stand right below it: no line.
+    "group-data-[career-dots-scrolled]/panel:has-[[data-panel-identity]]:border-transparent"
+  ),
+  bar: "flex h-13 items-center gap-1 pr-5 pl-3.5",
+  // The page's name in small type: hidden while the large name is on the page, in once it has scrolled under.
+  barTitle: cn(
+    dotsText("subtitle", "min-w-0 flex-1 basis-0 truncate pl-1.5 tracking-[-0.2px]"),
+    "translate-y-1.5 opacity-0 duration-(--career-dots-base)",
+    RISE,
+    "group-data-[career-dots-scrolled]/panel:translate-y-0 group-data-[career-dots-scrolled]/panel:opacity-100",
+    "group-has-[.career-dots-panel-back]/panel:hidden"
+  ),
+  slot: "empty:hidden",
+  identitySlot: "min-w-0 flex-1 basis-0 empty:hidden",
+  // `career-dots-panel-actions` names the slot for career-dots-documents.css: a page's tools placed here drop the
+  // margin they keep under a title elsewhere, and the library's tools take the room the title leaves.
+  actions: "career-dots-panel-actions ml-auto flex items-center gap-1.5",
+  // Over the top of the scroller, not above it: what scrolls up passes under the close button and shows through it,
+  // blurred. Only the buttons take the pointer, so the page under the empty part of the row stays reachable.
+  asideHead: cn(
+    "career-dots-aside-head pointer-events-none absolute inset-x-0 top-0 z-3 flex h-12 items-center pr-3 pl-3.5",
+    "*:pointer-events-auto"
+  ),
+} as const;
+
+/** A page's own tabs in the bar give way to the way back while one of its items is open. */
+export const DOTS_PANEL_TABS = "group-has-[.career-dots-panel-back]/panel:hidden";
 
 /** Theme B's panel bar on desktop: pages put their back button and their tools into it. Null everywhere else. */
 export const CareerDotsPanelChromeContext = createContext<PanelChrome | null>(
@@ -51,47 +98,64 @@ export function CareerDotsPanelHeader({
     ? t("career.dots.panel.hide_chat", "채팅 접기")
     : t("career.dots.panel.show_chat", "채팅 펼치기");
   return (
-    <header className="career-dots-panel-head">
-      <div className="career-dots-panel-bar">
+    <header className={CHROME.head}>
+      <div className={CHROME.bar}>
         <Tooltips text={toggleLabel} side="bottom">
           <AnimateIcon animateOnHover asChild>
             <BareButton
               type="button"
-              className="career-dots-icon-button"
+              className={dotsIconButton()}
               aria-label={toggleLabel}
               aria-pressed={chatOpen}
               onClick={onToggleChat}
             >
               {/* Closed, it shows what it opens (the chat); open, the panel edge with an arrow pointing the way it folds. */}
               {chatOpen ? (
-                <PanelLeftOpen size={20} />
+                <DotsIcon icon={PanelLeftOpen} variant="control" />
               ) : (
-                <MessageCircle size={20} />
+                <DotsIcon icon={MessageCircle} variant="control" />
               )}
             </BareButton>
           </AnimateIcon>
         </Tooltips>
-        <div ref={onBackTarget} className="career-dots-panel-back-slot" />
-        <p className="career-dots-panel-bar-title" aria-hidden>
+        <div ref={onBackTarget} className={CHROME.slot} />
+        <p className={CHROME.barTitle} aria-hidden>
           {title}
         </p>
-        <div ref={onIdentityTarget} className="career-dots-panel-identity-slot" />
-        <div ref={onActionsTarget} className="career-dots-panel-actions" />
+        <div ref={onIdentityTarget} className={CHROME.identitySlot} />
+        <div ref={onActionsTarget} className={CHROME.actions} />
       </div>
     </header>
   );
 }
 
-/** A top-level page's name, large, as the first thing on the page; it scrolls away under the panel bar. */
+/**
+ * A top-level page's name, large, as the first thing on the page; it scrolls away under the panel bar. Rising
+ * toward the bar it shrinks a little and fades as the small name takes its place. A page opened from another has
+ * no large name: the bar says where back leads instead.
+ */
 export function CareerDotsPageTitle({ title }: { title: string }) {
   if (!title) return null;
-  return <h1 className="career-dots-page-title">{title}</h1>;
+  return (
+    <h1
+      data-dots-page-title=""
+      className={cn(
+        dotsText("page-title", "mt-1 mb-5 wrap-anywhere"),
+        "origin-bottom-left opacity-[calc(1-0.85*var(--career-dots-title-progress,0))] scale-[calc(1-0.08*var(--career-dots-title-progress,0))]",
+        "group-has-[.career-dots-panel-back]/panel:hidden"
+      )}
+    >
+      {title}
+    </h1>
+  );
 }
 
 /**
  * Follows how far theme B's panel is scrolled: `--career-dots-title-progress` runs from 0 to 1 while the page's
  * large name rises to the bar, and `data-career-dots-scrolled` is on once it has gone under it (on a page with no
- * large name, once anything has). Both are written on the panel column, so the bar and the page read them.
+ * large name, once anything has). The progress is written on the large name, the one thing that reads it (a custom
+ * property set on the column would restyle the whole panel every frame of a scroll); the attribute on the column, and
+ * each only when it changes.
  */
 export function useDotsPanelScroll(
   scroller: HTMLElement | null,
@@ -102,15 +166,27 @@ export function useDotsPanelScroll(
     const column = scroller.closest<HTMLElement>(".career-right-column");
     if (!column) return;
     let frame = 0;
+    let title: HTMLElement | null = null;
+    let lastProgress = "";
+    let lastScrolled: boolean | null = null;
     const update = () => {
       frame = 0;
-      const title = scroller.querySelector<HTMLElement>(":scope > .career-dots-page-title");
+      const next = scroller.querySelector<HTMLElement>(":scope > [data-dots-page-title]");
+      if (next !== title) {
+        title?.style.removeProperty("--career-dots-title-progress");
+        title = next;
+        lastProgress = "";
+      }
       const shown = title && title.offsetParent !== null;
       // The large name is gone once its baseline passes the top of the page.
-      const distance = shown ? title.offsetTop + title.offsetHeight - 12 : 1;
+      const distance = shown && title ? title.offsetTop + title.offsetHeight - 12 : 1;
       const progress = Math.min(Math.max(scroller.scrollTop / Math.max(distance, 1), 0), 1);
-      column.style.setProperty("--career-dots-title-progress", progress.toFixed(3));
-      column.toggleAttribute("data-career-dots-scrolled", progress >= 1);
+      const value = progress.toFixed(3);
+      if (title && value !== lastProgress) title.style.setProperty("--career-dots-title-progress", value);
+      lastProgress = value;
+      const scrolled = progress >= 1;
+      if (scrolled !== lastScrolled) column.toggleAttribute("data-career-dots-scrolled", scrolled);
+      lastScrolled = scrolled;
     };
     const schedule = () => {
       if (!frame) frame = window.requestAnimationFrame(update);
@@ -124,7 +200,7 @@ export function useDotsPanelScroll(
       scroller.removeEventListener("scroll", schedule);
       observer.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
-      column.style.removeProperty("--career-dots-title-progress");
+      title?.style.removeProperty("--career-dots-title-progress");
       column.removeAttribute("data-career-dots-scrolled");
     };
   }, [scroller, enabled]);
@@ -145,18 +221,17 @@ export function CareerDotsAsideHeader({
   onBackTarget: (element: HTMLElement | null) => void;
 }) {
   return (
-    <header className="career-dots-aside-head">
-      <div ref={onBackTarget} className="career-dots-panel-back-slot" />
-      <Tooltips text={closeLabel} side="bottom">
-        <BareButton
-          type="button"
-          className="career-dots-icon-button career-dots-aside-close"
-          aria-label={closeLabel}
-          onClick={onClose}
-        >
-          <Cancel01 size={20} />
-        </BareButton>
-      </Tooltips>
+    <header className={CHROME.asideHead}>
+      <div ref={onBackTarget} className={CHROME.slot} />
+      {/* mt-4: 8px below the bar's middle. A margin, not translate: theme A's :active rule moves buttons with translate. */}
+      <DotsIconButton
+        variant="raised"
+        still
+        icon={Cancel01}
+        label={closeLabel}
+        onClick={onClose}
+        className="mt-4 ml-auto"
+      />
     </header>
   );
 }
@@ -236,10 +311,15 @@ export function CareerPageBack({
   return createPortal(
     <BareButton
       type="button"
-      className="career-dots-panel-back"
+      // career-dots-panel-back is a name only: the bar, its tabs and the page's large name read it.
+      className={cn(
+        "career-dots-panel-back inline-flex h-9 items-center gap-0.5 rounded-full pr-3.5 pl-2",
+        dotsText("item"),
+        "!transition-colors !duration-(--career-dots-fast) !ease-dots hover:bg-dots-fill motion-reduce:!transition-none"
+      )}
       onClick={previous ? () => router.back() : onBack}
     >
-      <ArrowLeft01 size={18} />
+      <DotsIcon icon={ArrowLeft01} variant="control" />
       <span>{text}</span>
     </BareButton>,
     chrome.backTarget
@@ -273,13 +353,18 @@ export function CareerPanelIdentity({
   if (!target) return null;
   return createPortal(
     <div
-      className="career-dots-panel-identity"
+      data-panel-identity=""
+      className={cn(
+        "flex min-w-0 items-center gap-2 pl-1.5 text-dots-body whitespace-nowrap",
+        "translate-y-1.5 opacity-0 duration-(--career-dots-slow) data-shown:translate-y-0 data-shown:opacity-100 motion-reduce:translate-y-0",
+        RISE
+      )}
       data-shown={shown ? "" : undefined}
       aria-hidden
     >
       {logo}
-      <span className="career-dots-panel-identity-title">{title}</span>
-      {by ? <span className="career-dots-panel-identity-by">{by}</span> : null}
+      <span className="truncate font-dots-medium text-dots-ink">{title}</span>
+      {by ? <span className="max-w-[40%] flex-none truncate text-dots-secondary">{by}</span> : null}
     </div>,
     target
   );

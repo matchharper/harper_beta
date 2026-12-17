@@ -142,6 +142,8 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
   if (typeof value?.poolSummary === "string") lines.push(value.poolSummary);
   else if (value?.evaluationsOmitted && value?.evaluationCount !== undefined)
     lines.push(`Saved evaluations for this matching: ${value.evaluationCount}.`);
+  else if (value?.evaluationCount !== undefined && compact && value.companyView)
+    lines.push(`Companies${value.expiredRoleCount !== undefined && evaluations.some(e => e.role_id) ? " (roles are hiring)" : ""}: showing ${evaluations.length} of ${value.evaluationCount}, one option each (the company's best not yet recommended), ordered by fit times the company's weight in this list.`);
   else if (value?.evaluationCount !== undefined && compact)
     lines.push(`Evaluations${value.expiredRoleCount !== undefined && evaluations.some(e => e.role_id) ? " (roles are hiring)" : ""}: showing ${evaluations.length} of ${value.evaluationCount}, highest fit first.`);
   else if (value?.evaluationCount !== undefined)
@@ -208,6 +210,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
         card ? indentLines(card) : !e.role_id && e.company?.description ? `  Company: ${e.company.description}` : "",
         posted ? `  Posted pay: ${formatPromptText(posted)}` : "",
         e.estimated_base_salary ? `  ${shortEstimatedBaseSalary(e.estimated_base_salary)}` : "",
+        e.company_facts ? `  ${e.company_facts}` : "",
         score == null ? `  assessment: ${["mutualFit", "candidateInterest", "companyInterest", "roleFit", "constraintPass"]
           .filter(key => typeof fit[key] === "number").map(key => `${key}: ${scoreForLlm(fit[key])}`).join("; ") || "no numeric scores"}` : "",
       );

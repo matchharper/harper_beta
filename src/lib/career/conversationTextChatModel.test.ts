@@ -4,7 +4,7 @@ import { readCareerConversationTextChatModel } from "./conversationTextChatModel
 import { DEFAULT_CAREER_TEXT_CHAT_MODEL } from "./textChatModelConfig";
 
 test("server-generated replies reuse only this owner's conversation choice and default when none exists", async () => {
-  for (const payload of [null, {}, { careerTextChatModel: "claude-sonnet-5-5" }]) {
+  for (const payload of [null, {}, { careerTextChatModel: "claude-sonnet-5-5-high", careerTextChatModelPicked: true }, { careerTextChatModel: "gpt-6.1-terra" }]) {
     const filters: unknown[] = [];
     const query: any = {
       select: () => query,
@@ -15,7 +15,7 @@ test("server-generated replies reuse only this owner's conversation choice and d
       maybeSingle: async () => ({ data: payload ? { payload } : null, error: null }),
     };
     const result = await readCareerConversationTextChatModel({ admin: { from: () => query } as any, userId: "owner", conversationId: "conversation" });
-    assert.equal(result.model, payload && "careerTextChatModel" in payload ? payload.careerTextChatModel : DEFAULT_CAREER_TEXT_CHAT_MODEL);
+    assert.equal(result.model, payload && "careerTextChatModelPicked" in payload ? payload.careerTextChatModel : DEFAULT_CAREER_TEXT_CHAT_MODEL);
     assert.deepEqual(filters, [["user_id", "owner"], ["conversation_id", "conversation"], ["role", "user"], ["id", { ascending: false }]]);
   }
 });

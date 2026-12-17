@@ -208,16 +208,10 @@ export default function OrgInternalTalentPanel({
 
                 <div className="flex flex-wrap gap-1.5 text-[12px] font-light text-neutral-muted">
                   <span className="rounded-sm bg-bg-weak px-1.5 py-0.5">
-                    External 추천{" "}
-                    {systemQuery.data.account.externalRecommendationsEnabled
+                    정기 실행{" "}
+                    {systemQuery.data.account.periodicContactOn
                       ? "ON"
-                      : "OFF"}
-                  </span>
-                  <span className="rounded-sm bg-bg-weak px-1.5 py-0.5">
-                    Internal 추천{" "}
-                    {systemQuery.data.account.internalRecommendationsEnabled
-                      ? "ON"
-                      : "OFF"}
+                      : "일시 중지"}
                   </span>
                   <span className="rounded-sm bg-bg-weak px-1.5 py-0.5">
                     Status 변경{" "}

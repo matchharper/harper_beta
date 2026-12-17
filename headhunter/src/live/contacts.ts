@@ -17,6 +17,14 @@ const TREG_URL = "https://treg.to/call/treg.people.email.find.personal";
 // The most one ask may cost; treg leaves out a vendor that would pass it.
 const MAX_USD = 0.12;
 const RETRY_AFTER_DAYS = 30;
+
+// Nobody looked, so nothing is known about the person: not the same as "no address".
+export class LookupDown extends Error {
+  constructor(message: string, readonly needsTeam = false) {
+    super(message);
+  }
+}
+
 const TAKES_MAIL = new Set(["valid", "deliverable", "ok"]);
 
 export function linkedinProfile(profile: string) {
@@ -44,12 +52,19 @@ export const writableAddress = (email: string) => (isPersonalMailAddress(email) 
 
 export async function lookupContact(name: string, profile: string, store: Store, at: Date): Promise<string[]> {
   const ref = profile.trim();
-  const own = (await lookupEmail(ref).catch(() => [] as string[])).filter(writableAddress);
+  const found = (await lookupEmail(ref).catch(() => [] as { email: string; career: boolean }[])).filter((f) => writableAddress(f.email));
+  const own = [...new Set(found.map((f) => f.email))];
   const personal = own.filter(isPersonalMailAddress);
-  const asked = personal.length ? [] : await askVendor(name, ref, store, at);
+  const asked = personal.length ? [] : await askVendor(name, ref, store, at).catch((error) => {
+    if (own.length && error instanceof LookupDown) return [] as string[];
+    throw error;
+  });
   if (asked.length || !own.length) return asked;
-  await store.recordLookup({ ref, name, source: "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
-  return personal.length ? personal : own;
+  const chosen = personal.length ? personal : own;
+  // A person asked where Harper got their address is told the truth: their Career sign-up is not public data.
+  const career = chosen.some((email) => found.some((f) => f.email === email && f.career));
+  await store.recordLookup({ ref, name, source: career ? "harper-career" : "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
+  return chosen;
 }
 
 async function askVendor(name: string, ref: string, store: Store, at: Date): Promise<string[]> {
@@ -62,7 +77,8 @@ async function askVendor(name: string, ref: string, store: Store, at: Date): Pro
   const recent = earlier.find((l) => l.source === "treg" && !l.detail?.error && at.getTime() - new Date(l.at).getTime() < RETRY_AFTER_DAYS * 86_400_000);
   if (recent) return [];
   const token = process.env.TREG_API_KEY?.trim() || process.env.TREG_TOKEN?.trim();
-  if (!token) return [];
+  // Trials set the key to "off" so that nothing is asked or paid.
+  if (!token || token === "off") throw new LookupDown("looking up addresses is switched off in this setting");
 
   const key = createHash("sha256").update(li.url.toLowerCase()).digest("hex").slice(0, 32);
   let status = 0;
@@ -88,7 +104,13 @@ async function askVendor(name: string, ref: string, store: Store, at: Date): Pro
     cost = Number.isFinite(micro) ? Math.max(0, micro) / 1_000_000 : 0;
   } catch (error) {
     await store.recordLookup({ ref, name, source: "treg", found: false, costUsd: 0, detail: { error: (error as Error).message.slice(0, 200) }, at: at.toISOString() });
-    return [];
+    throw new LookupDown("the address service did not answer");
+  }
+  // 404 is a vendor's "no such person", and "route_max_cost" means none within the price. Any
+  // other refusal (a wrong key, no balance, too many asks) is not an answer about them.
+  if (status !== 200 && status !== 404 && !JSON.stringify(body).includes("route_max_cost")) {
+    await store.recordLookup({ ref, name, source: "treg", found: false, costUsd: cost, detail: { status, error: `treg answered ${status}` }, at: at.toISOString() });
+    throw new LookupDown(`the address service refused (${status})`, [401, 402, 403].includes(status));
   }
   const email = status === 200 && typeof body?.output?.email === "string" ? body.output.email.trim().toLowerCase() : null;
   const verdict = String(body?._treg?.verification?.verdict ?? "").toLowerCase();

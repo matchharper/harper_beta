@@ -1,3 +1,5 @@
+import { describeInternalProgress, formatWithheldClosureNoticeFact, normalizeFeedback } from "@/lib/career/opportunityFacts";
+export { describeInternalProgress, formatWithheldClosureNoticeFact, normalizeFeedback };
 import type { CompanyContact } from "@/lib/career/companies/contacts";
 import { getLocalizedRoleSummaryContent, getLocalizedRoleSummarySections, type RoleSummarySection } from "./companyRoles/summary";
 import { executeSql } from "./externalRecommendationsV2/retrieval";
@@ -700,13 +702,6 @@ function normalizeSourceType(value: unknown): "internal" | "external" {
   return value === "external" ? "external" : "internal";
 }
 
-function normalizeFeedback(value: unknown): TalentOpportunityFeedback | null {
-  if (value === "like") return "positive";
-  if (value === "dislike") return "negative";
-  if (value === "keep") return "keep";
-  return null;
-}
-
 const INTERNAL_RECOMMENDATION_PROGRESS_STAGE_BY_TAG = INTERNAL_PROGRESS_STAGES;
 
 const CUSTOM_INTERNAL_RECOMMENDATION_PROGRESS_TAG_PREFIX = "내부단계:";
@@ -1042,22 +1037,6 @@ export function buildInternalRecommendationProgress(args: {
 
 /** Model-facing facts for a company closure whose separate notice the company
  * declined: its choice and what the candidate's Career screen shows. */
-export function formatWithheldClosureNoticeFact(
-  item: Pick<TalentOpportunityHistoryItem, "internalProgress" | "savedStage">
-) {
-  if (
-    item.internalProgress?.code !== "closed_by_company" ||
-    item.internalProgress.candidateNotice !== "withheld"
-  ) {
-    return null;
-  }
-  const screen =
-    item.savedStage === "closed"
-      ? "shows this opportunity as ended"
-      : `shows this opportunity's saved stage as ${item.savedStage ?? "none"}, not as ended`;
-  return `Company's choice: no separate closing notice from Harper to the candidate. The candidate's Career screen ${screen}.`;
-}
-
 /** Harper may tell the candidate about this company closure (chat closure notice). */
 export function canAnnounceInternalCompanyClosure(
   progress: Pick<TalentInternalRecommendationProgress, "code" | "candidateNotice"> | null | undefined
@@ -3032,7 +3011,7 @@ export async function fetchTalentPostingCardsByRoleIds(args: {
     .filter((item): item is TalentOpportunityHistoryItem => item !== undefined);
 }
 
-async function ensureTalentOpportunityRecommendationForPostingRole(args: {
+export async function ensureTalentOpportunityRecommendationForPostingRole(args: {
   admin: AdminClient;
   allowInternalRecommendationCreation?: boolean;
   roleId: string;

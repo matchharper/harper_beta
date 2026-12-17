@@ -6,6 +6,7 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import type { SimilarOpportunity } from "@/lib/career/similarOpportunities.server";
 import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import { DetailHeading } from "../dots/opportunities/detail/DetailParts";
 import type { CareerHistoryOpportunity } from "../types";
 import CareerOpportunityPreviewCard from "./CareerOpportunityPreviewCard";
 import { OpportunityCardsSkeleton } from "./OpportunitySkeletons";
@@ -55,22 +56,22 @@ export default function SimilarOpportunities({
   const query = useSimilarOpportunities(item);
   const items = query.data ?? [];
   if (!query.isPending && !query.isError && items.length === 0) return null;
+  const title = t("career.history.similar.title", "비슷한 기회");
 
   return (
     <section
       className={
         dots
-          ? "career-dots-detail-similar"
+          ? "mt-9 motion-safe:animate-dots-rise"
           : "mt-10 border-t border-neutral-1000-a05 pt-6"
       }
     >
-      <h2
-        className={
-          dots ? "career-dots-detail-heading" : "mb-4 text-[16px] font-medium"
-        }
-      >
-        {t("career.history.similar.title", "비슷한 기회")}
-      </h2>
+      {dots ? (
+        // The cards under it have an edge of their own: 6px further than a section's text would be.
+        <DetailHeading className="mb-4">{title}</DetailHeading>
+      ) : (
+        <h2 className="mb-4 text-[16px] font-medium">{title}</h2>
+      )}
       {query.isPending ? (
         <OpportunityCardsSkeleton />
       ) : query.isError ? (

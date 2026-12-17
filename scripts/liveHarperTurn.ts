@@ -84,7 +84,7 @@ async function main() {
     p_message_type: messageType, p_is_mobile: false,
     p_payload: {
       ...initialCareerCapabilityPayload(getCareerCapabilityMode()),
-      careerTextChatModel: model, careerConversationVersion: "professional", clientRequestId: randomUUID(),
+      careerTextChatModel: model, careerTextChatModelPicked: true, careerConversationVersion: "professional", clientRequestId: randomUUID(),
       // --pace fast|balanced|thorough picks the recommendation guidance as dev controls do (recommendationPace.ts).
       ...(option("--pace") ? { careerRecommendationPace: option("--pace") } : {}),
     },

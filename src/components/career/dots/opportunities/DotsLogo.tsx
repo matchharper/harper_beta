@@ -1,5 +1,6 @@
-import { Building2 } from "lucide-react";
 import { useState } from "react";
+import { Building06 } from "@/components/animate-ui/icons/hugeicons/building-06";
+import { DotsIcon } from "../DotsIcon";
 
 /** A company's logo on its tile; the building mark when it has none or the image does not load. */
 export function DotsLogo({
@@ -17,7 +18,7 @@ export function DotsLogo({
         // eslint-disable-next-line @next/next/no-img-element
         <img alt="" loading="lazy" src={url} onError={() => setFailedUrl(url)} />
       ) : (
-        <Building2 />
+        <DotsIcon icon={Building06} variant="control" />
       )}
     </span>
   );

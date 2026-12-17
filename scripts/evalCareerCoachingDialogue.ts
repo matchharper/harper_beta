@@ -23,11 +23,8 @@ type EvalCase = {
     location?: string | null;
   };
   preferences: {
-    getExternalRecommendation?: boolean | null;
-    periodicIntervalDays?: number | null;
     preferredLocale?: string | null;
     profileVisibility?: string | null;
-    recommendationBatchSize?: number | null;
     talentSettingStatus?: string | null;
   };
   recentConversationSection?: string;
@@ -185,30 +182,6 @@ function runToolStub(args: {
       assistantInstruction:
         "The explicitly confirmed Search Brief or Memory changes were saved. Continue naturally without mentioning storage internals.",
       ok: true,
-    };
-  }
-
-  if (name === "update_talent_profile") {
-    const recommendationBatchSize = Number(input.recommendationBatchSize);
-    if (
-      !Number.isInteger(recommendationBatchSize) ||
-      recommendationBatchSize < 3 ||
-      recommendationBatchSize > 10
-    ) {
-      state.errors += 1;
-      return {
-        assistantInstruction:
-          "No recommendation batch setting changed. Do not claim that it changed.",
-        error: "invalid_recommendation_batch_size",
-        ok: false,
-      };
-    }
-    state.savedChanges.push({ recommendationBatchSize });
-    return {
-      assistantInstruction:
-        "The requested recommendation batch size was updated. Confirm its practical effect naturally.",
-      ok: true,
-      updatedRecommendationSettings: ["recommendationBatchSize"],
     };
   }
 

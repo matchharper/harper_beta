@@ -156,7 +156,7 @@ async function mountLibrary({ panel }: { panel: boolean }) {
     );
   });
   const cardNames = (selector: string) =>
-    [...container.querySelectorAll(`${selector} .career-dots-file-name`)].map((element) => element.textContent);
+    [...container.querySelectorAll(`${selector} [data-library-name]`)].map((element) => element.textContent);
   const close = async () => {
     await act(async () => root.unmount());
     client.clear();
@@ -177,24 +177,24 @@ test("in the desktop panel the library's tools sit in the panel bar and the libr
   const page = await mountLibrary({ panel: true });
   try {
     assert.equal(page.container.querySelector("h1"), null);
-    assert.equal(page.container.querySelector(".career-dots-library-head"), null);
-    assert.ok(page.bar.querySelector(".career-dots-library-tools [aria-label='정렬']"));
+    assert.equal(page.container.querySelector("[data-library-head]"), null);
+    assert.ok(page.bar.querySelector("[data-library-tools] [aria-label='정렬']"));
     assert.ok(page.bar.querySelector("input[type='search'], input"), "search is in the bar");
     assert.ok(
       [...page.bar.querySelectorAll("button")].some((button) => button.textContent?.includes("추가")),
       "추가 is in the bar"
     );
-    assert.equal(page.container.querySelector(".career-dots-library-tools"), null);
+    assert.equal(page.container.querySelector("[data-library-tools]"), null);
 
     // Files and links only: the profile is a page of its own, not a card here.
-    assert.deepEqual(page.cardNames(".career-dots-file"), ["김하퍼 이력서", "포트폴리오.pdf", "링크드인"]);
+    assert.deepEqual(page.cardNames('[data-library-item="grid"]'), ["김하퍼 이력서", "포트폴리오.pdf", "링크드인"]);
 
     const search = page.bar.querySelector("input")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(page.dom.window.HTMLInputElement.prototype, "value")!.set!.call(search, "포트");
       search.dispatchEvent(new page.dom.window.Event("input", { bubbles: true }));
     });
-    assert.deepEqual(page.cardNames(".career-dots-file"), ["포트폴리오.pdf"]);
+    assert.deepEqual(page.cardNames('[data-library-item="grid"]'), ["포트폴리오.pdf"]);
 
     // 보기 is a menu of the two layouts; the chosen one carries the check.
     const viewMenu = async () => {
@@ -207,7 +207,7 @@ test("in the desktop panel the library's tools sit in the panel bar and the libr
       return [...page.dom.window.document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     };
     await act(async () => (await viewMenu()).find((item) => item.textContent === "목록으로 보기")!.click());
-    assert.deepEqual(page.cardNames(".career-dots-file-row"), ["포트폴리오.pdf"]);
+    assert.deepEqual(page.cardNames('[data-library-item="list"]'), ["포트폴리오.pdf"]);
     assert.deepEqual(
       (await viewMenu()).map((item) => [item.textContent, Boolean(item.querySelector("svg.lucide-check"))]),
       [
@@ -223,8 +223,8 @@ test("in the desktop panel the library's tools sit in the panel bar and the libr
 test("outside the panel the library keeps its own header with the title and the tools", async () => {
   const page = await mountLibrary({ panel: false });
   try {
-    assert.equal(page.container.querySelector(".career-dots-library-head h1")?.textContent, "자료");
-    assert.ok(page.container.querySelector(".career-dots-library-head .career-dots-library-tools"));
+    assert.equal(page.container.querySelector("[data-library-head] h1")?.textContent, "자료");
+    assert.ok(page.container.querySelector("[data-library-head] [data-library-tools]"));
     assert.equal(page.bar.childElementCount, 0);
   } finally {
     await page.close();

@@ -29,10 +29,9 @@ const CHAT_MESSAGE_TYPES = [
 const PEOPLE_CTE = `
 people as materialized (
   select distinct on (u.user_id) u.user_id, coalesce(u.name, '') as name, u.created_at as signed_up_at,
-    s.id as schedule_id, s.status as schedule_status, s.interval_days, coalesce(t.status, 'active') as setting_status
+    s.id as schedule_id, s.status as schedule_status, s.interval_days
   from public.talent_users u
   join public.talent_agent_schedules s on s.talent_id = u.user_id and s.schedule_key = 'career_check_in'
-  left join public.talent_setting t on t.user_id = u.user_id
   where u.deleted_at is null
     and split_part(lower(coalesce(u.email, '')), '@', 2) <> 'matchharper.com'
     and not exists (
@@ -44,7 +43,7 @@ people as materialized (
 )`;
 
 const PEOPLE_SQL = `with ${PEOPLE_CTE}
-select user_id::text, name, signed_up_at, schedule_status, interval_days, setting_status from people`;
+select user_id::text, name, signed_up_at, schedule_status, interval_days from people`;
 
 /** $2: 읽기 시작할 때. 방문은 /ops 리텐션의 활동 로그와 같은 정의이고 하루의 처음과 마지막만 남긴다. */
 const ACTIONS_SQL = `with ${PEOPLE_CTE}
@@ -117,7 +116,6 @@ type PersonRow = {
   interval_days: number | string | null;
   name: string;
   schedule_status: string;
-  setting_status: string;
   signed_up_at: Date | string;
   user_id: string;
 };
@@ -228,7 +226,7 @@ export async function fetchPeriodicCadenceWatch(args: {
       intervalDays: row.interval_days === null ? null : Number(row.interval_days),
       mails: [],
       name: row.name,
-      on: row.schedule_status === "active" && row.setting_status !== "stopped",
+      on: row.schedule_status === "active",
       opens: [],
       userId: row.user_id,
     });

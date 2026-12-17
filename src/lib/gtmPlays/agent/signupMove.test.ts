@@ -268,10 +268,13 @@ test("block: oldest mail first, who wrote it, the next step and (when asked) the
   assert.ok(ko.indexOf("First.") < ko.indexOf("Second."));
   assert.match(ko, /Ashley가 보낸 메일/);
   assert.match(ko, /보내신 답장/);
-  assert.match(ko, /가입 링크에 담긴 다음 단계: 이 공고에 지원 \(Company A · Backend Engineer\)/);
+  assert.match(ko, /가입 링크에 담긴 다음 단계: 이 공고에 지원 \(\[Company A · Backend Engineer\]\(/);
   assert.match(ko, /회사에 물어볼 질문: Is the team remote-friendly\?/);
-  const en = mailConversationBlock({ entries, locale: "en", next: next(), posting: POSTING, withQuestion: false });
+  const en = mailConversationBlock({ entries, locale: "en", next: next(), posting: POSTING, withQuestion: false,
+    postings: [{ url: null, roleId: "r-1", companyName: "Company B", title: "ML Engineer" }, { url: null, roleId: null }] });
   assert.match(en, /Your emails with Ashley/);
+  // Every posting the mail carried is linked, so Harper and the chat open it without guessing IDs.
+  assert.match(en, /Postings in the email:\n- \[Company B · ML Engineer\]\(role:r-1\)$/m);
   assert.ok(!en.includes("remote-friendly"));
   const huge = mailConversationBlock({ entries: Array.from({ length: 20 }, () => entry({ text: "x".repeat(5_000) })), locale: "en", next: next(), posting: null, withQuestion: true });
   assert.ok(huge.length <= 16_000);

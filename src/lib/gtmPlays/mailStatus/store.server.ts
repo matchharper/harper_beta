@@ -81,9 +81,12 @@ export async function readMailStatus(input: AgentPeriodInput, now = new Date()):
     `;
     const serviceUnsubscribed = await sql<DayCount[]>`
       select day, count(*)::int as n from (
-        select to_char((career_email_unsubscribed_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as day
-        from public.talent_setting
-        where career_email_unsubscribed_at >= ${start}::timestamptz and career_email_unsubscribed_at < ${endDay}::timestamptz
+        -- The Career mail unsubscribe link pauses Harper's periodic run (careerEmailSubscription.server.ts).
+        select to_char((o.created_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as day
+        from public.talent_external_operations o
+        where o.kind = 'career_schedule_mutation' and o.request->>'action' = 'pause'
+          and o.request->>'reason' = 'email unsubscribe'
+          and o.created_at >= ${start}::timestamptz and o.created_at < ${endDay}::timestamptz
         union all
         select to_char((crm_broadcast_unsubscribed_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as day
         from public.talent_setting

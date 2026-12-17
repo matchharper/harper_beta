@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerT } from "@/i18n/useCareerT";
 import { MuteButton } from "@/components/ui/button";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useOptionalCareerChatSession } from "../CareerChatPanelContext";
 import { CareerInlineForms } from "../chat/CareerInlineForms";
 
 type Review = { conversationId: string; formId: number; revision: number };
@@ -10,7 +10,7 @@ type ReviewPage = { reviews: Review[]; next: number | null };
 
 type OpportunityLink = { roleId?: string; opportunityId?: string };
 export function OpportunityReviews(props: OpportunityLink) {
-  const userId = useOptionalCareerChatPanelContext()?.user?.id;
+  const userId = useOptionalCareerChatSession()?.user?.id;
   return userId && (props.roleId || props.opportunityId) ? <ReviewsList userId={userId} {...props} /> : null;
 }
 

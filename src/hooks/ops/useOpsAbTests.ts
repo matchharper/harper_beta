@@ -5,7 +5,6 @@ import type { OpsAbTestKey, OpsAbTestsResponse } from "@/lib/ops/abTests";
 export function useOpsAbTests(args: {
   experiment: OpsAbTestKey;
   days: number;
-  externalSurface?: "all" | "web" | "worker" | "daily";
   enabled: boolean;
   excludedEmails: string[];
 }) {
@@ -14,14 +13,12 @@ export function useOpsAbTests(args: {
       "ops-ab-tests",
       args.experiment,
       args.days,
-      args.externalSurface ?? "all",
       ...args.excludedEmails,
     ],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         experiment: args.experiment,
         days: String(args.days),
-        externalSurface: args.externalSurface ?? "all",
       });
       for (const value of args.excludedEmails) {
         params.append("exclude", value);

@@ -9,7 +9,7 @@ import { RecallMeetClient } from "../../src/lib/career/meet/providers.js";
 import { closeLostCalls } from "../../src/lib/headhunter/shared.js";
 import type { Harness } from "./wake.js";
 
-export const runnerName = () => `${os.hostname()}:${process.pid}`;
+export const runnerName = () => `${os.hostname()}:${process.pid}${process.env.HEADHUNTER_SESSION ? `:${process.env.HEADHUNTER_SESSION}` : ""}`;
 
 // A company's request, or the Harper team pointing Harper at a company that has not asked.
 export async function openSearch(
@@ -27,7 +27,8 @@ export async function openSearch(
     const msg = await store.addMessage({ ts: now, desk, dir: "in", party: "client", who, channel: "email", text: input.request, fromEmail: input.contacts[0]?.email });
     await store.enqueue({ desk, at: now, kind: "request", from: who, text: input.request, messageId: msg?.id }, now);
   }
-  if (!input.request || input.teamNote) await store.enqueue({ desk, at: now, kind: "note", from: "the Harper team", text: input.teamNote ?? "" }, now);
+  if (input.teamNote) await ingest(h, desk, "team", "the Harper team", input.teamNote);
+  else if (!input.request) await store.enqueue({ desk, at: now, kind: "note", from: "the Harper team", text: "" }, now);
   return desk;
 }
 
@@ -43,9 +44,10 @@ export async function ingest(h: Pick<Harness, "store" | "clock">, desk: DeskId, 
   );
 }
 
+// The team's words stay in the desk's conversation, as when they write on the team screen or in
+// Slack: later wakes and the weekly review read what the team asked for, not only that it wrote.
 export async function teamNote(h: Pick<Harness, "store" | "clock">, desk: DeskId, text: string) {
-  const ts = h.clock.now().toISOString();
-  await h.store.enqueue({ desk, at: ts, kind: "note", from: "the Harper team", text }, ts);
+  await ingest(h, desk, "team", "the Harper team", text);
 }
 
 // What each desk would be woken with now. Quiet notes ride along with a wake; on their

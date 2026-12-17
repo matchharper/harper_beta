@@ -2,7 +2,7 @@ import { FileText } from "lucide-react";
 import RichText from "@/components/ui/rich-text";
 import {
   careerTimelineAssistantRichTextClassName,
-  careerTimelineTypographyStyle,
+  useCareerTimelineTypography,
 } from "./careerTimelineTypography";
 import { CompanyLogo } from "@/components/career/watchlist/CompanyLogo";
 import { useState, useRef, useEffect } from "react";
@@ -138,10 +138,11 @@ export function ApplicationStartCard({
       setPending(false);
     }
   };
+  const typography = useCareerTimelineTypography();
   return (
     <div className="space-y-4">
       {offer.introduction && (
-        <div style={careerTimelineTypographyStyle}>
+        <div style={typography.style} className={typography.className}>
           <RichText
             content={offer.introduction}
             variant="career"

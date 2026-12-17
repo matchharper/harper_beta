@@ -22,6 +22,8 @@ function fixture(
     meetingVersion?: number;
     /** The run is Harper's periodic run (the account reservation is its source). */
     periodic?: boolean;
+    /** Status of the default periodic run (career_check_in). */
+    runStatus?: string;
   } = {}
 ) {
   const calls: string[] = [];
@@ -128,7 +130,7 @@ function fixture(
           talent_users: { email: "candidate@example.com", deleted_at: null, ...options.talent },
           talent_external_operations: [],
           talent_agent_runtime: null,
-          talent_agent_schedules: options.periodic ? { id: "check-in", talent_id: "owner", directive_revision: 1, schedule_key: "career_check_in" } : null,
+          talent_agent_schedules: options.periodic || options.runStatus ? { id: "check-in", talent_id: "owner", directive_revision: 1, schedule_key: "career_check_in", status: options.runStatus ?? "active" } : null,
           talent_opportunity_delivery: receipt,
           meeting_schedules: options.meetingVersion === undefined ? [] : [{ id: 'appointment', version: options.meetingVersion, title: 'Interview', status: 'cancelled', timezone: 'Asia/Seoul', scheduling_source: 'external', source_refs: {} }],
           talent_messages:
@@ -332,45 +334,40 @@ test('a user message arriving between the tool and provider checks returns to th
   assert.equal(sent.mock.callCount(), 0);
 });
 
-test('recipient deletion or changes stop delivery while stopped external scope does not suppress delegated work', async (t) => {
+test('recipient deletion or changes stop delivery; a paused default run does not suppress delegated work', async (t) => {
   const sent = provider(t, async () => new Response('{"id":"delegated-receipt"}', { status: 200 }));
   for (const option of [
     { talent: { deleted_at: '2026-10-30T00:00:00Z' } },
     { talent: { email: 'changed@example.com' } },
-    { contactScope: 'external_recommendations', setting: { status: 'stopped' } },
+    { contactScope: 'external_recommendations', runStatus: 'paused' },
     { contactScope: 'matching', setting: { profile_visibility: 'dont_share' } },
-    { contactScope: 'career_check_in', setting: { profile_visibility: 'dont_share', status: 'stopped' } },
-    { contactScope: 'career_check_in', setting: { get_internal_recommendation: false, get_external_recommendation: false } },
-  ]) assert.equal((await deliverCareerEmailReceipt(fixture(option).admin, 'delivery')).status, 'cancelled');
+    { contactScope: 'career_check_in', runStatus: 'cancelled' },
+  ]) assert.equal((await deliverCareerEmailReceipt(fixture(option).admin, 'delivery')).status, 'cancelled', JSON.stringify(option));
   assert.equal(sent.mock.callCount(), 0);
-  const explicit = fixture({ contactScope: 'delegated_work', setting: { status: 'stopped', profile_visibility: 'dont_share' } });
+  const explicit = fixture({ contactScope: 'delegated_work', runStatus: 'paused', setting: { profile_visibility: 'dont_share' } });
   assert.equal((await deliverCareerEmailReceipt(explicit.admin, 'delivery')).status, 'sent');
   assert.equal(sent.mock.callCount(), 1);
 });
 
-test("one-click unsubscribe stops what Harper sends on its own but not work the person asked for", async (t) => {
+test("a paused or cancelled default run stops what Harper sends on its own but not work the person asked for", async (t) => {
   const sent = provider(t, async () => new Response('{"id":"requested-receipt"}', { status: 200 }));
-  const setting = { career_email_unsubscribed_at: '2026-12-01T00:00:00Z' };
-  for (const option of [
-    { setting },
-    { contactScope: 'career_periodic', periodic: true, setting },
-    { contactScope: 'external_recommendations', setting },
-    { contactScope: 'career_check_in', setting },
-    { contactScope: 'matching', setting },
-  ]) assert.equal((await deliverCareerEmailReceipt(fixture(option).admin, 'delivery')).status, 'cancelled', JSON.stringify(option));
+  for (const runStatus of ['paused', 'cancelled'])
+    for (const option of [
+      { runStatus },
+      { contactScope: 'career_periodic', periodic: true, runStatus },
+      { contactScope: 'external_recommendations', runStatus },
+      { contactScope: 'career_check_in', runStatus },
+      { contactScope: 'matching', runStatus },
+    ]) assert.equal((await deliverCareerEmailReceipt(fixture(option).admin, 'delivery')).status, 'cancelled', JSON.stringify(option));
   assert.equal(sent.mock.callCount(), 0);
-  assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope: 'delegated_work', setting }).admin, 'delivery')).status, 'sent');
+  assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope: 'delegated_work', runStatus: 'paused' }).admin, 'delivery')).status, 'sent');
   assert.equal(sent.mock.callCount(), 1);
 });
 
-test("Harper's periodic run stops only for stopped contact, under the old and the new scope", async (t) => {
+test("Harper's periodic run sends while the default run is active, whatever profile sharing says", async (t) => {
   const sent = provider(t, async () => new Response('{"id":"periodic-receipt"}', { status: 200 }));
-  const settingsOff = { get_external_recommendation: false, get_internal_recommendation: false, profile_visibility: 'dont_share' };
   for (const contactScope of ['career_periodic', 'external_recommendations', 'career_check_in'])
-    assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope, periodic: true, setting: settingsOff }).admin, 'delivery')).status, 'sent', contactScope);
-  assert.equal(sent.mock.callCount(), 3);
-  for (const contactScope of ['career_periodic', 'external_recommendations'])
-    assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope, periodic: true, setting: { status: 'stopped' } }).admin, 'delivery')).status, 'cancelled', contactScope);
+    assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope, periodic: true, setting: { profile_visibility: 'dont_share' } }).admin, 'delivery')).status, 'sent', contactScope);
   assert.equal(sent.mock.callCount(), 3);
 });
 

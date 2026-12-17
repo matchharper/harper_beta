@@ -104,7 +104,7 @@ test(`background provider ${model} waits durably and resumes the same model and 
     const options = {
       mode: "progressive" as const, replyId: "background:owned-run", eligibleTools: tools, preloads: ["opportunities" as const],
       continuation: { channel: "background" as const, backgroundRunId: "owned-run", sourceMessageCursor: 42 },
-      promptArgs: () => ({ channel: "chat" as const, backgroundInvocation: true, isOnboardingDone: true, profile: null, structuredProfileText: "Confirmed profile", talentContextSection: "Search Brief: remote", currentPreferences: { preferredLocale: "ko", talentSettingStatus: "passive", recommendationBatchSize: 3 } }),
+      promptArgs: () => ({ channel: "chat" as const, backgroundInvocation: true, isOnboardingDone: true, profile: null, structuredProfileText: "Confirmed profile", talentContextSection: "Search Brief: remote", currentPreferences: { preferredLocale: "ko", recommendationBatchSize: 3 } }),
       checkpoint: async (checkpoint: CareerReplyCheckpoint) => { saved = checkpoint; },
     };
     globalThis.fetch = async (url, init) => {

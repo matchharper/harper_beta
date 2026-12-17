@@ -468,7 +468,7 @@ export function buildTalentProfileContext(args: {
   );
   // What the setting does, as search and the company side enforce it. "Excluded from sharing" alone read as keeping the names out of anything sent.
   lines.push(
-    `- Excluded companies (${listCoverage(Math.min(blockedCompanies.length, 20), blockedCompanies.length > 20)}): ${blockedCompanies.length
+    `- Blocked companies (${listCoverage(Math.min(blockedCompanies.length, 20), blockedCompanies.length > 20)}): ${blockedCompanies.length
       ? `${blockedCompanies.slice(0, 20).join(", ")}. Harper's opportunity searches leave them and their openings out, and Harper never shares this person's profile with them.`
       : "(none)"}`
   );

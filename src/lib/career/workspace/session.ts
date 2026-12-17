@@ -172,7 +172,7 @@ export class WorkspaceSession {
           ok: false,
           text: read
             ? `Nothing was saved: this reply read ${path} to the end at revision ${read}, not ${revision}.`
-            : `Nothing was saved: a whole write of ${path} needs the revision this reply read to the end, and this reply has not read ${path} to the end.`,
+            : `Nothing was saved: a whole write of ${path} needs the revision at which you saw the whole file, and neither your input nor a read this reply showed all of ${path}.`,
         };
     }
     // This reply wrote the whole text: writing it again needs no revision (a change by anyone else is still refused).

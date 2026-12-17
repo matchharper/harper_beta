@@ -2,33 +2,19 @@
    Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
    or to career-dots-* classes that only theme B renders. */
 
-/* The library in the desktop panel. Its cards read better in a wider column than the 760px reading width, so
-   the page that holds it (the panel scroll area's direct child) and the library itself go up to 1040px. */
+/* 자료 in the desktop panel: its cards read better in a wider column than the 760px reading width, so on that page the
+   panel's page width is 1040px, for the page's large name as well as the library, and their left edges line up. The
+   library's own look is Tailwind (CareerDotsLibrary.tsx). */
 @media (min-width: 768px) {
-  .career-workspace[data-career-rail] .career-right-scroll > :has(.career-dots-library) {
-    max-width: 1040px;
+  .career-workspace[data-career-rail] .career-right-scroll:has([data-career-library]) {
+    --career-dots-page-width: 1040px;
   }
 }
-.career-dots-library {
-  max-width: 1040px;
-}
-/* With its tools in the panel bar the library has no header of its own, and the kind tabs start the page. */
-.career-dots-library:not(:has(> .career-dots-library-head)) > .career-dots-library-kinds {
-  margin-top: 0;
-}
-/* The library's tools in the panel bar take the room the title leaves; in a narrow panel search gives way first. */
-.career-dots-panel-actions:has(> .career-dots-library-tools) {
+/* A page's tools that should take the room the bar's title leaves (자료's search and sort) mark themselves. */
+.career-dots-panel-actions:has(> [data-panel-actions-grow]) {
   flex: 1 1 auto;
   min-width: 0;
   justify-content: flex-end;
-}
-.career-dots-panel-actions > .career-dots-library-tools {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.career-dots-panel-actions .career-dots-library-search {
-  flex: 0 1 200px;
-  width: auto;
 }
 
 /* A document's page: the title, one quiet meta line, then the sheet. Call notes use the same frame. */
@@ -479,7 +465,7 @@
 .career-resume-review-card-name > :last-child {
   color: var(--career-dots-secondary);
   font-size: 13px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 .career-resume-review-card-open {
   display: inline-flex;

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_FLASH_MODEL, PPLX_DECIDER_MODEL, sendDecisions } from "./decisions";
 
+// These tests cover the code's own models, not the unit-test preload's OpenAI-shaped stand-in.
+delete (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
+
 const request = {
   model: "ignored",
   input: [{ role: "developer", content: "Judge." }, { role: "user", content: "Evidence." }],
@@ -11,23 +14,7 @@ const request = {
   ],
 };
 
-async function withModels(primary: string | undefined, fallback: string | undefined, run: () => Promise<void>) {
-  const saved = { primary: process.env.DECISIONS_MODEL, fallback: process.env.DECISIONS_FALLBACK_MODEL };
-  if (primary === undefined) delete process.env.DECISIONS_MODEL;
-  else process.env.DECISIONS_MODEL = primary;
-  if (fallback === undefined) delete process.env.DECISIONS_FALLBACK_MODEL;
-  else process.env.DECISIONS_FALLBACK_MODEL = fallback;
-  try {
-    await run();
-  } finally {
-    for (const [name, value] of [["DECISIONS_MODEL", saved.primary], ["DECISIONS_FALLBACK_MODEL", saved.fallback]] as const)
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-  }
-}
-
-test("default pplx answers are read in OpenAI's shape", () =>
-  withModels(undefined, undefined, async () => {
+test("default pplx answers are read in OpenAI's shape", async () => {
     const sent: Array<{ url: string; body: any }> = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
@@ -52,10 +39,9 @@ test("default pplx answers are read in OpenAI's shape", () =>
         { value: 0, label: "low", probability: 0.1 }, { value: 1, label: "high", probability: 0.9 },
       ] },
     ]);
-  }));
+  });
 
-test("a failed pplx call is sent once to gpt-6-luna in OpenAI's shape with its own key", () =>
-  withModels(undefined, undefined, async () => {
+test("a failed pplx call is sent once to gpt-6-luna in OpenAI's shape with its own key", async () => {
     const sent: Array<{ url: string; auth: string; body: any }> = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
@@ -69,10 +55,9 @@ test("a failed pplx call is sent once to gpt-6-luna in OpenAI's shape with its o
     assert.deepEqual(sent[1].body.input, request.input);
     assert.equal(response.status, 200);
     assert.equal(call.model, OPENAI_DECISIONS_MODEL);
-  }));
+  });
 
-test("a model chosen for one call goes first, and is not sent twice when it is the fallback", () =>
-  withModels(undefined, undefined, async () => {
+test("a model chosen for one call goes first, and is not sent twice when it is the fallback", async () => {
     const sent: string[] = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
@@ -82,10 +67,9 @@ test("a model chosen for one call goes first, and is not sent twice when it is t
     assert.deepEqual(sent, ["https://api.openai.com/v1/decisions"]);
     assert.equal(response.status, 503);
     assert.equal(call.model, OPENAI_DECISIONS_MODEL);
-  }));
+  });
 
-test("a call that names its own fallback uses it instead of the configured one", () =>
-  withModels(undefined, undefined, async () => {
+test("a call that names its own fallback uses it instead of the configured one", async () => {
     const sent: string[] = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
@@ -99,10 +83,10 @@ test("a call that names its own fallback uses it instead of the configured one",
     assert.deepEqual(sent, [PPLX_DECIDER_MODEL, PPLX_DECIDER_FLASH_MODEL]);
     assert.equal(response.status, 200);
     assert.equal(call.model, PPLX_DECIDER_FLASH_MODEL);
-  }));
+  });
 
-test("a network failure falls back; an empty fallback setting returns the primary's failure", async () => {
-  await withModels(undefined, undefined, async () => {
+test("a network failure falls back; a call whose fallback is its primary returns the primary's failure", async () => {
+  {
     let calls = 0;
     const { call } = await sendDecisions(request, {
       timeoutMs: 1_000,
@@ -112,14 +96,15 @@ test("a network failure falls back; an empty fallback setting returns the primar
       },
     });
     assert.equal(call.model, OPENAI_DECISIONS_MODEL);
-  });
-  await withModels(undefined, "", async () => {
+  }
+  {
     let calls = 0;
     const { response } = await sendDecisions(request, {
       timeoutMs: 1_000,
+      fallbackModel: PPLX_DECIDER_MODEL,
       fetch: async () => (calls++, new Response("down", { status: 503 })),
     });
     assert.equal(response.status, 503);
     assert.equal(calls, 1);
-  });
+  }
 });

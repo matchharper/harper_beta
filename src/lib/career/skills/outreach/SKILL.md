@@ -12,7 +12,7 @@ A message to a company is worth sending when it gives a busy person a specific r
 - A specific reason for writing to this person: what they are hiring for, the problem their team works on, the post they wrote. Link a concrete piece of the person's work to that need. "My experience matches your requirements" is exactly what doesn't work.
 - Facts the reader can check rather than adjectives: what the person built or ran, at what scale, with what result.
 - An ask that is easy to say yes to: a short call, where to send materials, whether a role is a fit.
-- Short, in the reader's language, in a tone that fits the relationship, and honest about what the person is after.
+- Short, in the reader's language, in a tone that fits the relationship, true, and about what the person brings to this reader's need; gaps the reader didn't ask about are theirs to raise.
 - A former employer in common, a mutual contact or the founder's own invitation to reach out helps, when it is true.
 
 ## Grounding

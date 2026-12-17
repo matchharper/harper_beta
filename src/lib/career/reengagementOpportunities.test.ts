@@ -34,7 +34,9 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       INSERT INTO external_recommendation_runs(id,talent_id,matching_id,status,created_at,operation_id) VALUES
         ('${id(109)}','${id(1)}','${id(7)}','partial','2026-11-04','periodic-recent:${id(90)}');
       INSERT INTO company_roles(role_id,name,company_workspace_id,summary,location_text)
-        SELECT md5(i::text)::uuid,'Role '||i,'${id(50)}','{"ko":"Backend ownership"}','Seoul' FROM generate_series(1,18) g(i);
+        SELECT md5(i::text)::uuid,'Role '||i,md5('company'||i)::uuid,'{"ko":"Backend ownership"}','Seoul' FROM generate_series(1,18) g(i);
+      -- One employer per posting, all named Allowed: the list shows one option per company.
+      INSERT INTO company_workspace(company_workspace_id,company_name) SELECT md5('company'||i)::uuid,'Allowed' FROM generate_series(1,18) g(i);
       INSERT INTO talent_external_evaluations
         SELECT md5(('eval'||i)::text)::uuid,'${id(1)}',md5(i::text)::uuid,jsonb_build_object('fit',jsonb_build_object('mutualFit',100-i,'candidateInterest',100-i,'companyInterest',100-i)),'2026-10-30',i::text,'{}' FROM generate_series(1,18) g(i);
       UPDATE company_roles SET salary_min=80000000,salary_max=110000000,salary_currency='KRW',salary_period='year' WHERE name IN ('Role 6','Role 7');
@@ -119,7 +121,8 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
     // hold follow them, each with when it was posted; the candidates stay the list they were.
     await db.exec(`
       INSERT INTO company_roles(role_id,name,company_workspace_id,summary,location_text,posted_at)
-        SELECT md5(i::text)::uuid,'Role '||i,'${id(50)}','{"ko":"New backend role"}','Seoul',now()-interval '3 days' FROM generate_series(19,26) g(i);
+        SELECT md5(i::text)::uuid,'Role '||i,md5('company'||i)::uuid,'{"ko":"New backend role"}','Seoul',now()-interval '3 days' FROM generate_series(19,26) g(i);
+      INSERT INTO company_workspace(company_workspace_id,company_name) SELECT md5('company'||i)::uuid,'Allowed' FROM generate_series(19,26) g(i);
       INSERT INTO talent_external_evaluations
         SELECT md5(('eval'||i)::text)::uuid,'${id(1)}',md5(i::text)::uuid,jsonb_build_object('fit',jsonb_build_object('mutualFit',100-i,'candidateInterest',100-i,'companyInterest',100-i)),'2026-11-04'
         FROM generate_series(19,26) g(i);
@@ -133,7 +136,7 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       recent: async (matchingId) => { searched.push(matchingId); return { runId: id(105), days: 14, finished: true }; },
     });
     assert.deepEqual(searched, [id(7)]);
-    const [saved, fresh] = opened.split("Posted in the last 14 days, searched and scored as this run began; the 5 with the highest fit that are not above:");
+    const [saved, fresh] = opened.split("Posted in the last 14 days, searched and scored as this run began; the 5 first in the same order (one per company, fit times the company's weight) whose companies are not above:");
     assert.match(saved, /showing 10 of /);
     assert.match(saved, /Allowed \/ Role 6/);
     assert.deepEqual(fresh.match(/Allowed \/ Role \d+/g), [19, 20, 21, 22, 23].map(n => `Allowed / Role ${n}`));
@@ -145,7 +148,7 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, recent: async () => ({ runId: id(105), days: 14, finished: true }),
       findClosed: async (roles) => new Set(roles.filter((role: any) => role.name === "Role 19").map((role) => role.role_id)),
     });
-    assert.deepEqual(openedChecked.split("that are not above:")[1].match(/Allowed \/ Role \d+/g), [20, 21, 22, 23, 24].map(n => `Allowed / Role ${n}`));
+    assert.deepEqual(openedChecked.split("whose companies are not above:")[1].match(/Allowed \/ Role \d+/g), [20, 21, 22, 23, 24].map(n => `Allowed / Role ${n}`));
     // A search still running, one that failed and a matching with no plan to search by each say what happened; none reads as "no new roles".
     const plain = await readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true });
     const withSearch = (recent: () => Promise<any>) => readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, recent });
