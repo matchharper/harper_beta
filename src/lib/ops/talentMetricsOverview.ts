@@ -71,6 +71,8 @@ export type OpsTalentMetricOverviewTrendPoint = {
   applyFunnelConfirmed?: number | null;
   applyFunnelSubmitted?: number | null;
   bucketStart: string;
+  /** Talents with an external connection (a submitted 'Harper와 지원하기') in the bucket. Older snapshots lack it. */
+  externalConnectedTalents?: number | null;
   externalConnections: number | null;
   fullLabel: string;
   /** Signups in the bucket who connected Gmail within 24 hours / 7 days of signing up, out of all of them. */
@@ -167,6 +169,8 @@ export type OverviewTrendRow = {
   activeTalents: number;
   applyDelegated: number;
   connectedTalents: number | null;
+  /** Bucket rows: talents with an external connection in the bucket. Period rows: null. */
+  externalConnectedTalents: number | null;
   /** The span the row counts over (a bucket clipped to the period, or the period). */
   endAt?: string | Date;
   externalConnections: number;
@@ -450,6 +454,7 @@ export function buildOpsTalentMetricsOverview(args: {
         applyFunnelStarted: funnelCount(),
         applyFunnelSubmitted: funnelCount("submitted"),
         bucketStart: row.key,
+        externalConnectedTalents: counted(EXTERNAL_CONNECTION_SOURCES) ? row.externalConnectedTalents : null,
         externalConnections: counted(EXTERNAL_CONNECTION_SOURCES) ? row.externalConnections : null,
         gmailRate24h: reachedShare(bucketSignups, ["gmail"], "gmailAt", GMAIL_FAST_WINDOW_MS).rate,
         gmailRate7d: reachedShare(bucketSignups, ["gmail"], "gmailAt", FUNNEL_WINDOW_MS).rate,
