@@ -8,7 +8,7 @@ import {
 import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import { formatKst } from "../api";
 import { Button, Hint, TextInput } from "../ui";
-import { coldPlanLabel, dailyCapHoldsCold } from "@/lib/gtmPlays/agent/coldPlan";
+import { coldEnded, coldPlanLabel, dailyCapHoldsCold, endedPlan } from "@/lib/gtmPlays/agent/coldPlan";
 import { kstClock } from "@/lib/gtmPlays/agent/people";
 import { seedArmLabel } from "@/lib/gtmPlays/agent/seedChecks";
 
@@ -144,15 +144,19 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
                     <span className="mt-0.5 flex items-center gap-1 text-[12px] text-neutral-muted">
                       <select
                         aria-label={`${sender.email} 콜드 한도 일정`} className="rounded border border-neutral-1000-a10 bg-transparent px-1 py-0.5"
-                        value={sender.coldPlan?.kind ?? ""}
+                        value={coldEnded(sender.coldPlan) ? "ended" : sender.coldPlan?.kind ?? ""}
                         onChange={(event) => {
                           const kind = event.target.value;
-                          set(index, { coldPlan: kind === "taper" || kind === "warmup" ? (sender.coldPlan?.kind === kind ? sender.coldPlan : { kind, start: null }) : undefined });
+                          const current = coldEnded(sender.coldPlan) ? "ended" : sender.coldPlan?.kind;
+                          // 첫 메일 끝냄 (Shaun 12/18): it never starts; choosing 줄이기 again starts a new taper, waiting for seed checks.
+                          if (kind === "ended") set(index, { coldPlan: current === "ended" ? sender.coldPlan : endedPlan(kstClock(new Date()).day) });
+                          else set(index, { coldPlan: kind === "taper" || kind === "warmup" ? (current === kind ? sender.coldPlan : { kind, start: null }) : undefined });
                         }}
                       >
                         <option value="">콜드 한도 일정 없음</option>
                         <option value="taper">줄이기 (40→20→10→0통)</option>
                         <option value="warmup">워밍업 (10통부터)</option>
+                        <option value="ended">첫 메일 끝냄 (다시 시작 안 함)</option>
                       </select>
                       {coldPlanLabel(sender, kstClock(new Date()).day) ?? ""}
                     </span>

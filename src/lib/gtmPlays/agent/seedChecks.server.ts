@@ -9,6 +9,7 @@ import { gtmRead, gtmWrite } from "../db.server";
 import { gtmUnsubscribeToken } from "../mailSend.server";
 import { gtmFromHeader, gtmMailLinkOrigin } from "../shared";
 import { agentAlert } from "./alerts.server";
+import { coldEnded } from "./coldPlan";
 import { firstMailPicks } from "./copySlots";
 import { agentGmailMessageId } from "./gmailMime";
 import { agentMailLinkUrls } from "./linkHost";
@@ -143,9 +144,13 @@ export async function seedChecksNote(): Promise<string | null> {
   }
 }
 
-/** The mailboxes checked: every listed one that is on, stopped by its brake (its way back), or retired (its return). */
+/**
+ * The mailboxes checked: every listed one that is on, stopped by its brake (its way back), or retired (its return); not
+ * one whose first mails ended (agent/coldPlan.ts coldEnded, Shaun 12/18: no check can start it again).
+ */
 function checkedMailboxes(settings: AgentSettings, brakes: Record<string, SenderBrake>): AgentSender[] {
-  return (settings.senders ?? []).filter((sender) => sender.retired || sender.enabled || senderBraked(brakes[sender.email]));
+  return (settings.senders ?? []).filter((sender) => !coldEnded(sender.coldPlan)
+    && (sender.retired || sender.enabled || senderBraked(brakes[sender.email])));
 }
 
 // ----- the seed mail -----
@@ -291,6 +296,7 @@ async function startDueChecks(settings: AgentSettings, now: Date, deadline: numb
     const today = checks.filter((check) => kstParts(new Date(check.createdAt)).day === day);
     const due = seedCheckDue({
       now, retired: Boolean(sender.retired), firstMailsOn: firstMailsOn(settings), cold: coldState(sender, brakes[sender.email]),
+      recheck: Boolean(sender.coldPlan?.slowdown?.recheck),
       window: { startHour: settings.sendStartHour, endHour: settings.sendEndHour }, today: checksForDue(sender.email, today),
     });
     if (!due) continue;

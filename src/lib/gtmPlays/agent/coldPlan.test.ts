@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  autoColdStep, cleanColdPlan, coldCapToday, coldPlanLabel, coldStateLine, coldStuck, coldStuckLine, dailyCapHoldsCold, domainColdRoom,
+  autoColdStep, cleanColdPlan, coldCapToday, coldEnded, coldPlanLabel, endedPlan, seedFailStreak, seedSlowdownStep, coldStateLine, coldStuck, coldStuckLine, dailyCapHoldsCold, domainColdRoom,
   healthLetsRaise, nextWarmupLevel, owesStepDown, pooledPass, resumedPlan, scheduledColdCap, seedStreak, startReady, startedPlan, stepDownWarmup, taperZeroWeek,
   type ColdPlan, type SeedVerdict,
 } from "./coldPlan";
@@ -183,4 +183,78 @@ test("waitingSince: kept on a waiting plan, dropped once it starts", () => {
 
 test("the stuck alert is sent at most once a week a mailbox", () => {
   assert.equal(ALERT_EVERY_MS.cold_stuck, 7 * 24 * 3_600_000);
+});
+
+// ----- 첫 메일 끝남 and 조기 감속 (Shaun 12/18) -----
+
+const seedRead = (at: string, inbox: number, extra: Partial<SeedVerdict> = {}): SeedVerdict => ({
+  at, personalGmailTotal: 6, personalGmailInbox: inbox, personalGmailSpam: 0, personalGmailTabs: 6 - inbox, ...extra,
+});
+
+test("첫 메일 끝남: a taper that never starts; follow-ups keep its first week's cap; kept when stored", () => {
+  const ended = endedPlan("2026-12-18");
+  assert.equal(coldEnded(ended), true);
+  assert.equal(coldEnded({ kind: "taper", start: null }), false);
+  assert.deepEqual(cleanColdPlan({ kind: "taper", start: null, endedOn: "2026-12-18", waitingSince: "2026-12-15T04:15:39.485Z" }),
+    { kind: "taper", start: null, waitingSince: "2026-12-15T04:15:39.485Z", endedOn: "2026-12-18" });
+  assert.equal(coldCapToday({ coldPlan: ended, dailyCap: 150 }, "2027-02-01"), 40);
+  assert.equal(coldPlanLabel({ coldPlan: ended, dailyCap: 150 }, "2026-12-21"), "첫 메일 끝남 (12/18부터 · 반응한 사람의 후속 메일만 하루 40통까지)");
+});
+
+test("조기 감속: one failing check holds the week's cap and rechecks; a second in a row halves it with an alert", () => {
+  const plan: ColdPlan = { kind: "warmup", start: "2026-12-15" };
+  const passed = [seedRead("2026-12-16T03:00:00Z", 6), seedRead("2026-12-14T03:00:00Z", 6)];
+  assert.equal(seedSlowdownStep({ email: "a@t.com", plan, checks: passed, day: "2026-12-18", dailyCap: 150 }), null, "passing: nothing");
+  assert.equal(seedSlowdownStep({ email: "a@t.com", plan, checks: [], day: "2026-12-18", dailyCap: 150 }), null, "no checks: nothing");
+  // A failing control check of the mail before its form changed (12/15 morning, full headers) does not count.
+  const before = [seedRead("2026-12-15T00:15:32Z", 1), seedRead("2026-12-14T10:45:45Z", 0, { personalGmailSpam: 6 })];
+  assert.equal(seedSlowdownStep({ email: "a@t.com", plan, checks: before, day: "2026-12-18", dailyCap: 150, formSince: "2026-12-15T09:00:00.000Z" }), null);
+
+  // 12/21 (day 6 of the warmup, 18 a day) a check reads 4/6 in the inbox: held at 18 through 12/27, checked every weekday.
+  const first = seedSlowdownStep({ email: "a@t.com", plan, checks: [seedRead("2026-12-21T05:00:00Z", 4), ...passed], day: "2026-12-21", dailyCap: 150 });
+  assert.ok(first);
+  assert.deepEqual(first.coldPlan, { kind: "warmup", start: "2026-12-15", slowdown: { failedAt: "2026-12-21T05:00:00.000Z", holdUntil: "2026-12-27", heldCap: 18, recheck: true } });
+  assert.equal(first.alert, false);
+  assert.match(first.line ?? "", /시드 점검 실패 1번 \(개인 Gmail 받은편지함 4\/6 · 탭 2, 12\/21\) · 다음 평일에 다시 점검하고, 12\/27까지 콜드 한도를 18통에서 더 올리지 않아요/);
+  // The schedule would rise to 20 on 12/22; the hold keeps 18 until 12/27, then the schedule goes on.
+  assert.deepEqual(["2026-12-22", "2026-12-27", "2026-12-28"].map((day) => scheduledColdCap(first.coldPlan, day)), [18, 18, 25]);
+  // The same check is answered once.
+  assert.equal(seedSlowdownStep({ email: "a@t.com", plan: first.coldPlan, checks: [seedRead("2026-12-21T05:00:00Z", 4), ...passed], day: "2026-12-21", dailyCap: 150 }), null);
+
+  // 12/22 the recheck fails too: halved (18 → 9), alert, rechecks go on.
+  const checks2 = [seedRead("2026-12-22T05:00:00Z", 3), seedRead("2026-12-21T05:00:00Z", 4), ...passed];
+  const second = seedSlowdownStep({ email: "a@t.com", plan: first.coldPlan, checks: checks2, day: "2026-12-22", dailyCap: 150 });
+  assert.ok(second);
+  assert.equal(second.alert, true);
+  assert.equal(scheduledColdCap(second.coldPlan, "2026-12-22"), 9);
+  assert.match(second.line ?? "", /2번 연속 실패.*절반\(18→9통\).*다른 형식 점검은 건너뛰어요/);
+  // A third failure keeps the half without another alert.
+  const third = seedSlowdownStep({ email: "a@t.com", plan: second.coldPlan, checks: [seedRead("2026-12-23T05:00:00Z", 2), ...checks2], day: "2026-12-23", dailyCap: 150 });
+  assert.ok(third);
+  assert.equal(third.alert, false);
+  assert.equal(scheduledColdCap(third.coldPlan, "2026-12-23"), 9);
+  assert.equal(third.coldPlan.slowdown?.holdUntil, "2026-12-29");
+
+  // 12/24 a pass lifts the half and the rechecks; the week's hold stays; after it, the slowdown goes quietly.
+  const back = seedSlowdownStep({ email: "a@t.com", plan: third.coldPlan, checks: [seedRead("2026-12-24T05:00:00Z", 5), seedRead("2026-12-23T05:00:00Z", 2)], day: "2026-12-24", dailyCap: 150 });
+  assert.ok(back);
+  assert.deepEqual(back.coldPlan.slowdown, { failedAt: "2026-12-23T05:00:00.000Z", holdUntil: "2026-12-29", heldCap: 18 });
+  assert.equal(scheduledColdCap(back.coldPlan, "2026-12-24"), 18);
+  assert.match(back.line ?? "", /다시 통과했어요.*원래대로 돌려요 \(오늘 18통\).*12\/29까지는 18통에서/);
+  const passing = [seedRead("2026-12-28T05:00:00Z", 6), seedRead("2026-12-24T05:00:00Z", 5)];
+  assert.equal(seedSlowdownStep({ email: "a@t.com", plan: back.coldPlan, checks: passing, day: "2026-12-28", dailyCap: 150 }), null, "hold not over yet");
+  const over = seedSlowdownStep({ email: "a@t.com", plan: back.coldPlan, checks: passing, day: "2026-12-30", dailyCap: 150 });
+  assert.deepEqual(over, { coldPlan: { kind: "warmup", start: "2026-12-15" }, line: null, alert: false });
+});
+
+test("조기 감속: no warmup raise while held or halved; stored and labeled", () => {
+  const held: ColdPlan = { kind: "warmup", start: "2026-11-30", level: 36, levelOn: "2026-12-14", slowdown: { failedAt: "2026-12-21T05:00:00.000Z", holdUntil: "2026-12-27", heldCap: 36, recheck: true } };
+  assert.equal(nextWarmupLevel(held, "2026-12-21", pass), held);
+  const halved: ColdPlan = { ...held, slowdown: { ...held.slowdown!, holdUntil: "2026-12-20", half: true } };
+  assert.equal(nextWarmupLevel(halved, "2026-12-21", pass), halved, "halved: no raise after the hold either");
+  assert.deepEqual(cleanColdPlan(JSON.parse(JSON.stringify(held))), held);
+  assert.equal(cleanColdPlan({ ...held, slowdown: { failedAt: "x" } })?.slowdown, undefined);
+  assert.equal(coldPlanLabel({ coldPlan: { ...held, slowdown: { ...held.slowdown!, half: true } }, dailyCap: 150 }, "2026-12-22"),
+    "오늘 콜드 한도 18통 (워밍업 끝, 건강하면 매주 20%씩 150통까지, 조기 감속: 절반 · 12/27까지 36통에서 멈춤 · 평일마다 다시 점검)");
+  assert.equal(seedFailStreak([seedRead("2026-12-22T00:00:00Z", 4), seedRead("2026-12-21T00:00:00Z", 6), seedRead("2026-12-20T00:00:00Z", 0)]), 1);
 });
