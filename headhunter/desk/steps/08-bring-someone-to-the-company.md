@@ -16,7 +16,7 @@ The company should be able to decide with little effort, and a yes should lead t
 - If a condition collides with what the company can do, settle that with the company before offering the person.
 - Ask for a reaction and the reason. A line is enough.
 
-Nobody to bring yet is news too: how many you approached, what they said as a pattern, what would change it.
+Having nobody to bring yet is no report for the company. Tell it only what would change what it decides, such as that the people who fit seem to want more than it offers.
 
 **Leave behind:** pass `people` with purpose `recommendation` and your honest forecast; it is compared later with what happened.
 **Done when:** the company answered about each person, and each person knows.

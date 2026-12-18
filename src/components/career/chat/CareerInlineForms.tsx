@@ -20,6 +20,7 @@ import { carryCareerFormDraft } from "@/lib/career/forms/carryDraft";
 import { scheduleCareerFormDraftSave } from "./formDraftSync";
 import { emptyRequiredItems, getCareerFormContent, getCareerFormInitialValues, getCareerSuggestionAnswers, isCareerActionChecklist, parseCareerForm, parseCareerFormResponse, type CareerForm, type CareerFormItem, type CareerFormValue, type CareerFormResponse } from "@/lib/career/forms/schema";
 import { arrangeCareerFormItems } from "@/lib/career/forms/arrange";
+import { CareerSubmitConfirmModal } from "./CareerSubmitConfirmModal";
 
 /** draft: what they typed and haven't sent, saved on the server as they type (forms/drafts.ts), from any device. */
 export type FormEntry = { form: CareerForm; responses: CareerFormResponse[]; draft?: { revision: number; values: Record<string, CareerFormValue> } };
@@ -111,6 +112,8 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const [emptyRequiredNotice, setEmptyRequiredNotice] = useState<{ signature: string; labels: string[] } | null>(null);
   // Forms whose folded answers (filled from their record) the person opened; folded until they do.
   const [unfoldedForms, setUnfoldedForms] = useState<ReadonlySet<number>>(() => new Set());
+  // Approving a form that submits applications waits for one more press in the dialog that names where it goes.
+  const [confirming, setConfirming] = useState<{ action?: string; approveAll: boolean; roles: string[] } | null>(null);
   const lock = useRef(false);
   const request = useRef<{ signature: string; id: string } | undefined>(undefined);
   const carousel = useRef<HTMLDivElement>(null);
@@ -302,6 +305,24 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
       lock.current = false; setPending(false);
     }
   };
+  // The postings an approval would submit to, when it does: what the form says it submits, else its chosen postings.
+  const submissionRoles = (action?: string, approveAll = false) => {
+    const forms = editable.filter(form => form.positive && approvalSubmitsApplication(form)
+      && (approveAll ? approvedAction(form, drafts[form.formId]?.actionId) : action ?? drafts[form.formId]?.actionId) === form.positive.id);
+    if (!forms.length) return null;
+    return forms.flatMap(form => {
+      if (form.submits?.roles.length) return form.submits.roles.map(role => role.label);
+      const item = form.items.find(entry => entry.id === "apply_postings");
+      const chosen = (drafts[form.formId]?.values ?? getCareerFormInitialValues(form))["apply_postings"];
+      const options = item && typeof item.content === "object" && Array.isArray(item.content.options) ? item.content.options as { id?: unknown; label?: unknown }[] : [];
+      return Array.isArray(chosen) ? chosen.map(id => String(options.find(option => option.id === id)?.label ?? id)) : [];
+    });
+  };
+  const approve = (action?: string, approveAll = false) => {
+    const roles = submissionRoles(action, approveAll);
+    if (roles) setConfirming({ action, approveAll, roles: [...new Set(roles)] });
+    else void submit(action, approveAll);
+  };
   const closedText = t("career.forms.closed", "종료된 질문이에요.");
   // In a sheet the answering buttons stay at its bottom edge, over what scrolls under them.
   const stickyBar = cn("sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3", dots && DOTS_FORM.bar);
@@ -415,7 +436,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
               {actions.map(action => grouped
                 ? <Radio key={action!.id} name={`${id}-${form.formId}-action`} value={action!.id} label={action!.label}
                     disabled={disabled} checked={selectedAction === action!.id} onChange={() => update(form, values, action!.id)} />
-                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={cn(action === form.positive && "bg-black text-white", sheet && "flex-1")} disabled={disabled || unavailable} pending={pending && pressed === `action:${action!.id}`} onClick={() => { setPressed(`action:${action!.id}`); void submit(action!.id); }}>{action!.label}</MuteButton>)}
+                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={cn(action === form.positive && "bg-black text-white", sheet && "flex-1")} disabled={disabled || unavailable} pending={pending && pressed === `action:${action!.id}`} onClick={() => { setPressed(`action:${action!.id}`); approve(action!.id); }}>{action!.label}</MuteButton>)}
             </div>}
           </div>;
         })}
@@ -432,14 +453,23 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
         </MuteButton>}
       </div>}
       {editable.length > 0 && (grouped || !shown[0]?.positive && !shown[0]?.negative) && <div className={sheet ? cn(stickyBar, "mx-0") : "flex flex-wrap gap-2"}>
-        <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable} pending={pending && pressed === "send"} onClick={() => { setPressed("send"); void submit(); }}>
+        <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable} pending={pending && pressed === "send"} onClick={() => { setPressed("send"); approve(); }}>
           {t("career.forms.send_answers", "답변 보내기")}
         </MuteButton>
         {grouped && approvable.length > 1 &&
-          <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable || !approving} pending={pending && pressed === "approveAll"} onClick={() => { setPressed("approveAll"); void submit(undefined, true); }}>
+          <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable || !approving} pending={pending && pressed === "approveAll"} onClick={() => { setPressed("approveAll"); approve(undefined, true); }}>
             {t("career.forms.approve_all", "모두 승인 ({count})").replace("{count}", String(approving))}
           </MuteButton>}
       </div>}
     </div>}
+    {confirming && <CareerSubmitConfirmModal
+      roles={confirming.roles}
+      onCancel={() => setConfirming(null)}
+      onConfirm={() => {
+        const chosen = confirming;
+        setConfirming(null);
+        void submit(chosen.action, chosen.approveAll);
+      }}
+    />}
   </section>;
 }

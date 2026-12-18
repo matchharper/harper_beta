@@ -1,6 +1,7 @@
 // What each desk can read and write. Harper sees both sides of a search from either desk, so
 // that what it tells one side is true and good for both. Two walls stay: one company's search
-// is closed to every other company's, and a person's desk does not open other candidates' folders.
+// is closed to every other company's (a company's own earlier searches are open to its next one),
+// and a person's desk does not open other candidates' folders.
 import path from "node:path";
 import { config } from "./config.js";
 import type { DeskId } from "./store.js";
@@ -23,7 +24,7 @@ export function alwaysShown(rel: string) {
 }
 
 // `linked`: for a person's desk, the searches that asked about them; for a search's desk, the
-// people it is talking with.
+// people it is talking with, and the same company's other searches as `searches/<id>`.
 // `own`: for a person's desk, the path of that person's file in `pool/`.
 export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: string, own?: string): Access {
   const segs = rel.split(path.sep).filter(Boolean);
@@ -46,6 +47,9 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
     // What Harper learned about a field, a lab or a team while looking, and about each person
     // it read, for every later search.
     if (segs[0] === "library" || segs[0] === "pool") return "rw";
+    // The same company's other searches, earlier or alongside: whom it said yes and no to and
+    // why, its real bar, who decides, how it likes to work. Read only; each search keeps its own.
+    if (segs[0] === "searches" && segs[1] !== id && linked.has(`searches/${segs[1]}`)) return "r";
     if (segs[0] !== "searches" || segs[1] !== id) return "none";
     return segs[2] === "docs" || segs[2] === "scores" || (segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2])) ? "r" : "rw";
   }

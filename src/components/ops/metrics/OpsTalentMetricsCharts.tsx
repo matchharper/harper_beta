@@ -1063,7 +1063,8 @@ export function OpsTalentMetricsOverviewCharts({
     <div className="grid lg:grid-cols-2 lg:gap-x-8">
       <MetricChart
         data={trend}
-        description="외부 연결은 'Harper와 지원하기'로 맡긴 공고 중 사용자가 승인 폼에서 제출을 확인했고 회사 사이트 제출이나 Gmail 발송까지 끝난 수입니다. 채팅으로만 부탁한 지원은 세지 않습니다. 같은 사람이 같은 공고를 여러 번 맡겨도 처음 제출된 때 한 번 셉니다. 내부 연결은 contact_company로 Harper 고객사 에이전트에 소개가 전달된 수입니다. 두 기록이 시작되기 전 기간은 비워 둡니다."
+        description="외부 연결은 'Harper와 지원하기'로 맡긴 공고 중 사용자가 승인 폼에서 제출을 확인했고 회사 사이트 제출이나 Gmail 발송까지 끝난 수입니다. 채팅으로만 부탁한 지원은 세지 않습니다. 같은 사람이 같은 공고를 여러 번 맡겨도 처음 제출된 때 한 번 셉니다. 내부 연결은 contact_company로 Harper 고객사 에이전트에 소개가 전달된 수입니다. 선(오른쪽 축)은 그 기간에 외부 연결이 된 사람 수입니다. 두 기록이 시작되기 전 기간은 비워 둡니다."
+        rightAxisFormatter={(value) => `${value.toLocaleString("ko-KR")}명`}
         series={[
           {
             color: "var(--color-primary)",
@@ -1080,6 +1081,14 @@ export function OpsTalentMetricsOverviewCharts({
             label: "내부",
             stack: "connections",
             type: "bar",
+          },
+          {
+            axis: "right",
+            color: "var(--color-action)",
+            formatter: formatCount("명"),
+            key: "externalConnectedTalents",
+            label: "외부 연결된 사람",
+            type: "line",
           },
         ]}
         changeChart="connections"

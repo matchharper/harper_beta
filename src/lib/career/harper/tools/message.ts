@@ -96,6 +96,8 @@ export async function formDraft(context: HarperToolContext, input: Record<string
   const items = await Promise.all((Array.isArray(input.form_items) ? input.form_items : []).map((item, index) => formItem(context, item, index)));
   const button = (id: string, value: unknown) => text(value) ? { id, label: text(value)!, message: text(value)! } : undefined;
   const related = await Promise.all(strings(input.related).map(value => relatedRef(context, value)));
+  const submits = input.form_submits === true
+    ? { roles: await formOptions(context, related.filter(ref => ref.type === "role").map(ref => ref.id)) } : undefined;
   return {
     kind: items.length && items.every(item => item.type === "action") ? "suggestion" : "form",
     ...(text(input.form_title) ? { title: text(input.form_title) } : {}),
@@ -103,6 +105,7 @@ export async function formDraft(context: HarperToolContext, input: Record<string
     ...(button("approve", input.form_approve) ? { positive: button("approve", input.form_approve) } : {}),
     ...(button("decline", input.form_decline) ? { negative: button("decline", input.form_decline) } : {}),
     ...(related.length ? { relatedRefs: related } : {}),
+    ...(submits ? { submits } : {}),
   };
 }
 
@@ -183,6 +186,7 @@ async function reviseForm(context: HarperToolContext, input: Record<string, unkn
     positive: change.positive ?? (current.positive as Row | undefined),
     negative: change.negative ?? (current.negative as Row | undefined),
     relatedRefs: input.related === undefined ? current.relatedRefs : change.relatedRefs,
+    submits: input.form_submits === undefined ? current.submits : change.submits,
   });
   const saved = await legacy("suggest_form", { action: "update", formId, expectedRevision: Number(current.revision), form: withoutUndefined(form) }, context);
   // What they typed into the old revision stays theirs in the new one, as their screen carries it (forms/drafts.ts).
@@ -271,6 +275,7 @@ const formProperties = {
   form_items: list(undefined, formItemSchema),
   form_approve: str(),
   form_decline: str(),
+  form_submits: bool(),
   related: list(),
 };
 const restProperties = {

@@ -58,7 +58,7 @@ test("funnel counts the last 7 days of signups; channel and Gmail rates count ev
       signup("d", 5, { connected: 3, delegated: 1 }, true),
     ],
     trendRows: [
-      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnections: 0, internalConnections: 0, key: "2026-11-02", rowType: "bucket" },
+      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnectedTalents: 0, externalConnections: 0, internalConnections: 0, key: "2026-11-02", rowType: "bucket" },
     ],
   });
 
@@ -101,7 +101,7 @@ test("apply delegation rates count every signup in the bucket and what they clic
       signup("d", 1 / 24),
     ],
     trendRows: [
-      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnections: 0, internalConnections: 0, key: "2026-11-02", rowType: "bucket" },
+      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnectedTalents: 0, externalConnections: 0, internalConnections: 0, key: "2026-11-02", rowType: "bucket" },
     ],
   });
 
@@ -130,7 +130,7 @@ test("apply sites group subdomains and pending waits split by days", () => {
     ],
     signups: [],
     trendRows: [
-      { activeTalents: 5, applyDelegated: 4, connectedTalents: null, externalConnections: 1, internalConnections: 0, key: "2026-11-16", rowType: "bucket" },
+      { activeTalents: 5, applyDelegated: 4, connectedTalents: null, externalConnectedTalents: 0, externalConnections: 1, internalConnections: 0, key: "2026-11-16", rowType: "bucket" },
     ],
   });
 
@@ -212,7 +212,7 @@ test("an application still running stays out of the success rate, the sites and 
     pending: [],
     signups: [],
     trendRows: [
-      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnections: 1, internalConnections: 0, key: "2026-11-16", rowType: "bucket" },
+      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnectedTalents: 0, externalConnections: 1, internalConnections: 0, key: "2026-11-16", rowType: "bucket" },
     ],
   });
 
@@ -252,11 +252,11 @@ test("before a source's first row its metric is blank, and a comparison needs th
       introductions: kst("2026-11-04"),
     },
     trendRows: [
-      { activeTalents: 3, applyDelegated: 0, connectedTalents: null, endAt: kst("2026-11-03"), externalConnections: 0, internalConnections: 0, key: "2026-10-27", rowType: "bucket", startAt: kst("2026-10-27") },
-      { activeTalents: 3, applyDelegated: 2, connectedTalents: null, endAt: kst("2026-11-10"), externalConnections: 4, internalConnections: 5, key: "2026-11-03", rowType: "bucket", startAt: kst("2026-11-03") },
-      { activeTalents: 3, applyDelegated: 1, connectedTalents: null, endAt: kst("2026-11-17"), externalConnections: 1, internalConnections: 2, key: "2026-11-10", rowType: "bucket", startAt: kst("2026-11-10") },
-      { activeTalents: 9, applyDelegated: 3, connectedTalents: 7, endAt: kst("2026-11-17"), externalConnections: 5, internalConnections: 7, key: "current", rowType: "period", startAt: kst("2026-10-27") },
-      { activeTalents: 8, applyDelegated: 0, connectedTalents: 0, endAt: kst("2026-10-27"), externalConnections: 0, internalConnections: 0, key: "comparison", rowType: "period", startAt: kst("2026-10-06") },
+      { activeTalents: 3, applyDelegated: 0, connectedTalents: null, externalConnectedTalents: 0, endAt: kst("2026-11-03"), externalConnections: 0, internalConnections: 0, key: "2026-10-27", rowType: "bucket", startAt: kst("2026-10-27") },
+      { activeTalents: 3, applyDelegated: 2, connectedTalents: null, externalConnectedTalents: 0, endAt: kst("2026-11-10"), externalConnections: 4, internalConnections: 5, key: "2026-11-03", rowType: "bucket", startAt: kst("2026-11-03") },
+      { activeTalents: 3, applyDelegated: 1, connectedTalents: null, externalConnectedTalents: 0, endAt: kst("2026-11-17"), externalConnections: 1, internalConnections: 2, key: "2026-11-10", rowType: "bucket", startAt: kst("2026-11-10") },
+      { activeTalents: 9, applyDelegated: 3, connectedTalents: 7, externalConnectedTalents: null, endAt: kst("2026-11-17"), externalConnections: 5, internalConnections: 7, key: "current", rowType: "period", startAt: kst("2026-10-27") },
+      { activeTalents: 8, applyDelegated: 0, connectedTalents: 0, externalConnectedTalents: null, endAt: kst("2026-10-27"), externalConnections: 0, internalConnections: 0, key: "comparison", rowType: "period", startAt: kst("2026-10-06") },
     ],
   });
 
