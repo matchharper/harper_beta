@@ -166,6 +166,9 @@ test("12/14 자동: a planned mailbox reads as 시드 대기, 보내는 중 or �
   assert.equal(coldState({ ...box, enabled: false }, { ...health, auto: undefined }), null, "bounces: Ops turns it on");
   assert.equal(coldState({ ...box, enabled: false }, { ...health, since: "2026-12-15T00:00:00.000Z" }), null, "turned on since, then off by hand");
   assert.equal(coldState({ ...box, retired: true }, null), null);
+  // 첫 메일 끝남 (Shaun 12/18): never waiting again, so no seed check can start it.
+  assert.equal(coldState({ ...box, coldPlan: { kind: "taper", start: null, endedOn: "2026-12-18" } }, null), null);
+  assert.equal(firstMailDayRoom([{ ...box, coldPlan: { kind: "taper", start: null, endedOn: "2026-12-18" } }], {}, "2026-12-21"), 0);
   assert.equal(coldState({ ...box, coldPlan: undefined }, null), null);
   // The brake keeps its "health" mark, and only that value.
   const read = normalizeSenderBrakes({ "a@talentharper.com": health, "b@talentharper.com": { ...health, auto: "yes" } });

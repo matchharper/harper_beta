@@ -16,6 +16,13 @@ export type UnsubscribeHeaderForm = "full" | "none" | "mailto_only" | "web_only"
 /** The real mail's form. Flip this one line to the form the 12/15–12/16 seed checks pick. */
 export const REAL_MAIL_UNSUBSCRIBE_HEADER: UnsubscribeHeaderForm = "none";
 
+/**
+ * When the real mail (and so the seed checks' control arm) last changed form: "none" went live 12/15 18:00 KST. A
+ * control check from before tested another mail, so 조기 감속 (agent/coldPlan.ts seedSlowdownStep) does not count it.
+ * Move it with the form.
+ */
+export const REAL_MAIL_FORM_SINCE = "2026-12-15T09:00:00.000Z";
+
 /** The headers of a form, for a mail with this opt-out page and From address. */
 export function unsubscribeHeaders(form: UnsubscribeHeaderForm, unsubscribeUrl: string, fromEmail: string): Record<string, string> {
   const mailto = `<mailto:${fromEmail}?subject=unsubscribe>`;

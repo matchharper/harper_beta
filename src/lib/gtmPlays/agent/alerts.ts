@@ -12,7 +12,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 export type AgentAlertKind =
   | "brake" | "channel_brake" | "sender_brake" | "complaint" | "send_paused" | "sender_paused" | "tick_error" | "tick_killed"
   | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused" | "cold_plan" | "domain_stop" | "seed_check"
-  | "source_blocked" | "cold_stuck" | "daily_report";
+  | "source_blocked" | "cold_stuck" | "daily_report" | "seed_slowdown";
 
 /** The same kind is sent at most once in this long (a problem that lasts is not repeated every 5-minute tick). */
 export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
@@ -44,6 +44,8 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   cold_stuck: 7 * 24 * HOUR_MS,
   // The morning's cron, once a day.
   daily_report: 12 * HOUR_MS,
+  // Per mailbox (the key carries it): 조기 감속's half, once when it starts (agent/coldPlan.ts seedSlowdownStep).
+  seed_slowdown: 10 * MINUTE_MS,
 };
 
 const TITLES: Record<AgentAlertKind, string> = {
@@ -65,13 +67,14 @@ const TITLES: Record<AgentAlertKind, string> = {
   source_blocked: "주소 출처 하나를 막았어요 (그 출처 주소로는 보내지 않아요)",
   cold_stuck: "메일함 하나가 오래 시드 점검을 통과하지 못하고 있어요 (저절로는 다시 시작하지 않아요)",
   daily_report: "오늘 Talent GTM 리포트를 다 올리지 못했어요",
+  seed_slowdown: "시드 점검이 2번 연속 실패해서 메일함 하나의 하루 콜드 한도를 절반으로 줄였어요",
 };
 
 /** Cost cap reached before this Korea-time hour: worth a look (a big upload, or a step costing more than it should). */
 export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 
 /** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
-export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop", "source_blocked", "cold_stuck"]);
+export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop", "source_blocked", "cold_stuck", "seed_slowdown"]);
 
 export type NoticeGroup = "check" | "error" | "report";
 
