@@ -268,6 +268,10 @@ function layoutCareerPrompt(
  * without one, a turn's first call read nothing from the cache; with one on the system message, the
  * whole prompt up to the last message was billed as cached, about a sixth of the input price).
  * OpenRouter uses one marker for Gemini, so the system message carries it.
+ *
+ * Only a loop's first call carries it (2026-12-18). With the marker, every later call of the loop read
+ * the system message alone from the cache and paid full price for the growing conversation and tool
+ * results; without it, Gemini's own cache read about 94% of each later call.
  */
 function withGeminiCacheMarker(messages: any[], model: string) {
   if (!/^google\/gemini/.test(model)) return messages;
@@ -349,10 +353,11 @@ async function createTalentChatCompletion(args: {
       const explicitCache = Boolean(
         promptLayout && openAIResponsesReasoningEffort && supportsExplicitPromptCache(model)
       );
+      const laidOut = promptLayout
+        ? layoutCareerPrompt(providerMessages, promptLayout, explicitCache ? { readEnd: args.cacheReadEnd } : null)
+        : providerMessages;
       return {
-        messages: withGeminiCacheMarker(promptLayout
-          ? layoutCareerPrompt(providerMessages, promptLayout, explicitCache ? { readEnd: args.cacheReadEnd } : null)
-          : providerMessages, model) as any,
+        messages: (args.cacheReadEnd === undefined ? withGeminiCacheMarker(laidOut, model) : laidOut) as any,
         temperature,
         ...(toolPayload ?? {}),
         ...(explicitCache

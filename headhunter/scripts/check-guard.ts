@@ -8,7 +8,7 @@ import { closeView, openView, saveView } from "../src/files.js";
 import { fileAccess, tooLong } from "../src/guard.js";
 import { newToken, Store } from "../src/store.js";
 
-const linkedOf: Record<string, Set<string>> = { "people/kim": new Set(["acme"]), "people/lee": new Set(), "searches/acme": new Set(["kim"]) };
+const linkedOf: Record<string, Set<string>> = { "people/kim": new Set(["acme"]), "people/lee": new Set(), "searches/acme": new Set(["kim", "searches/acme-2025"]) };
 const linked = (desk: string) => linkedOf[desk] ?? new Set<string>();
 
 const cases: [string, string, string][] = [
@@ -23,6 +23,10 @@ const cases: [string, string, string][] = [
   ["searches/acme", "people/kim/MATCHING.md", "r"],
   ["people/lee", "people/kim/MATCHING.md", "none"],
   ["searches/acme", "searches/other/BRIEF.md", "none"],
+  ["searches/acme", "searches/acme-2025/BRIEF.md", "r"],
+  ["searches/acme", "searches/acme-2025/thread.md", "r"],
+  ["searches/acme", "searches/acme-2025/people/park/ask.md", "r"],
+  ["people/kim", "searches/acme-2025/BRIEF.md", "none"],
   ["searches/acme", ".system/state.json", "none"],
   ["searches/acme", "desk/HARPER.md", "r"],
   ["searches/acme", "playbook/proposals/x.md", "rw"],

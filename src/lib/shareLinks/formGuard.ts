@@ -62,11 +62,12 @@ export function looksLikeApplicationStart(form: Pick<CareerFormDraft, "items" | 
 }
 
 /**
- * Whether approving this form submits the applications it lists: the application form asked once everything is ready
- * (application skill, 2026-12-01) carries its postings (apply_postings). The earlier flow's start form, which also asked
+ * Whether approving this form submits the applications it lists: Harper says so (message tool form_submits, 2026-12-18),
+ * or, for forms shown before that, it carries its postings (apply_postings, application skill 2026-12-01). The earlier flow's start form, which also asked
  * how far it was handed over (submit_scope), could ask to look again first.
  */
-export function approvalSubmitsApplication(form: Pick<CareerFormDraft, "items" | "relatedRefs">): boolean {
+export function approvalSubmitsApplication(form: Pick<CareerFormDraft, "items" | "relatedRefs" | "submits">): boolean {
+  if (form.submits) return true;
   return (form.relatedRefs ?? []).some((ref) => ref.type === "role")
     && form.items.some((item) => item.id === "apply_postings") && !form.items.some((item) => item.id === "submit_scope");
 }

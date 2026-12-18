@@ -13,7 +13,7 @@ import { type DeskId, hashOf, isPool, refsIn, REVIEW_DESK, type Store } from "./
 export type DeskView = {
   root: string;
   desk: DeskId;
-  linked: Set<string>; // a person: searches that asked about them; a search: people it is talking with
+  linked: Set<string>; // a person: searches that asked about them; a search: people it is talking with, and the company's other searches as `searches/<id>`
   snapshot: Map<string, string>; // the files as they were taken out, by the hash of their text
   own?: string; // a person's desk: their file in pool/
 };
@@ -21,7 +21,7 @@ export type DeskView = {
 // What a desk can see, as path prefixes in the database.
 function readablePrefixes(desk: DeskId, linked: Set<string>) {
   const kind = desk.split("/")[0];
-  const others = [...linked].map((l) => `${kind === "searches" ? "people" : "searches"}/${l}/`);
+  const others = [...linked].map((l) => (l.includes("/") ? `${l}/` : `${kind === "searches" ? "people" : "searches"}/${l}/`));
   return [`${desk}/`, "playbook/", ...(kind === "searches" ? ["library/", "pool/"] : []), ...others];
 }
 
@@ -33,7 +33,11 @@ export async function openView(store: Store, desk: DeskId, now: Date, root?: str
   fs.cpSync(DESK_SRC, path.join(dir, "desk"), { recursive: true });
   const id = desk.split("/")[1];
   const linked = new Set<string>(
-    desk.startsWith("people/") ? (await store.linksOfPerson(id)).map((l) => l.search) : desk.startsWith("searches/") ? (await store.linksOfSearch(id)).map((l) => l.person) : [],
+    desk.startsWith("people/")
+      ? (await store.linksOfPerson(id)).map((l) => l.search)
+      : desk.startsWith("searches/")
+        ? [...(await store.linksOfSearch(id)).map((l) => l.person), ...(await store.sameCompany(id)).map((s) => `searches/${s.id}`)]
+        : [],
   );
   const snapshot = new Map<string, string>();
   const person = desk.startsWith("people/") ? await store.person(id) : null;

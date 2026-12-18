@@ -25,7 +25,7 @@ What you have is the opposite, and the mail should leave them with it: *someone 
 > - 안에서 아는 것: ○○의 김△△ CTO와 이야기해 보니, 공고에는 '백엔드'라고만 적혀 있지만 실제로 찾는 사람은 원장을 처음부터 맡을 사람이다. 아직 거래량이 크지 않아 지금 들어오는 사람이 구조를 정한다.
 > - 어려운 점 하나: 팀이 세 명이라 당직은 피할 수 없다.
 
-**Following up:** silence is not a no. One more mail that adds something (a fact they'd care about, an answer to the doubt they probably had) is fine; a bare reminder isn't. Keep to what you told them about hearing from you again.
+**Following up:** silence is not a no. One more mail that adds something (a fact they'd care about, an answer to the doubt they probably had) is fine; a bare reminder isn't. Keep to what you told them about hearing from you again. If that goes unanswered too, stop: it is no answer, not a no, so note what would make another try worth it (a degree ending, a move, news at the company).
 
 **Leave behind:** their record started, what you promised them, and a wake for the follow-up.
 **Done when:** they answered, or the follow-up went unanswered and the search knows.

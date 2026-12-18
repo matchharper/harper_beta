@@ -535,6 +535,7 @@ bucket_rows as (
     bucket.end_at,
     (select count(*) from connections c where c.kind = 'external' and c.connected_at >= bucket.start_at and c.connected_at < bucket.end_at) as external_connections,
     (select count(*) from connections c where c.kind = 'internal' and c.connected_at >= bucket.start_at and c.connected_at < bucket.end_at) as internal_connections,
+    (select count(distinct c.user_id) from connections c where c.kind = 'external' and c.connected_at >= bucket.start_at and c.connected_at < bucket.end_at) as external_connected_talents,
     (select count(*) from delegation_clicks click where click.kind = 'external' and click.created_at >= bucket.start_at and click.created_at < bucket.end_at) as apply_delegated,
     (
       select count(distinct day.user_id)
@@ -568,13 +569,14 @@ select
   external_connections::int as "externalConnections",
   internal_connections::int as "internalConnections",
   null::int as "connectedTalents",
+  external_connected_talents::int as "externalConnectedTalents",
   apply_delegated::int as "applyDelegated",
   active_talents::int as "activeTalents"
 from bucket_rows
 union all
 select
   'period', key, start_at, end_at, external_connections::int, internal_connections::int, connected_talents::int,
-  apply_delegated::int, active_talents::int
+  null::int, apply_delegated::int, active_talents::int
 from periods
 `;
 

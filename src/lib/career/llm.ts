@@ -2,7 +2,7 @@ import { renderCareerImageMessages, type CareerDocumentImage } from "@/lib/talen
 import Anthropic from "@anthropic-ai/sdk";
 import { formatToolResultText } from "@/lib/llm/promptText";
 import { tracedLlmFetch } from "@/lib/llm/providerTrace";
-import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerTextAssistantModelOptions, isCareerTextChatModelId, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
+import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerFallbackTextChatModel, careerTextAssistantModelOptions, isCareerTextChatModelId, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import {
   runToolCall,
@@ -1838,6 +1838,8 @@ async function runCareerChatAssistantImpl(args: {
         }
       : {}),
   };
+  // A caller's own model config keeps its fallback; otherwise the fallback follows the model that runs.
+  if (!args.modelConfig) modelConfig.fallbackModel = careerFallbackTextChatModel(modelConfig.primaryModel);
   const usageLabel = args.usageLabel ?? "career/chat:assistant";
   const temperature = args.temperature ?? CAREER_LLM_CONFIG.chat.temperature;
   const openAIResponsesReasoningEffort =
@@ -2447,6 +2449,8 @@ async function runCareerChatAssistantStreamImpl(args: {
         }
       : {}),
   };
+  // A caller's own model config keeps its fallback; otherwise the fallback follows the model that runs.
+  if (!args.modelConfig) modelConfig.fallbackModel = careerFallbackTextChatModel(modelConfig.primaryModel);
   const usageLabel = args.usageLabel ?? "career/chat:assistant";
   const temperature = args.temperature ?? CAREER_LLM_CONFIG.chat.temperature;
   const streamWithExistingClient = (activeModelConfig = modelConfig, currentMessages: TalentChatMessage[] = args.messages) => {

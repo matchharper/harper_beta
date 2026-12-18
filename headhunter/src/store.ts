@@ -123,6 +123,10 @@ const opt = <T>(v: T | null | undefined) => (v === null ? undefined : v);
 
 export const newToken = () => randomBytes(24).toString("hex").slice(0, 32);
 
+// The names a company goes by in a search's record: "DentalCall (메디콜)" is also "메디콜".
+const companyNames = (name: string) =>
+  [name.replace(/\(.*?\)/g, ""), ...[...name.matchAll(/\((.*?)\)/g)].map((m) => m[1])].map((n) => n.toLowerCase().replace(/\s+/g, "")).filter(Boolean);
+
 const toSearch = (r: Row): SearchRec => ({
   id: r.id, company: r.company, contacts: r.contacts ?? [], origin: r.origin, replyToken: r.reply_token, createdAt: iso(r.created_at),
   suppressed: r.suppressed_at ? { at: iso(r.suppressed_at), reason: r.suppressed_reason ?? "" } : undefined,
@@ -184,6 +188,13 @@ export class Store {
   }
   async searches() {
     return (await this.db.query("select * from public.headhunter_searches order by created_at")).map(toSearch);
+  }
+
+  // The company's other searches, open or closed: what Harper learned working with it carries over.
+  async sameCompany(id: string) {
+    const all = await this.searches();
+    const mine = new Set(companyNames(all.find((s) => s.id === id)?.company ?? ""));
+    return all.filter((s) => s.id !== id && companyNames(s.company).some((n) => mine.has(n)));
   }
   async addSearch(rec: SearchRec, intakeId?: string) {
     await this.db.query(

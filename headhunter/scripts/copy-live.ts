@@ -37,6 +37,12 @@ for (const table of TABLES) {
 }
 const [seq] = await prod.query<{ last_value: string }>("select last_value::text from public.headhunter_seq");
 await local.query(`select setval('public.headhunter_seq', ${Number(seq.last_value) + 1000})`);
+// Rows came in with their own ids, so each identity column must start counting past them.
+const identities = await local.query<{ table_name: string; column_name: string }>(
+  "select table_name, column_name from information_schema.columns where table_schema = 'public' and is_identity = 'YES' and table_name like 'headhunter_%'",
+);
+for (const { table_name, column_name } of identities)
+  await local.query(`select setval(pg_get_serial_sequence('public.${table_name}', '${column_name}'), coalesce((select max("${column_name}") from public.${table_name}), 0) + 1, false)`);
 await local.query("set session_replication_role = origin");
 await prod.close();
 await local.close();

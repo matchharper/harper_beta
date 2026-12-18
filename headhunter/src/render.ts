@@ -361,7 +361,8 @@ async function conversations(store: Store, search: string, now: Date) {
     const inn = last("in");
     const facts = [
       `opened ${fmt(l.openedAt)}`,
-      out ? `Harper last wrote ${fmt(out.ts)} (${ago(out.ts, now)})` : waiting ? "nothing has reached them yet" : "Harper has not written yet",
+      // A held mail leaves when the team releases it, which can be days after it was written.
+      out ? `Harper's last message went out ${fmt(out.deliveredAt ?? out.ts)} (${ago(out.deliveredAt ?? out.ts, now)})` : waiting ? "nothing has reached them yet" : "Harper has not written yet",
       waiting ? `a message written ${fmt(waiting.ts)} waits for the team to release (\`take_back\` if it should not go out now)` : "",
       inn ? `they last wrote ${fmt(inn.ts)} (${ago(inn.ts, now)})` : "no reply yet",
       consentLine(l.consent),
@@ -441,6 +442,14 @@ export async function wakeMessage(
       ? `${rec.contacts.length ? `Contacts: ${rec.contacts.map((c) => c.name).join(", ")}. ` : ""}Reached by ${channels.join(" and ")}.`
       : "No one at the company is on file to write to: what it should hear goes through the Harper team.";
     deskParts.unshift(record("company", `${rec.company}. ${reach}${stopped}`));
+    const earlier = await store.sameCompany(id);
+    if (earlier.length)
+      deskParts.unshift(
+        record(
+          "this company's other searches, in your folder to read",
+          earlier.map((s) => `- searches/${s.id}: opened ${fmt(s.createdAt)}${s.closedAt ? `, closed ${fmt(s.closedAt)}` : ", open"}`).join("\n"),
+        ),
+      );
     deskParts.push(core(view.root, `${desk}/BRIEF.md`));
     deskParts.push(core(view.root, `${desk}/CRITERIA.md`));
     const placed = await store.placings(id);
