@@ -12,6 +12,7 @@ import {
 import {
   GPT_6_LUNA_MODEL,
   chatApiModel,
+  getOpenRouterChatPreset,
   isOpenRouterModel,
   isOpenRouterGlm53FlashModel,
   OPENROUTER_ZAI_PROVIDER_SLUG,
@@ -85,6 +86,8 @@ export type ChatCompletionReasoningEffort =
 
 type ChatCompletionRequestConfig = {
   buildRequest: (model: string) => Record<string, unknown>;
+  /** The requested model; any other model a request goes to is a fallback. */
+  model?: string;
   chatCompletionReasoning?: {
     reasoningEffort: ChatCompletionReasoningEffort;
   };
@@ -289,10 +292,14 @@ function buildChatCompletionRequestParts(
     ...args.buildRequest(model),
     model: apiModel,
   };
-  if (provider === "openrouter" && args.chatCompletionReasoning) {
-    rawRequestBody.reasoning = {
-      effort: args.chatCompletionReasoning.reasoningEffort,
-    };
+  // A fallback runs at the effort its selection ID names (deepseek-v4.1-flash-1214 is high), not the
+  // effort set for the model it stands in for; the requested model keeps the caller's effort.
+  const reasoningEffort =
+    (provider === "openrouter" && args.model && normalizedModelName(model) !== normalizedModelName(args.model)
+      ? getOpenRouterChatPreset(model)?.effort
+      : undefined) ?? args.chatCompletionReasoning?.reasoningEffort;
+  if (provider === "openrouter" && reasoningEffort) {
+    rawRequestBody.reasoning = { effort: reasoningEffort };
   }
   if (provider === "openrouter" && isOpenRouterGlm53FlashModel(apiModel)) {
     const existingProvider = rawRequestBody.provider;

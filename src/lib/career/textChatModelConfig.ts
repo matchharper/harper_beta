@@ -8,7 +8,9 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_TERRA_MODEL,
   OPENROUTER_CHAT_PRESETS,
+  OPENROUTER_DEEPSEEK_V41_FLASH_1214_MODEL,
   OPENROUTER_GEMINI_38_FLASH_MODEL,
+  chatApiModel,
   getOpenRouterChatPreset,
 } from "@/lib/llm/modelConfig";
 import type { ChatCompletionReasoningEffort } from "@/lib/llm/llm";
@@ -46,6 +48,17 @@ export function careerTextChatModelRecord(model: CareerTextChatModelId) {
     careerTextChatModel: model,
     ...(model !== DEFAULT_CAREER_TEXT_CHAT_MODEL ? { careerTextChatModelPicked: true } : {}),
   };
+}
+
+/**
+ * The model a failed call runs on instead. Haiku (scheduled runs, email notices, the nightly memory review)
+ * falls back to DeepSeek V4.1 Flash at high, Haiku's effort there, at a price close to Haiku's; every other
+ * model to the chat default (2026-12-18, after Haiku's work ran on Gemini while Anthropic credit was out).
+ */
+export function careerFallbackTextChatModel(primaryModel: string): CareerTextChatModelId {
+  return chatApiModel(primaryModel) === CLAUDE_HAIKU_MODEL
+    ? OPENROUTER_DEEPSEEK_V41_FLASH_1214_MODEL
+    : DEFAULT_CAREER_TEXT_CHAT_MODEL;
 }
 
 /** Work Harper hands off to run in the background (delegate, not quick): nobody waits on each step, so medium effort. */
