@@ -43,6 +43,28 @@ export const NOT_SUBMITTED_SENTENCE = String.raw`(not (yet )?submitted|unsubmitt
 export const APPROVAL_FORM_LABEL = String.raw`(submit|apply|application|submission|제출|지원|提交|申請)`;
 export const NOT_APPROVAL_FORM_LABEL = String.raw`(do not|don['’]t|not submit|제출 ?(아님|안 ?함|하지)|prepar|준비|draft|초안|완성|보완|inquir|문의|(sign.?in|log.?in|로그인) ?(is )?(needed|required|필요)|save|저장|feedback|continue|계속|이어|later|나중|여부|인재풀)`;
 
+/**
+ * The shared parameters ($1~$8) of the /ops/metrics overview SQL (talentMetricsOverview.sql.ts). Every caller builds
+ * them here, so a parameter added to the SQL reaches all of them (the daily GTM report once passed 6 of 8).
+ */
+export function overviewPeriodParams(args: {
+  excludedEmails: string[];
+  from: string;
+  interval: OpsTalentMetricInterval;
+  to: string;
+}) {
+  return [
+    args.from,
+    args.to,
+    args.interval,
+    args.excludedEmails,
+    SUBMITTED_SENTENCE,
+    NOT_SUBMITTED_SENTENCE,
+    APPROVAL_FORM_LABEL,
+    NOT_APPROVAL_FORM_LABEL,
+  ];
+}
+
 let client: ReturnType<typeof postgres> | null = null;
 
 /** Direct read-only SQL: the joins across logs, mail sends and browser runs are beyond PostgREST. */
@@ -120,16 +142,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
     )
   ).sort();
   const generatedAt = new Date();
-  const period = [
-    range.from,
-    range.to,
-    interval,
-    excludedEmails,
-    SUBMITTED_SENTENCE,
-    NOT_SUBMITTED_SENTENCE,
-    APPROVAL_FORM_LABEL,
-    NOT_APPROVAL_FORM_LABEL,
-  ];
+  const period = overviewPeriodParams({ from: range.from, to: range.to, interval, excludedEmails });
   // Attribution reads its own rows: start it as soon as the signups are known, beside the slower activity scan.
   const signupsWithAttribution = readOnly<OverviewSignupRow>(
     OVERVIEW_SIGNUPS_SQL,
