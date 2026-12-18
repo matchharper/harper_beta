@@ -2,6 +2,17 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-18 오후 Gemini 캐시 표시·Haiku 실패 대체 DeepSeek, 지원 제출 확인, 인재 지표 (웹 release #696, DB 변경 없음)
+
+사용자가 "전체 배포해. 커밋하고."라고 했다. 웹 PR #695 본문에 matchharper/harper_incidents#179(인재 채팅 캐시)를 연결했다. Worker는 미커밋 변경이 없고 origin/main `950bc11`이 이미 서버에 반영돼 있어 내보내지 않았다.
+
+- **웹**: 로컬 변경 전부를 `release/1218-gemini-cache`에 네 커밋으로 나눠(Career LLM, Career 폼, /ops 인재 지표, 다른 세션의 AI 헤드헌터) #695로 `dev`에 머지했다. release #696을 머지해(`ea44d27d`) 운영 Production 배포가 16:19 KST에 success였다.
+- **Gemini 캐시**: OpenRouter Gemini 호출의 system 캐시 표시를 도구 루프 첫 호출에만 붙인다. 뒤 호출은 Gemini 자동 캐시가 직전 호출까지 앞부분을 읽는다(로컬 실제 루프에서 92%, 12번 중 2번은 못 읽음). 12/17 Gemini 청구는 $47.35였고 기대 절감은 약 29%다.
+- **실패 대체 모델**: 호출자가 모델 설정을 넘기지 않으면 대체 모델이 실행 모델을 따른다. Haiku(정기 실행·메일 알림·밤 돌아보기)는 `deepseek/deepseek-v4.1-flash-1214`(high), 나머지는 대화 기본(Gemini 3.8 Flash low). 12/18 04:50~12:00 KST Anthropic 크레딧 부족 때 Haiku 일이 Gemini로 넘어간 것이 계기다. 대체 요청은 대체 모델 ID가 정한 추론 강도를 싣는다.
+- **함께 나간 것**: 지원서를 제출하는 승인 폼을 Harper가 `form_submits`로 표시하고 화면이 한 번 더 확인한다(`CareerSubmitConfirmModal`). /ops 인재 지표 연결 추이에 기간별 외부 연결된 사람 수 선. AI 헤드헌터 desk 단계·guard·store·render.
+- **확인한 것**: `tsc --noEmit` 오류 0, 미리보기·Production 빌드 success. 배포 전 로컬에서 잘못된 Anthropic 키로 Haiku 실패 → DeepSeek 대체 실제 호출 성공.
+- **되돌리기**: Vercel에서 `f6f7758f`(release #692)로 되돌린다.
+
 ## 2026-12-18 신규 가입자 절반 테마 B, 연락 설정 통합, 회사 가중치 (웹 release #692, DB 백필·표 1개·함수 2개)
 
 사용자가 "전부 커밋하고, 필요한건 운영 DB에도 반영해", "배포해"라고 했다. harper_incidents 사건에는 연결하지 않았다.
