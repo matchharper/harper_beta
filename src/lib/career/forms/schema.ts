@@ -51,6 +51,10 @@ export const careerFormDraftSchema = z
     relatedRefs: z
       .array(z.object({ type: z.string(), id: z.string() }))
       .optional(),
+    // Approving this form submits applications to these roles (message tool form_submits): the screen asks once more.
+    submits: z
+      .object({ roles: z.array(z.object({ id: z.string(), label: z.string() })) })
+      .optional(),
   })
   .superRefine((form, ctx) => {
     if (new Set(form.items.map((item) => item.id)).size !== form.items.length)

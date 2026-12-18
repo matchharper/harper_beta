@@ -10,6 +10,7 @@ import { BrowserPreviewSurface } from "./BrowserPreviewFrame";
 import CareerGlassDevControls from "./CareerGlassDevControls";
 import { GmailIntegrationActionContent } from "./chat/GmailIntegrationAction";
 import { CareerFormView } from "./chat/CareerFormCard";
+import { CareerSubmitConfirmModal } from "./chat/CareerSubmitConfirmModal";
 import CareerCallProposalCard from "./chat/CareerCallProposalCard";
 import { PreviewUI } from "./chat/elements/DocumentPreviewCards";
 import { ThinkingLogPanel } from "./chat/elements/ThinkingLogPanel";
@@ -71,6 +72,7 @@ export default function CareerUiPreviewModal({
   );
   const [responses, setResponses] = useState<CareerFormResponse[]>([]);
   const [following, setFollowing] = useState(false);
+  const [submitConfirm, setSubmitConfirm] = useState(false);
   const [status, setStatus] =
     useState<CareerOpportunityManagementStatus>("saved");
   const [browserExpanded, setBrowserExpanded] = useState(false);
@@ -101,6 +103,12 @@ export default function CareerUiPreviewModal({
           {tab === "Plan · 작업 · 답장" && <WorkPreview />}
           {tab === "폼 · 제안 · 문서" && (
             <div className="space-y-8">
+              <MuteButton onClick={() => setSubmitConfirm(true)}>지원서 제출 확인 모달</MuteButton>
+              {submitConfirm && <CareerSubmitConfirmModal
+                roles={["Staff ML Research Engineer, Training Performance · TwelveLabs"]}
+                onCancel={() => setSubmitConfirm(false)}
+                onConfirm={() => setSubmitConfirm(false)}
+              />}
               <CareerFormView
                 form={form}
                 responses={responses}
