@@ -15,8 +15,17 @@ import {
   getOpenRouterChatPreset,
   isOpenRouterModel,
   isOpenRouterGlm53FlashModel,
+  OPENROUTER_GEMINI_38_FLASH_MODEL,
   OPENROUTER_ZAI_PROVIDER_SLUG,
 } from "@/lib/llm/modelConfig";
+
+/**
+ * Gemini 3.8 Flash goes to Google AI Studio first, and OpenRouter falls back to Vertex if that fails (2026-12-21).
+ * On Vertex, OpenRouter's default, the call after one served from a cache marker missed Gemini's own cache about
+ * half the time (49% of production second calls read 0 tokens) and paid full price; on AI Studio it read the
+ * previous call every time (24 of 24).
+ */
+const GEMINI_PROVIDER_ROUTING = { order: ["google-ai-studio"] };
 
 export function sseAsyncIterableToReadableStream(
   sseStream: AsyncIterable<any>
@@ -312,6 +321,9 @@ function buildChatCompletionRequestParts(
       allow_fallbacks: false,
       only: [OPENROUTER_ZAI_PROVIDER_SLUG],
     };
+  }
+  if (provider === "openrouter" && apiModel === OPENROUTER_GEMINI_38_FLASH_MODEL && rawRequestBody.provider === undefined) {
+    rawRequestBody.provider = GEMINI_PROVIDER_ROUTING;
   }
   const requestBody = omitUnsupportedSamplingParameters(apiModel, {
     ...rawRequestBody,
