@@ -86,7 +86,7 @@ Each mode=suggest item becomes a personal recommendation card in New opportuniti
 If extraction is incomplete, the result includes the retrieved page body and actual retrieval failures. Read that body as source data, identify the exact job title and hiring company, then continue the authorized save with the same URL and those fields. Ask the user only for facts unavailable from the source; do not treat an empty summary as an unreadable page.`,
 
   // src/lib/career/browser/tool.ts
-  use_browser: `Harper's browser. It receives your task and the documents you select, not the conversation, profile or document library; mentioning a resume in task does not attach it.
+  use_browser: `Harper's browser. It receives your task, not the conversation, profile or document library; files reach it only as attachments with submit, and mentioning a resume in task does not attach it.
 
 run does the task and waits for its result. Without submit it submits, sends, attaches, consents and verifies nothing. submit carries out what the user approved (authorization_refs), with a stable effect_key shared with any email route for the same application. Each application has its own browser: start one without session_id and pass session_id to continue it; a browser stays open 30 minutes after its last run, and a new one starts the application again. runs starts several applications' browsers at once (at most 5; not with submit). One browser runs one task at a time and a role has one submission in flight; a run that would overlap returns the run in progress. A new run linked to role_refs does not start for a closed posting unless ignore_closed (only when the user asks).
 

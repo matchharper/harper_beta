@@ -85,12 +85,39 @@ function MetricRow({ metric, primary }: { metric: CareerThemeAbMetric; primary: 
   );
 }
 
+/** One card per round of the test (CAREER_THEME_AB_ROUND), newest first; round 1 counts everyone since it began. */
+const ROUNDS = [
+  {
+    fromRound: 2,
+    title: "Career 테마 A/B · B 첫 화면을 고친 뒤",
+    description:
+      "PC에서 공고로 가입하면 B에서도 채팅이 추천 옆에 함께 열리게 고쳤습니다. 그 뒤에 가입한 사람만 셉니다.",
+  },
+  {
+    fromRound: 1,
+    title: "Career 테마 A/B · 기존 vs B. Muse",
+    description: "새로 가입한 사람의 절반이 B를 봅니다. 가입 질문을 마치고 Career 화면을 연 사람부터 셉니다.",
+  },
+] as const;
+
+type CardProps = { canFetch: boolean; excludedEmails: string[] };
+
+export function CareerThemeAbCards(props: CardProps) {
+  return ROUNDS.map((round) => <CareerThemeAbCard key={round.fromRound} {...props} {...round} />);
+}
+
 /** The Career theme test (new sign-ups, half on theme B): the few numbers that say which theme keeps people. */
-export function CareerThemeAbCard({ canFetch, excludedEmails }: { canFetch: boolean; excludedEmails: string[] }) {
+function CareerThemeAbCard({
+  canFetch,
+  excludedEmails,
+  fromRound,
+  title,
+  description,
+}: CardProps & (typeof ROUNDS)[number]) {
   const query = useQuery({
-    queryKey: ["ops-career-theme-ab", ...excludedEmails],
+    queryKey: ["ops-career-theme-ab", fromRound, ...excludedEmails],
     queryFn: ({ signal }) => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ fromRound: String(fromRound) });
       for (const value of excludedEmails) params.append("exclude", value);
       return fetchWithInternalAuth<CareerThemeAbResponse>(
         `/api/internal/debug/ab-tests/career-theme?${params.toString()}`,
@@ -108,13 +135,13 @@ export function CareerThemeAbCard({ canFetch, excludedEmails }: { canFetch: bool
     <article className={cx(opsTheme.panel, "p-4 sm:p-5")}>
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-[17px] font-semibold">Career 테마 A/B · 기존 vs B. Muse</h2>
+          <h2 className="text-[17px] font-semibold">{title}</h2>
           <Text className="mt-1" tone="subtle" variant="subtle">
-            새로 가입한 사람의 절반이 B를 봅니다. 가입 질문을 마치고 Career 화면을 연 사람부터 셉니다.
+            {description}
           </Text>
         </div>
         <MuteButton
-          aria-label="Career 테마 A/B 새로고침"
+          aria-label={`${title} 새로고침`}
           size="sm"
           variant="transparent"
           disabled={!canFetch || query.isFetching}

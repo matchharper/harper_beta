@@ -207,11 +207,12 @@ function CareerWorkspaceLayout({
     useState<HTMLDivElement | null>(null);
   // Theme B on desktop shows the chat alone, a page alone, or the two side by side. A page picked from the rail
   // opens alone; one opened from the chat (a card, a link, Harper's own panel) opens beside it; moving between
-  // pages keeps what was showing. `fromRail` marks a rail pick until its page is in view.
+  // pages keeps what was showing. `fromRail` marks a rail pick until its page is in view. An entry link that asks for
+  // the chat (`start=chat`: a posting's card after signing up) opens its page beside it.
   const [beside, setBeside] = useState({
     tab: activeTab,
     // Harper's own panel belongs to the chat, so a direct visit shows both.
-    chat: activeTab === "work",
+    chat: activeTab === "work" || router.query.start === "chat",
     fromRail: false,
   });
   if (beside.tab !== activeTab) {

@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { canUseCareerDevControls } from "@/lib/internalAccess";
 import {
   CAREER_THEME_AB_EXPOSURE_EVENT,
+  CAREER_THEME_AB_ROUND,
   careerThemeExperimentArm,
 } from "@/lib/career/themeExperiment";
 import Head from "next/head";
@@ -322,7 +323,7 @@ const CareerWorkspacePage = ({
   useEffect(() => {
     if (!themeArm || !user?.id || themeArmLoggedForRef.current === user.id) return;
     themeArmLoggedForRef.current = user.id;
-    logCareerEvent(CAREER_THEME_AB_EXPOSURE_EVENT, { arm: themeArm });
+    logCareerEvent(CAREER_THEME_AB_EXPOSURE_EVENT, { arm: themeArm, round: CAREER_THEME_AB_ROUND });
   }, [logCareerEvent, themeArm, user?.id]);
 
   useStartDailyExternalRecommendations(

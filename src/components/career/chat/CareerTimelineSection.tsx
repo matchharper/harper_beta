@@ -1129,22 +1129,13 @@ const CareerTimelineSection = ({
     const el = scrollRef.current;
     if (!el || !hasTimelineMessages) return;
 
-    const scrollToInitialPosition = () => {
-      if (!el.clientHeight) return false;
-      initialBottomSyncDoneRef.current = true;
-      scrollToBottom("auto");
-      lastScrollTopRef.current = el.scrollTop;
-      setFollowing(true);
-      return true;
-    };
-    if (scrollToInitialPosition() || typeof ResizeObserver === "undefined") return;
-
-    // Mobile can mount the chat while the home tab still hides it.
-    const observer = new ResizeObserver(() => {
-      if (scrollToInitialPosition()) observer.disconnect();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
+    initialBottomSyncDoneRef.current = true;
+    setFollowing(true);
+    // Mobile can mount the chat while the home tab still hides it: the timeline's resize observer below brings it to
+    // the end once it shows.
+    if (!el.clientHeight) return;
+    scrollToBottom("auto");
+    lastScrollTopRef.current = el.scrollTop;
   }, [
     conversationId,
     inputMode,
@@ -1161,19 +1152,23 @@ const CareerTimelineSection = ({
     if (latestUserMessageId !== undefined) setFollowing(true);
   }, [latestUserMessageId, setFollowing]);
 
-  // Content that grows while the reader follows (a streaming reply, Harper's steps, a card that loads) keeps them at
-  // the end. A reader who scrolled up has already stopped following, so nothing here moves them.
+  // While the reader follows, anything that moves the end keeps them there: content that grows (a streaming reply,
+  // Harper's steps, a card that loads), the bottom padding that tracks the composer's measured height (it grows when
+  // the row over the input arrives), and the timeline itself resizing or showing. A reader who scrolled up has
+  // already stopped following, so nothing here moves them.
   const timelineContentRef = useRef<HTMLDivElement>(null);
   const hasUser = Boolean(user);
   useEffect(() => {
+    const el = scrollRef.current;
     const content = timelineContentRef.current;
-    if (!hasUser || !content || inputMode === "call" || typeof ResizeObserver === "undefined") return;
+    if (!hasUser || !el || !content || inputMode === "call" || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (followingRef.current) scrollToBottom("auto");
     });
+    observer.observe(el);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [hasUser, inputMode, scrollToBottom]);
+  }, [hasUser, inputMode, scrollRef, scrollToBottom]);
 
   const replyStreaming = assistantTyping || Boolean(latestTimelineMessage?.typing);
   useEffect(() => {

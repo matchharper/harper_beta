@@ -10,6 +10,14 @@ export const CAREER_THEME_AB_START = "2026-12-17T14:30:00.000Z";
 /** Logged (career_ prefix added by useCareerLogEvent) each time the workspace opens for someone in the test. */
 export const CAREER_THEME_AB_EXPOSURE_EVENT = "theme_ab_exposure";
 
+/**
+ * Logged with each exposure as `round`; rows without one are round 1. Raise it when a change to one half would skew the
+ * count so far, and add a card for the new round on /ops/debugging/ab-tests: it counts only people who signed up and
+ * opened the workspace with that change in place. Round 2 (12/21): signing up from a posting on a PC opens theme B with
+ * the chat beside the recommendations, as theme A always did; round 1 hid Harper's first question there.
+ */
+export const CAREER_THEME_AB_ROUND = 2;
+
 export type CareerThemeArm = "current" | "dots";
 
 export function careerThemeExperimentArm(
