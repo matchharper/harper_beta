@@ -10,6 +10,19 @@ import { evaluationEmployerId } from "./formatters";
 import { runDetached } from "@/lib/server/runDetached";
 
 type Owner = { admin: TalentAdminClient; userId: string };
+
+/**
+ * The command a write is kept and compared under. Its operation ID is the request, the tool and a hash of the input
+ * (profiles/tools.ts profileToolContext), so the same input sent again in one request replays the first write. The
+ * call that sent it (toolCallId, voiceEventId) changes on every call and stays out, or a repeat is refused as an
+ * "Operation identity reused with different command" (3 refusals on 2026-12-19).
+ */
+function operationCommand<T extends Record<string, unknown>>(command: T): T {
+  const source = command.source as Record<string, unknown> | undefined;
+  if (!source || typeof source !== "object") return command;
+  const { toolCallId: _toolCallId, voiceEventId: _voiceEventId, ...request } = source;
+  return { ...command, source: request };
+}
 export const matchingTable = (admin: TalentAdminClient, name: string) =>
   admin.from(name as never) as any;
 
@@ -227,7 +240,7 @@ export async function upsertMatching(
   const { admin, userId, operationId, ...command } = args;
   const { data, error } = await admin.rpc(
     "write_career_matching" as never,
-    { p_talent: userId, p_operation: operationId, p_command: command } as never
+    { p_talent: userId, p_operation: operationId, p_command: operationCommand(command) } as never
   );
   if (error) throw new Error(error.message);
   const revision = await admin.rpc(
@@ -261,7 +274,7 @@ export async function upsertOpportunities(
   }
   const { data, error } = await admin.rpc(
     "write_career_opportunities" as never,
-    { p_talent: userId, p_operation: operationId, p_command: command } as never
+    { p_talent: userId, p_operation: operationId, p_command: operationCommand(command) } as never
   );
   if (error) throw new Error(error.message);
   // The write is already committed; a failed overview read never changes its outcome.
