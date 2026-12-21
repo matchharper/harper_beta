@@ -9,6 +9,8 @@
  * Pure: the run, /ops and the tests share it.
  */
 
+import { CANDIDATE_CHANNELS, CUSTOMER_LANE, type AgentQueueKey, type ChannelSettings } from "./channels";
+
 /** The part of a mailbox's daily max follow-ups may take (the rest is the first mails'). */
 export const FOLLOWUP_SHARE = 0.3;
 
@@ -73,4 +75,31 @@ export function followupQueueNote(queue: FollowupQueue): string {
     queue.resting ? `메일함 쉬는 중 ${queue.resting}` : "",
     queue.retired ? `은퇴한 메일함 ${queue.retired}` : "",
   ].filter(Boolean).join(" · ");
+}
+
+/**
+ * 보낼 대기열 (Shaun 12/21): what the work tick's queue (agent/tickRules.ts workPaused, store.server.ts
+ * countAgentSendQueue) counts as sure to go. It counts only what the send step would really send, by the same rules:
+ *   - a written first mail or a due follow-up of a lane that is on (a channel switched on; the customer Roles' lane
+ *     while the DB channel is on, run.server.ts pullCustomerRoles). An off lane's follow-ups are not even read by the
+ *     follow-up step (run.server.ts followUps), so they wait there for as long as it stays off. A lane at its daily max
+ *     today still counts: it sends again tomorrow, within the queue's days;
+ *   - a follow-up the follow-up step would not end: the person reacted to the first mail (followupReacted; a job-page
+ *     request only by a click or a reply, request.ts REQUEST_FOLLOWUP_RULE), none was sent yet, it is at most
+ *     FOLLOWUP_MAX_LATE_DAYS late, and its first mail's mailbox did not retire.
+ * Why: 12/14 sent follow-ups to reacting people only and switched most channels off, and the warmup made the queue's
+ * cap small (140 a day), while the queue still counted every follow-up: 12/21 it counted 441 when 54 could go, and no
+ * new person was worked on or written from 12/15 (first mails 0 from 12/18).
+ */
+export type FollowupQueueScope = { lanes: AgentQueueKey[]; retiredMailboxes: string[] };
+
+export function followupQueueScope(settings: {
+  channels: ChannelSettings; senders?: ReadonlyArray<{ email: string; retired?: boolean | null }> | null;
+}): FollowupQueueScope {
+  const lanes: AgentQueueKey[] = CANDIDATE_CHANNELS.filter((channel) => settings.channels[channel]?.enabled);
+  if (settings.channels.db?.enabled) lanes.push(CUSTOMER_LANE);
+  const retiredMailboxes = (settings.senders ?? [])
+    .filter((sender) => sender.retired)
+    .map((sender) => sender.email.trim().toLowerCase());
+  return { lanes, retiredMailboxes };
 }
