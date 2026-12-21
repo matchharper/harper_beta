@@ -17,6 +17,7 @@ import type { HarperTurnRequest } from "@/lib/career/agentTurnRuntime.server";
 import { formatCareerCoachingSnapshot } from "@/lib/career/prompts/cases/coachingPrompts";
 import { CAREER_CONVERSATION_STARTER_IDS, type CareerConversationStarterId } from "@/lib/career/prompts/conversationStarters";
 import { parseCareerFormResponses } from "@/lib/career/forms/schema";
+import { approvalSubmitsApplication, looksLikeApplicationStart } from "@/lib/shareLinks/formGuard";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 import { extractCareerOpportunityMentions } from "@/lib/career/opportunityMentionText";
 import { readMessageReplyTo, readViewedDocument } from "@/lib/career/chatMessageContext";
@@ -225,6 +226,17 @@ function genericEvent(facts: HarperChatTurnFacts, channel: HarperChannel, summar
   };
 }
 
+/**
+ * An answer to an application's form (its start form or the postings it would submit) is application work, so the reply
+ * gets the application skill from the start. Answering closes the form, so the open-form check in chatTurn.ts misses it.
+ */
+function answersApplicationForm(facts: HarperChatTurnFacts) {
+  const rows = facts.inboxMessages?.length ? facts.inboxMessages : facts.sourceMessage ? [facts.sourceMessage] : [];
+  return rows.some(row => row.role === "user" && row.message_type === "career_form_response"
+    && parseCareerFormResponses(row.payload).some(response =>
+      looksLikeApplicationStart(response.formSnapshot) || approvalSubmitsApplication(response.formSnapshot)));
+}
+
 /** What woke Harper for this turn. */
 function eventForTurn(facts: HarperChatTurnFacts, channel: HarperChannel): HarperEvent {
   const zone = facts.timeZone;
@@ -330,6 +342,7 @@ export async function buildHarperChatTurnRequest(facts: HarperChatTurnFacts): Pr
   };
   const skillExtras = [
     ...(facts.skillExtras ?? []),
+    ...(answersApplicationForm(facts) ? ["application"] : []),
     ...(facts.backgroundRun && !facts.workId ? dailySourceScenarios(facts.backgroundRun) : []),
     ...(facts.careerCoachingActivity?.status === "active" ? ["coaching"] : []),
   ];

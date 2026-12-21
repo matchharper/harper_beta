@@ -104,6 +104,21 @@ test("a conversation-starter press is a button event, and a form answer is a for
   assert.equal(form.event.channel, "web_chat");
 });
 
+test("an answer to an application's form brings the application skill; another form's answer doesn't", async () => {
+  const ROLE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const answer = (items: unknown[], relatedRefs: unknown[]) => row({ message_type: "career_form_response", payload: {
+    formId: 100, revision: 2, actionId: "approve", requestId: "r-100-2", values: { apply_postings: [ROLE] },
+    formSnapshot: { formId: 100, revision: 2, kind: "form", title: "Acme — application review", relatedRefs, items },
+  } as unknown as TalentMessageRow["payload"] });
+  const postings = { id: "apply_postings", label: "Postings", type: "multiselect", content: { options: [{ id: ROLE, label: "Acme — Engineer" }], value: [ROLE] } };
+  const approval = await buildHarperChatTurnRequest(facts({ sourceMessage: answer([postings], [{ type: "role", id: ROLE }]) }));
+  assert.equal(approval.event.kind, "form_answer");
+  assert.ok(approval.skillExtras?.includes("application"));
+  const other = await buildHarperChatTurnRequest(facts({ sourceMessage: answer([{ id: "q", label: "Anything else?", type: "text", content: { value: "" } }], []) }));
+  assert.equal(other.event.kind, "form_answer");
+  assert.ok(!other.skillExtras?.includes("application"));
+});
+
 test("before the person has written, a web turn is Harper's first contact", async () => {
   const request = await buildHarperChatTurnRequest(facts({ sourceMessage: null, userChatTurnCount: 0 }));
   assert.equal(request.event.kind, "first_contact");
