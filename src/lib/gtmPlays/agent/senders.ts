@@ -29,7 +29,7 @@
  *   sends exactly as before.
  */
 
-import { cleanColdPlan, coldCapToday, type ColdPlan, type ColdState } from "./coldPlan";
+import { cleanColdPlan, coldCapToday, coldEnded, type ColdPlan, type ColdState } from "./coldPlan";
 
 export type AgentSender = {
   /** Lower case. */
@@ -190,11 +190,14 @@ export function senderBraked(brake: SenderBrake | null | undefined): boolean {
   return Number.isFinite(at) && at > since;
 }
 
-/** A planned mailbox's state (agent/coldPlan.ts ColdState); null: no plan, retired, off, or stopped by hand or for bounces. */
+/**
+ * A planned mailbox's state (agent/coldPlan.ts ColdState); null: no plan, retired, its first mails ended (coldEnded,
+ * Shaun 12/18: it never starts), off, or stopped by hand or for bounces.
+ */
 export function coldState(
   sender: Pick<AgentSender, "enabled" | "retired" | "coldPlan">, brake: SenderBrake | null | undefined,
 ): ColdState | null {
-  if (sender.retired || !sender.coldPlan) return null;
+  if (sender.retired || !sender.coldPlan || coldEnded(sender.coldPlan)) return null;
   if (senderBraked(brake)) return brake?.auto === "health" ? "auto_stopped" : null;
   if (!sender.enabled) return null;
   return sender.coldPlan.start ? "sending" : "waiting";

@@ -4,7 +4,7 @@ import { gtmRead } from "../db.server";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { agentAlert } from "./alerts.server";
 import {
-  SEED_PASSES_TO_RESUME, autoColdStep, coldStuck, coldStuckLine, lastSeedsPass, pooledPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek,
+  SEED_PASSES_TO_RESUME, autoColdStep, coldStuck, coldStuckLine, lastSeedsPass, pooledPass, nextWarmupLevel, owesStepDown, planDay, seedSlowdownStep, stepDownWarmup, taperZeroWeek,
   WARMUP_MAX, type ColdPlan, type SeedVerdict, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
@@ -13,6 +13,7 @@ import { latestSeedCheckDoneAt, latestSeedChecks } from "./seedChecks.server";
 import { coldState, normalizeSenderBrakes, type AgentSender, type SenderBrake } from "./senders";
 import { readAgentSettings, readSenderBrakes, saveSenderPlans } from "./store.server";
 import { firstMailsOn } from "./switches";
+import { REAL_MAIL_FORM_SINCE } from "./unsubscribeHeader";
 
 /**
  * The step of the 콜드 한도 일정 (agent/coldPlan.ts), run from the send tick once a Korea-time day per server, and again
@@ -32,6 +33,9 @@ import { firstMailsOn } from "./switches";
  * - 14일 막힘 알림 (Shaun 12/15): while the agent is on, a mailbox 시드 대기 or 자동 정지 for 14 days or more (since its
  *   plan's waitingSince, or the stop's time) without starting or coming back since is told to Slack once a week
  *   (agent/coldPlan.ts coldStuck); nothing else changes. A waiting plan without waitingSince gets it now (saved once).
+ * - 조기 감속 (Shaun 12/18): a sending mailbox's newest control seed check that failed holds its cold cap for the week
+ *   and has it checked every weekday; two in a row halve it (Slack, with a mention); a pass lifts the half
+ *   (agent/coldPlan.ts seedSlowdownStep). Read before the taper and warmup moves below, which then see the slowdown.
  * Each change goes out as one save of the list and one Slack line per mailbox. Never throws (the tick goes on).
  */
 
@@ -120,17 +124,30 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     const nextBrakes: Record<string, SenderBrake> = { ...brakes };
     const next: AgentSender[] = [];
     const stuck: Array<{ mailbox: string; line: string }> = [];
+    const slowAlerts: Array<{ mailbox: string; line: string }> = [];
     // Every mailbox's read control checks, once, sending ones included: a waiting mailbox may start on one clean pass
     // when another mailbox passed lately (agent/coldPlan.ts pooledPass, Shaun 12/15), as the /ops line says
     // (agent/senderViews.server.ts reads every mailbox too).
     const verdicts = new Map<string, SeedVerdict[]>();
     for (const sender of settings.senders) verdicts.set(sender.email, await seeds(sender.email, SEEDS_LOOKED_AT));
     const pooledFor = (email: string) => pooledPass([...verdicts].filter(([other]) => other !== email).flatMap(([, list]) => list), now);
-    for (const sender of settings.senders) {
+    for (const original of settings.senders) {
+      const domain = original.email.split("@")[1] ?? "";
+      const brake = brakes[original.email];
+      const state = coldState(original, brake);
+      // 조기 감속 first (a sending mailbox only): the moves below start from the plan it leaves.
+      let sender: AgentSender = original;
+      if (state === "sending" && original.coldPlan) {
+        const slow = seedSlowdownStep({
+          email: original.email, plan: original.coldPlan, checks: verdicts.get(original.email) ?? [], day, dailyCap: original.dailyCap,
+          formSince: REAL_MAIL_FORM_SINCE,
+        });
+        if (slow) {
+          sender = { ...original, coldPlan: slow.coldPlan };
+          if (slow.line) (slow.alert ? slowAlerts.push({ mailbox: original.email, line: slow.line }) : lines.push(slow.line));
+        }
+      }
       let item: AgentSender = sender;
-      const domain = sender.email.split("@")[1] ?? "";
-      const brake = brakes[sender.email];
-      const state = coldState(sender, brake);
       if (state === "waiting" || state === "auto_stopped") {
         // 자동 재개 and 자동 시작 (agent/coldPlan.ts autoColdStep).
         const checks = verdicts.get(sender.email) ?? await seeds(sender.email, SEEDS_LOOKED_AT);
@@ -199,7 +216,7 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
           }
         }
       }
-      if (item !== sender) changed = true;
+      if (item !== original) changed = true;
       next.push(item);
     }
     const saved = changed && await saveSenderPlans(next, settings.version, turnedOn ? { brakes: nextBrakes, dailyMailCap: settings.dailyMailCap } : undefined);
@@ -212,7 +229,11 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     }
     if (saved) {
       for (const line of lines) await agentAlert("cold_plan", line, { key: line.split(":")[0] });
-      return [...lines, ...told];
+      // The half (two failing checks in a row) tags the person Ops set, as a stop does (alerts.ts MENTION_KINDS).
+      for (const item of slowAlerts) {
+        await agentAlert("seed_slowdown", item.line, { key: item.mailbox, mentionUserId: settings.handoffSlackUserId });
+      }
+      return [...lines, ...slowAlerts.map((item) => item.line), ...told];
     }
     return told;
   } catch (error) {

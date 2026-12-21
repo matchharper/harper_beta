@@ -16,6 +16,13 @@
  *   Ashley's replies are outside it (they still count against the daily max).
  * - A domain with a warming mailbox sends at most 1.3 times its cold mails of the day before (domainColdRoom).
  * - A mailbox without a plan has no cold cap (its daily max alone, as before).
+ * - 첫 메일 끝남 (Shaun 12/18, matchharper.com): a taper with endedOn never starts (no first mails, whatever its seed
+ *   checks say, and it is no longer seed-checked); follow-ups to people who reacted go on within its first week's cap,
+ *   as while it waited. Company mails, consented mails and Ashley's replies go on from it.
+ * - 조기 감속 (Shaun 12/18, seedSlowdownStep): a sending mailbox's failing control seed check (fewer than 80% of the
+ *   personal-Gmail seeds in the inbox: 4 or fewer of 6) holds its cold cap where it is for the week and has it checked
+ *   every weekday until one passes; two failing in a row halve its cold cap until one passes, with a Slack alert. 2+
+ *   seeds in spam still stop it (agent/healthGate.ts D).
  */
 
 export const TAPER_STEPS = [40, 20, 10, 0] as const;
@@ -24,11 +31,24 @@ export const WARMUP_MAX = 150;
 export const WARMUP_RAISE = 1.2;
 export const DOMAIN_DAY_GROWTH = 1.3;
 
+/**
+ * 조기 감속 (Shaun 12/18, seedSlowdownStep): what a sending mailbox's failing control seed checks set on its plan.
+ * - failedAt: the newest failing check it answered (ISO; each check is answered once).
+ * - holdUntil / heldCap: through holdUntil (Korea-time day: the failure's day and 6 more) the cold cap stays at most
+ *   heldCap (what it was on the failure's day): "그 주 한도 올리기 멈춤".
+ * - half: two or more failing checks in a row: the cold cap is halved until a check passes.
+ * - recheck: the newest check failed: the mailbox is checked every weekday (agent/seedChecks.ts) until one passes.
+ */
+export type ColdSlowdown = { failedAt: string; holdUntil: string; heldCap: number; half?: boolean; recheck?: boolean };
+
 export type ColdPlan =
   | {
     kind: "taper"; start: string | null; zeroUntil?: string | null;
     /** When it last became 시드 대기 (ISO): the 14일 막힘 알림 counts from it (coldStuck). */
     waitingSince?: string | null;
+    /** 첫 메일 끝남 (Korea-time day, Shaun 12/18): it never starts; follow-ups keep its first week's cap (coldEnded). */
+    endedOn?: string | null;
+    slowdown?: ColdSlowdown;
   }
   | {
     kind: "warmup"; start: string | null;
@@ -38,6 +58,7 @@ export type ColdPlan =
     level?: number;
     /** The Korea-time day the level last changed (a week's raise happens once). */
     levelOn?: string | null;
+    slowdown?: ColdSlowdown;
   };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -52,13 +73,41 @@ export function cleanColdPlan(raw: unknown): ColdPlan | undefined {
   const start = day(record.start);
   // Only a waiting plan keeps when it began waiting.
   const waiting = !start && moment(record.waitingSince) ? { waitingSince: moment(record.waitingSince) } : {};
-  if (record.kind === "taper") return { kind: "taper", start, ...(day(record.zeroUntil) ? { zeroUntil: day(record.zeroUntil) } : {}), ...waiting };
+  const slowdown = cleanSlowdown(record.slowdown);
+  const slow = slowdown ? { slowdown } : {};
+  if (record.kind === "taper") {
+    return {
+      kind: "taper", start, ...(day(record.zeroUntil) ? { zeroUntil: day(record.zeroUntil) } : {}), ...waiting,
+      ...(day(record.endedOn) ? { endedOn: day(record.endedOn) } : {}), ...slow,
+    };
+  }
   if (record.kind === "warmup") {
     const level = typeof record.level === "number" && Number.isFinite(record.level)
       ? Math.min(WARMUP_MAX, Math.max(WARMUP_BASE, Math.round(record.level))) : undefined;
-    return { kind: "warmup", start, ...(level ? { level } : {}), ...(day(record.levelOn) ? { levelOn: day(record.levelOn) } : {}), ...waiting };
+    return { kind: "warmup", start, ...(level ? { level } : {}), ...(day(record.levelOn) ? { levelOn: day(record.levelOn) } : {}), ...waiting, ...slow };
   }
   return undefined;
+}
+
+/** A stored 조기 감속, cleaned (null when malformed). */
+function cleanSlowdown(raw: unknown): ColdSlowdown | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const failedAt = typeof record.failedAt === "string" && Number.isFinite(Date.parse(record.failedAt)) ? new Date(record.failedAt).toISOString() : null;
+  const holdUntil = typeof record.holdUntil === "string" && DAY.test(record.holdUntil) ? record.holdUntil : null;
+  const heldCap = typeof record.heldCap === "number" && Number.isFinite(record.heldCap) ? Math.max(0, Math.round(record.heldCap)) : null;
+  if (!failedAt || !holdUntil || heldCap === null) return null;
+  return { failedAt, holdUntil, heldCap, ...(record.half === true ? { half: true } : {}), ...(record.recheck === true ? { recheck: true } : {}) };
+}
+
+/** 첫 메일 끝남 (Shaun 12/18): a taper ended before it started; it never sends first mails again. */
+export function coldEnded(plan: ColdPlan | null | undefined): boolean {
+  return plan?.kind === "taper" && Boolean(plan.endedOn);
+}
+
+/** A plan's 첫 메일 끝남 from `day` (Ops' 첫 메일 끝냄): a taper waiting for good (first week's cap for follow-ups). */
+export function endedPlan(day: string): ColdPlan {
+  return { kind: "taper", start: null, endedOn: day };
 }
 
 /** Whole days from `start` to `day` (Korea-time dates), 0 on the start; 0 when the plan has not started. */
@@ -67,8 +116,17 @@ export function planDay(start: string | null, day: string): number {
   return Math.max(0, Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS));
 }
 
-/** The schedule's cold mails for `day` (before the daily max). */
+/** The schedule's cold mails for `day` (before the daily max), with its 조기 감속 (held for the week, halved). */
 export function scheduledColdCap(plan: ColdPlan, day: string): number {
+  const planned = plannedColdCap(plan, day);
+  const slow = plan.slowdown;
+  if (!slow) return planned;
+  const held = day <= slow.holdUntil ? Math.min(planned, slow.heldCap) : planned;
+  return slow.half ? Math.floor(held / 2) : held;
+}
+
+/** The schedule alone (no 조기 감속). */
+function plannedColdCap(plan: ColdPlan, day: string): number {
   const d = planDay(plan.start, day);
   if (plan.kind === "taper") {
     if (plan.zeroUntil && day <= plan.zeroUntil) return 0;
@@ -98,15 +156,37 @@ export function coldPlanLabel(sender: { coldPlan?: ColdPlan; dailyCap: number | 
   if (!plan) return null;
   const cap = coldCapToday(sender, day) ?? 0;
   const d = planDay(plan.start, day);
+  if (coldEnded(plan)) {
+    return `첫 메일 끝남 (${shortDay(plan.kind === "taper" ? plan.endedOn ?? day : day)}부터 · 반응한 사람의 후속 메일만 하루 ${cap}통까지)`;
+  }
   const waiting = plan.start ? "" : ", 후속 메일만 · 첫 메일은 시드 점검을 통과하면 시작";
+  const slow = slowdownLabel(plan, day);
   if (plan.kind === "taper") {
     const zero = plan.zeroUntil && day <= plan.zeroUntil ? ", 신호가 나빠 이번 주 0통" : "";
     const week = Math.floor(d / 7) + 1;
-    return `오늘 콜드 한도 ${cap}통 (줄이는 중 ${week >= TAPER_STEPS.length ? `${TAPER_STEPS.length}주차 이후` : `${week}주차`}${zero}${waiting})`;
+    return `오늘 콜드 한도 ${cap}통 (줄이는 중 ${week >= TAPER_STEPS.length ? `${TAPER_STEPS.length}주차 이후` : `${week}주차`}${zero}${waiting}${slow})`;
   }
   return d < 14
-    ? `오늘 콜드 한도 ${cap}통 (워밍업 ${d + 1}일째${waiting})`
-    : `오늘 콜드 한도 ${cap}통 (워밍업 끝, 건강하면 매주 20%씩 ${WARMUP_MAX}통까지)`;
+    ? `오늘 콜드 한도 ${cap}통 (워밍업 ${d + 1}일째${waiting}${slow})`
+    : `오늘 콜드 한도 ${cap}통 (워밍업 끝, 건강하면 매주 20%씩 ${WARMUP_MAX}통까지${slow})`;
+}
+
+/** "12/18" from a Korea-time day. */
+function shortDay(day: string): string {
+  const [, month, date] = day.split("-");
+  return `${Number(month)}/${Number(date)}`;
+}
+
+/** The label's 조기 감속 part: ", 조기 감속: 절반 · 12/24까지 14통에서 멈춤" (empty without one in force). */
+function slowdownLabel(plan: ColdPlan, day: string): string {
+  const slow = plan.slowdown;
+  if (!slow) return "";
+  const parts = [
+    slow.half ? "절반" : "",
+    day <= slow.holdUntil ? `${shortDay(slow.holdUntil)}까지 ${slow.heldCap}통에서 멈춤` : "",
+    slow.recheck ? "평일마다 다시 점검" : "",
+  ].filter(Boolean);
+  return parts.length ? `, 조기 감속: ${parts.join(" · ")}` : "";
 }
 
 /**
@@ -341,6 +421,8 @@ export function healthLetsRaise(health: WarmupHealth): boolean {
  */
 export function nextWarmupLevel(plan: ColdPlan, day: string, health: WarmupHealth): ColdPlan {
   if (plan.kind !== "warmup" || planDay(plan.start, day) < 14 || !plan.start) return plan;
+  // 조기 감속: no raise while the week's hold lasts or the cap is halved.
+  if (plan.slowdown && (plan.slowdown.half || day <= plan.slowdown.holdUntil)) return plan;
   const level = plan.level ?? WARMUP_BASE;
   const since = plan.levelOn ? planDay(plan.levelOn, day) : planDay(plan.start, day) - 14;
   if (since < 7 || level >= WARMUP_MAX || !healthLetsRaise(health)) return plan;
@@ -373,4 +455,99 @@ export function taperZeroWeek(plan: ColdPlan, day: string): ColdPlan {
 /** A retired mailbox coming back (agent/senders.ts 은퇴, auto-return after 2 passing seed checks in a row): warmup from day 1. */
 export function warmupFromToday(day: string): ColdPlan {
   return { kind: "warmup", start: day };
+}
+
+/** The step's answer to a sending mailbox's control seed checks (seedSlowdownStep). `alert`: tell Slack with a mention. */
+export type SlowdownMove = { coldPlan: ColdPlan; line: string | null; alert: boolean };
+
+/** Failing control checks in a row from the newest (`checks` newest first), at most `n`. */
+export function seedFailStreak(checks: readonly SeedVerdict[], n = 2): number {
+  let streak = 0;
+  for (const check of checks) {
+    if (seedPasses(check)) break;
+    streak += 1;
+    if (streak >= n) break;
+  }
+  return streak;
+}
+
+/** "12/18" in Korea time from an ISO moment. */
+function kstShort(iso: string): string {
+  const kst = new Date(Date.parse(iso) + 9 * 3_600_000);
+  return `${kst.getUTCMonth() + 1}/${kst.getUTCDate()}`;
+}
+
+/** A Korea-time day plus `days`. */
+function addDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * 조기 감속 (Shaun 12/18) for a sending mailbox on `day`, from its read control checks (`checks`, newest first: a
+ * seed-only experiment's check never counts). 12/15~12/18 the real mail's form (no List-Unsubscribe header) failed 0 of
+ * 5 checks (a failure: fewer than 80% of the personal-Gmail seeds in the inbox, 4 or fewer of 6), so one failure is a
+ * signal (to be set again after about 4 weeks, ~60 checks):
+ * - a new failing check: the cold cap is held for the week (holdUntil: the day and 6 more, at what it is today) and
+ *   the mailbox is checked again every weekday (recheck) until one passes;
+ * - two failing in a row: the cold cap is halved until a check passes, and Slack is told (alert). Checking another
+ *   approved form is skipped: the real mail's form is the only approved one (new forms need Chris's approval), so the
+ *   alert says so;
+ * - 2+ personal-Gmail seeds in spam: the health gate (agent/healthGate.ts D) stops the mailbox, as before;
+ * - a passing check lifts the half and the daily rechecks; the week's hold runs out on its own.
+ * Checks from before the real mail's form last changed (`formSince`) tested another mail and do not count.
+ * Null: nothing changes.
+ */
+export function seedSlowdownStep(args: {
+  email: string; plan: ColdPlan; checks: readonly SeedVerdict[]; day: string; dailyCap: number | null;
+  /** Only checks of the real mail as it goes now count (agent/unsubscribeHeader.ts REAL_MAIL_FORM_SINCE). */
+  formSince?: string | null;
+}): SlowdownMove | null {
+  const { email, plan, day } = args;
+  const since = args.formSince ? Date.parse(args.formSince) : Number.NEGATIVE_INFINITY;
+  const checks = args.checks.filter((check) => Date.parse(check.at) >= since);
+  const slow = plan.slowdown;
+  const newest = checks[0];
+  if (!newest) return null;
+  if (seedPasses(newest)) {
+    if (!slow) return null;
+    const expired = day > slow.holdUntil;
+    if (!slow.half && !slow.recheck) return expired ? { coldPlan: withoutSlowdown(plan), line: null, alert: false } : null;
+    const next: ColdPlan = expired ? withoutSlowdown(plan) : { ...plan, slowdown: { failedAt: slow.failedAt, holdUntil: slow.holdUntil, heldCap: slow.heldCap } };
+    const cap = coldCapToday({ coldPlan: next, dailyCap: args.dailyCap }, day) ?? 0;
+    const hold = expired ? "" : ` (${shortDay(slow.holdUntil)}까지는 ${slow.heldCap}통에서 더 올리지 않아요)`;
+    return {
+      coldPlan: next,
+      line: `${email}: 시드 점검을 다시 통과했어요 (개인 Gmail 받은편지함 ${newest.personalGmailInbox}/${newest.personalGmailTotal})${slow.half ? ` · 하루 콜드 한도를 원래대로 돌려요 (오늘 ${cap}통)` : ""}${hold}`,
+      alert: false,
+    };
+  }
+  if (slow && Date.parse(slow.failedAt) >= Date.parse(newest.at)) return null;
+  const fails = seedFailStreak(checks, 2);
+  // Today's cap before this failure: the schedule with the week's hold still in force, not halved.
+  const holding = slow && day <= slow.holdUntil ? slow : undefined;
+  const base = plannedColdCap(plan, day);
+  const heldCap = Math.min(holding ? Math.min(base, holding.heldCap) : base, args.dailyCap ?? Number.POSITIVE_INFINITY);
+  const half = fails >= 2 || Boolean(slow?.half);
+  const next: ColdPlan = { ...plan, slowdown: { failedAt: new Date(newest.at).toISOString(), holdUntil: addDays(day, 6), heldCap, ...(half ? { half: true } : {}), recheck: true } };
+  const placed = `개인 Gmail 받은편지함 ${newest.personalGmailInbox}/${newest.personalGmailTotal}${newest.personalGmailTabs ? ` · 탭 ${newest.personalGmailTabs}` : ""}${newest.personalGmailSpam ? ` · 스팸 ${newest.personalGmailSpam}` : ""}, ${kstShort(newest.at)}`;
+  if (fails < 2) {
+    return {
+      coldPlan: next,
+      line: `${email}: 시드 점검 실패 1번 (${placed}) · 다음 평일에 다시 점검하고, ${shortDay(addDays(day, 6))}까지 콜드 한도를 ${heldCap}통에서 더 올리지 않아요`,
+      alert: false,
+    };
+  }
+  const halved = Math.floor(heldCap / 2);
+  return {
+    coldPlan: next,
+    line: `${email}: 시드 점검이 ${slow?.half ? "또" : "2번 연속"} 실패했어요 (${placed}) · 하루 콜드 한도를 절반(${heldCap}→${halved}통)으로 줄이고, 통과할 때까지 평일마다 다시 점검해요. 승인된 메일 형식이 하나뿐이라 다른 형식 점검은 건너뛰어요`,
+    alert: !slow?.half,
+  };
+}
+
+/** The plan without its 조기 감속. */
+function withoutSlowdown(plan: ColdPlan): ColdPlan {
+  const next = { ...plan };
+  delete next.slowdown;
+  return next;
 }

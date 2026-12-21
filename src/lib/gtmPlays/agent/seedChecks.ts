@@ -12,7 +12,8 @@
  *   The restart (first mails back on) and a retired mailbox's return both want PASSES_IN_A_ROW passes in a row.
  * - Alarm (agent/healthGate.ts D): SPAM_ALARM or more personal Gmail seeds in the spam folder in one check.
  * - When (Korea time, inside the sending hours), by the mailbox's state (Shaun 12/14, agent/coldPlan.ts ColdState):
- *   시드 대기 or 자동 정지 every weekday (3 passes in 3 weekdays start or bring it back); 보내는 중 Mon/Wed/Fri; a retired
+ *   시드 대기 or 자동 정지 every weekday (3 passes in 3 weekdays start or bring it back); 보내는 중 Mon/Wed/Fri, and every
+ *   weekday while its last control check failed (조기 감속, Shaun 12/18: agent/coldPlan.ts seedSlowdownStep); a retired
  *   mailbox Tue/Thu (its way back, agent/senders.ts); a mailbox without a plan every weekday while first mails are off
  *   and Mon/Wed/Fri once they are on. One check a mailbox a day; a check that failed before any seed went out may be
  *   tried once more an hour later.
@@ -336,11 +337,14 @@ export function kstParts(at: Date): { day: string; weekday: number; hour: number
   return { day: kst.toISOString().slice(0, 10), weekday: kst.getUTCDay(), hour: kst.getUTCHours() };
 }
 
-/** The Korea-time weekdays a mailbox is checked on (`cold`: its schedule's state, agent/senders.ts coldState). */
-export function seedWeekdays(args: { retired: boolean; firstMailsOn: boolean; cold?: ColdState | null }): readonly number[] {
+/**
+ * The Korea-time weekdays a mailbox is checked on (`cold`: its schedule's state, agent/senders.ts coldState; `recheck`:
+ * its last control check failed, agent/coldPlan.ts seedSlowdownStep, so it is checked again the next weekday).
+ */
+export function seedWeekdays(args: { retired: boolean; firstMailsOn: boolean; cold?: ColdState | null; recheck?: boolean }): readonly number[] {
   if (args.retired) return [2, 4];
   if (args.cold === "waiting" || args.cold === "auto_stopped") return [1, 2, 3, 4, 5];
-  if (args.cold === "sending") return [1, 3, 5];
+  if (args.cold === "sending") return args.recheck ? [1, 2, 3, 4, 5] : [1, 3, 5];
   return args.firstMailsOn ? [1, 3, 5] : [1, 2, 3, 4, 5];
 }
 
@@ -354,6 +358,8 @@ export function seedCheckDue(args: {
   retired: boolean;
   firstMailsOn: boolean;
   cold?: ColdState | null;
+  /** 조기 감속: its last control check failed (agent/coldPlan.ts ColdSlowdown.recheck). */
+  recheck?: boolean;
   window: { startHour: number; endHour: number };
   today: readonly Pick<SeedCheckSummary, "status" | "sentCount" | "createdAt">[];
 }): boolean {

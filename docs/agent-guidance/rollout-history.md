@@ -2,6 +2,17 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-18 저녁 GTM 리포트 인자 수정, matchharper.com 첫 메일 끝냄, 시드 조기 감속 (웹 release #700, 운영 설정 1건)
+
+사용자(Shaun)가 gtm agent의 시드 점검 결론 보고를 보고 "matchharper.com 콜드메일 종료", "조기 감속 규칙 넣고 배포"를 정했고, 같은 날 Talent GTM 리포트 오류도 이 대화에서 고치라고 했다. 리포트 오류는 matchharper/harper_incidents#187이다.
+
+- **웹**: #697(리포트가 `OVERVIEW_SIGNUPS_SQL`에 인자 8개를 넘기게 `overviewPeriodParams` 공유)과 #698(첫 메일 끝냄·조기 감속)을 `dev`에 머지하고 release #700을 머지해(`4e9d1693`) 운영 Production 배포가 16:53 KST에 success였다. #695는 16:04 release #696으로 먼저 나가 이번에는 이 두 PR과 #699(문서)만 나갔다.
+- **운영 설정**: 16:53 KST `gtm_agent_settings.senders`의 `ashley@matchharper.com` `coldPlan`에 `endedOn: "2026-12-18"`을 넣었다(version 53→54, `start`는 null 그대로). 이 메일함은 다시 시작하지 않고 시드 점검도 하지 않는다. 회사 메일·동의한 후보 메일·Ashley 답장은 그대로 이 메일함에서 나가고, 첫 메일에 반응한 사람의 후속 메일(12/18 기준 85명, 18명은 때가 됨)은 첫 주 한도(하루 40통) 안에서 나간다. 되돌리려면 /ops 메일함 줄의 콜드 한도 일정을 '줄이기'로 고른다(시드 대기부터 다시).
+- **조기 감속**: 실제 메일 형식이 바뀐 뒤(`REAL_MAIL_FORM_SINCE`, 12/15 18:00 KST)의 기준 시드 점검만 센다. 배포 시점에 그런 점검은 ashleyk@ 12/18 6/6 하나라 감속된 메일함은 없다. 첫 판단은 다음 기준 점검(12/21 월)부터다.
+- **확인한 것**: `tsc --noEmit` 오류 0, `src/lib/gtmPlays/agent/*.test.ts` 942개 통과, dev 미리보기(`6403681c`)·Production 빌드 success, 설정 저장 뒤 메일함 6개와 순서 그대로.
+- **확인하지 못한 것**: 리포트는 운영에서 미리 만들어 보지 못했다(`CRON_SECRET` 없음). 12/19 09:00 KST `logs` type `gtm_agent_daily_report` 기록으로 확인한다. 12/18 리포트(12/17 숫자)는 다시 올리지 않았다.
+- **되돌리기**: Vercel에서 `ea44d27d`(release #696)로 되돌린다. 설정은 위처럼 /ops에서.
+
 ## 2026-12-18 오후 Gemini 캐시 표시·Haiku 실패 대체 DeepSeek, 지원 제출 확인, 인재 지표 (웹 release #696, DB 변경 없음)
 
 사용자가 "전체 배포해. 커밋하고."라고 했다. 웹 PR #695 본문에 matchharper/harper_incidents#179(인재 채팅 캐시)를 연결했다. Worker는 미커밋 변경이 없고 origin/main `950bc11`이 이미 서버에 반영돼 있어 내보내지 않았다.

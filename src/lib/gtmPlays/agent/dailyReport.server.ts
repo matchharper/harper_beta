@@ -2,7 +2,7 @@ import "server-only";
 
 import { buildTalentGtmReport, type TalentGtmReport } from "@/lib/growthTalentGtmReport";
 import type { OverviewSignupRow } from "@/lib/ops/talentMetricsOverview";
-import { NOT_SUBMITTED_SENTENCE, readOnly, SUBMITTED_SENTENCE } from "@/lib/ops/talentMetricsOverview.server";
+import { overviewPeriodParams, readOnly } from "@/lib/ops/talentMetricsOverview.server";
 import { OVERVIEW_SIGNUPS_SQL } from "@/lib/ops/talentMetricsOverview.sql";
 import { listAnalyticsExcludedEmails } from "@/lib/testAccounts";
 import { gtmRead } from "../db.server";
@@ -28,9 +28,10 @@ async function readReport(date: string, excludedEmails: string[]): Promise<Talen
 
 /** Who of the span's signups delegated within 3 days, by the /ops/metrics rule (its own query). */
 async function delegatedWithin3Days(span: { from: string; to: string }, excludedEmails: string[]): Promise<Set<string>> {
-  const rows = await readOnly<OverviewSignupRow>(OVERVIEW_SIGNUPS_SQL, [
-    span.from, span.to, "day", excludedEmails, SUBMITTED_SENTENCE, NOT_SUBMITTED_SENTENCE,
-  ]);
+  const rows = await readOnly<OverviewSignupRow>(
+    OVERVIEW_SIGNUPS_SQL,
+    overviewPeriodParams({ from: span.from, to: span.to, interval: "day", excludedEmails }),
+  );
   return new Set(rows.flatMap((row) => (
     row.delegatedAt && new Date(row.delegatedAt).getTime() - new Date(row.signedUpAt).getTime() <= DELEGATION_MS ? [row.userId] : []
   )));

@@ -79,6 +79,9 @@ test("days: every weekday while first mails are off, Mon/Wed/Fri once on, Tue/Th
   assert.deepEqual(seedWeekdays({ retired: true, firstMailsOn: false }), [2, 4]);
   // By the mailbox's 콜드 한도 일정 (12/14): waiting or stopped by the health gate every weekday, sending Mon/Wed/Fri.
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "waiting" }), [1, 2, 3, 4, 5]);
+  // 조기 감속 (Shaun 12/18): a sending mailbox whose last control check failed is checked again the next weekday.
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "sending", recheck: true }), [1, 2, 3, 4, 5]);
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "sending" }), [1, 3, 5]);
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "auto_stopped" }), [1, 2, 3, 4, 5]);
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: false, cold: "sending" }), [1, 3, 5]);
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: null }), [1, 3, 5]);
