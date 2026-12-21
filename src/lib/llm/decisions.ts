@@ -14,12 +14,14 @@ export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
 export const PPLX_DECIDER_MODEL = "perplexity/pplx-decider-v1.3:free";
 /**
  * The paid, cheaper decider ($0.01 per 1M input tokens, 2026-12-11). A search that scores only its likeliest
- * options falls back to it instead of gpt-6-luna (career/matching/predictedFit.ts). On the frozen ranking set it
- * put a liked posting above a disliked one 55.1% of the time; pplx-decider-v1.3 61.4%.
+ * options falls back to it instead of DECISIONS_FALLBACK_MODEL (career/matching/predictedFit.ts). On the frozen
+ * ranking set it put a liked posting above a disliked one 55.1% of the time; pplx-decider-v1.3 61.4%.
  */
 export const PPLX_DECIDER_FLASH_MODEL = "perplexity/pplx-decider-flash-v1.2";
+/** $0.021 per 1M input tokens on OpenRouter (2026-12-21). The fallback since 2026-12-21; gpt-6-luna before. */
+export const JEV_DECISIONS_MODEL = "typesafe/jev-1.16";
 export const DEFAULT_DECISIONS_MODEL = PPLX_DECIDER_MODEL;
-export const DECISIONS_FALLBACK_MODEL = OPENAI_DECISIONS_MODEL;
+export const DECISIONS_FALLBACK_MODEL = JEV_DECISIONS_MODEL;
 
 const OPENAI_URL = "https://api.openai.com/v1/decisions";
 const OPENROUTER_URL = "https://openrouter.ai/api/alpha/decisions";
@@ -38,8 +40,9 @@ export function decisionsModel(): string {
   return unitTestModel() ?? DEFAULT_DECISIONS_MODEL;
 }
 
-/** Tried once when the primary model's call fails; null when it is the primary. */
+/** Tried once when the primary model's call fails; null when it is the primary or the unit-test stand-in is set. */
 export function decisionsFallbackModel(): string | null {
+  if (unitTestModel()) return null;
   return DECISIONS_FALLBACK_MODEL !== decisionsModel() ? DECISIONS_FALLBACK_MODEL : null;
 }
 
