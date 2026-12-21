@@ -15,6 +15,7 @@ import {
   buildProfileVisibilityActivity,
   insertTalentActivityEvent,
 } from "@/lib/talentOnboarding/activityEvents";
+import { resolvePostingAliasCompanies } from "@/lib/officialJobs/companyNameAliases";
 
 type Body = {
   engagementTypes?: string[];
@@ -43,6 +44,46 @@ const toResponseSettings = (row: {
   ),
   effectivePreferredLocale: normalizeCareerPromptLocale(row.preferred_locale),
 });
+
+/** How the saved list tells names apart (normalizeTalentBlockedCompanies), and how the sharing checks compare them. */
+const blockedCompanyKey = (name: string) => name.trim().toLowerCase();
+
+/**
+ * A blocked name may be the alias a posting carries outside Harper (LinkedIn, /jobs) rather than the company's name.
+ * The checks that decide whether a profile goes to a company compare blocked names with the company's real and
+ * published names only, so for each name new in this save the real names of the companies behind postings with
+ * exactly that name are saved too, after the names as typed. Names saved before are not looked up again, so a real
+ * name the person removed stays removed. The lookup never stops the save: if it fails, the names are saved as typed.
+ */
+async function withPostingAliasCompanies(args: {
+  admin: ReturnType<typeof getTalentSupabaseAdmin>;
+  userId: string;
+  previous: string[] | null | undefined;
+  next: string[];
+}) {
+  const previousKeys = new Set(
+    normalizeTalentBlockedCompanies(args.previous).map(blockedCompanyKey)
+  );
+  const added = args.next.filter(
+    (name) => !previousKeys.has(blockedCompanyKey(name))
+  );
+  if (added.length === 0) return args.next;
+  try {
+    const companies = await resolvePostingAliasCompanies(args.admin, added);
+    return companies.length === 0
+      ? args.next
+      : normalizeTalentBlockedCompanies([...args.next, ...companies]);
+  } catch (error) {
+    console.error(
+      "[TalentSettings] Posting alias lookup failed; saved the blocked companies as typed",
+      {
+        error: error instanceof Error ? error.message : String(error),
+        userId: args.userId,
+      }
+    );
+    return args.next;
+  }
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -106,9 +147,14 @@ export async function POST(req: NextRequest) {
         existing?.profile_visibility ??
         DEFAULT_TALENT_PROFILE_VISIBILITY
     );
-    const blockedCompanies = normalizeTalentBlockedCompanies(
-      body.blockedCompanies ?? existing?.blocked_companies ?? []
-    );
+    const blockedCompanies = await withPostingAliasCompanies({
+      admin,
+      userId: user.id,
+      previous: existing?.blocked_companies,
+      next: normalizeTalentBlockedCompanies(
+        body.blockedCompanies ?? existing?.blocked_companies ?? []
+      ),
+    });
     const engagementTypes = normalizeTalentEngagementTypes(
       body.engagementTypes ?? existing?.engagement_types ?? []
     );

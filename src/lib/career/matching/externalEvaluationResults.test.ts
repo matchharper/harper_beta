@@ -671,4 +671,28 @@ test("external result reader uses real HTTP and Postgres for large, shared evalu
       assert.deepEqual([...first.evaluations, ...next.evaluations].map(e => e.id), result.evaluations.slice(0, 60).map(e => e.id));
     }
   );
+  await t.test(
+    "a company opportunity carries the company's real name, not the alias its postings carry outside",
+    async () => {
+      await db.exec(`
+        INSERT INTO company_workspace(company_workspace_id,company_name,published_name)
+          VALUES('${id(60)}','Northwind Labs','Seoul AI agent startup');
+        INSERT INTO talent_external_evaluations(id,talent_id,run_id,role_id,assessment,input_fingerprint,company_workspace_id)
+          VALUES('${id(40001)}','${id(1)}','${id(102)}',NULL,'{"fit":{"mutualFit":90,"candidateInterest":90,"companyInterest":90}}','company','${id(60)}');
+      `);
+      await db.query(
+        "UPDATE external_recommendation_runs SET evaluation_ids=$1::uuid[] WHERE id=$2",
+        [[id(40001)], id(102)]
+      );
+      try {
+        const result = await readExternalEvaluationResults(args);
+        assert.deepEqual(result.evaluations.map((e) => e.company?.company_name), ["Northwind Labs"]);
+        assert.doesNotMatch(formatCareerMatchingResult(result), /Seoul AI agent startup/);
+      } finally {
+        await db.exec(`DELETE FROM talent_external_evaluations WHERE id='${id(40001)}';
+          DELETE FROM company_workspace WHERE company_workspace_id='${id(60)}';`);
+        await setReferences(1001);
+      }
+    }
+  );
 });

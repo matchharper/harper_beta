@@ -673,3 +673,65 @@ for (const currentStage of ["offer", null]) {
     assert.equal(items[0].savedStage, currentStage);
   });
 }
+
+test("a company opportunity card names the company by its real name, not the alias its postings carry outside", async () => {
+  const { fetchTalentCompanyCardsByWorkspaceIds } = await import("./talentOpportunity");
+  const workspaceId = "00000000-0000-4000-8000-000000000101";
+  const admin = {
+    from(table: string) {
+      assert.equal(table, "company_workspace");
+      const query: any = {
+        select: () => query,
+        in: async () => ({
+          data: [{
+            company_workspace_id: workspaceId,
+            company_name: "Northwind Labs",
+            published_name: "Seoul AI agent startup",
+            homepage_url: "https://northwind.example",
+            company_db: { name: "Northwind Labs Inc." },
+          }],
+          error: null,
+        }),
+      };
+      return query;
+    },
+  } as any;
+  const [card] = await fetchTalentCompanyCardsByWorkspaceIds({ admin, companyWorkspaceIds: [workspaceId] });
+  assert.equal(card.companyName, "Northwind Labs");
+  assert.equal(card.title, "Northwind Labs");
+});
+
+test("Harper's recent-recommendation list names a company opportunity by its real name", async () => {
+  const { fetchRecentRecommendedOpportunitiesForPrompt } = await import("./talentOpportunity");
+  const rows = [{
+    id: "00000000-0000-4000-8000-000000000201",
+    created_at: "2026-12-10T00:00:00.000Z",
+    feedback: null,
+    feedback_reason: null,
+    role_id: null,
+    company_workspace_id: "00000000-0000-4000-8000-000000000101",
+    saved_stage: null,
+    fit_summary: null,
+    list_explanation: null,
+    target_company: {
+      company_name: "Northwind Labs",
+      published_name: "Seoul AI agent startup",
+      company_db: { name: null, employee_count_range: null },
+    },
+    company_role: null,
+  }];
+  const admin = {
+    from(table: string) {
+      const data = table === "talent_effective_opportunity_recommendations_v1" ? rows : [];
+      const query: any = {
+        select: () => query, eq: () => query, or: () => query, order: () => query, limit: () => query, in: () => query,
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve(resolve({ data, error: null, count: data.length })),
+      };
+      return query;
+    },
+  } as any;
+  const { items } = await fetchRecentRecommendedOpportunitiesForPrompt({ admin, userId: "00000000-0000-4000-8000-000000000001" });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].companyName, "Northwind Labs");
+  assert.doesNotMatch(formatRecentRecommendedOpportunitiesForPrompt(items), /Seoul AI agent startup/);
+});

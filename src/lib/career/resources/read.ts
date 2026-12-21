@@ -149,7 +149,8 @@ export async function readResource(
     databaseError(response.error);
     if (!response.data) return unavailable(ref);
     const row = record(response.data);
-    item.title = text(row.published_name) || text(row.company_name);
+    // The real name: Harper speaks with signed-up candidates, who see it; published_name is the alias used outside.
+    item.title = text(row.company_name) || text(row.published_name);
     item.body = text(row.company_description);
     item.facts = { website_url: row.homepage_url, linkedin_url: row.linkedin_url };
     item.ref = { ...ref, revision: fingerprint(row) };
