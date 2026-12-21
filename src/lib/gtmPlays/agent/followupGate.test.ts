@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { defaultChannelSettings } from "./channels";
 import {
+  followupQueueScope,
   FOLLOWUP_SHARE, followupQueueNote, followupReacted, followupRetiredNote, followupShareCap, followupShareLeft, summarizeFollowupQueue,
 } from "./followupGate";
 
@@ -53,4 +55,27 @@ test("the queue splits who gets a follow-up, who ends without one, and who waits
 test("the retired note names the mailbox", () => {
   assert.equal(followupRetiredNote("ashleykim@talentharper.com"), "첫 메일을 보낸 메일함(ashleykim@talentharper.com)이 은퇴해 후속 메일을 보내지 않았어요");
   assert.equal(followupRetiredNote(""), "첫 메일을 보낸 메일함(주소 없음)이 은퇴해 후속 메일을 보내지 않았어요");
+});
+
+test("보낼 대기열 (Shaun 12/21): only the lanes that are on, the customer Roles' lane with the DB channel, retired mailboxes", () => {
+  const channels = defaultChannelSettings();
+  for (const key of Object.keys(channels) as Array<keyof typeof channels>) channels[key] = { ...channels[key], enabled: false };
+  channels.job = { ...channels.job, enabled: true };
+  channels.request = { ...channels.request, enabled: true };
+  // 12/21: only the job and request channels on; the DB channel off, so the customer Roles cannot send either.
+  assert.deepEqual(followupQueueScope({ channels, senders: [] }), { lanes: ["job", "request"], retiredMailboxes: [] });
+  channels.db = { ...channels.db, enabled: true };
+  const scope = followupQueueScope({
+    channels,
+    senders: [
+      { email: " Ashley@MatchHarper.com ", retired: true },
+      { email: "ashley@talentharper.com", retired: false },
+      { email: "kim.ashley@talentharper.com" },
+    ],
+  });
+  assert.deepEqual(scope.lanes, ["job", "db", "request", "customer_role"]);
+  assert.deepEqual(scope.retiredMailboxes, ["ashley@matchharper.com"]);
+  // The company side's channel is never a candidate's lane.
+  channels.company_post = { ...channels.company_post, enabled: true };
+  assert.equal(followupQueueScope({ channels }).lanes.includes("company_post" as never), false);
 });
