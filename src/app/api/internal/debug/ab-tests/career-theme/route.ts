@@ -11,7 +11,10 @@ export async function GET(req: NextRequest) {
   try {
     await requireInternalApiUser(req);
     return NextResponse.json(
-      await fetchCareerThemeAb({ excludedEmails: req.nextUrl.searchParams.getAll("exclude") })
+      await fetchCareerThemeAb({
+        excludedEmails: req.nextUrl.searchParams.getAll("exclude"),
+        fromRound: Number(req.nextUrl.searchParams.get("fromRound")) || 1,
+      })
     );
   } catch (error) {
     return toInternalApiErrorResponse(error, "Failed to load the Career theme A/B");

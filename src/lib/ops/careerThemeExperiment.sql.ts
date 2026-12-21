@@ -2,11 +2,12 @@
 // account that reached the workspace in the test, with its half and when it first did each counted thing.
 //
 // $1 excluded email terms (text[]), $2 CAREER_THEME_AB_START, $3 / $4 SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE
-// (talentMetricsOverview.server.ts) for confirmed applications.
+// (talentMetricsOverview.server.ts) for confirmed applications, $5 the first round counted (CAREER_THEME_AB_ROUND).
 //
 // - Who is in it: accounts with career_theme_ab_exposure rows (the workspace logs one when it opens for them), made at
 //   or after the first such row anywhere. That first row is the deploy, so an account made between the planned start
-//   and the deploy, which saw theme A first, is left out. An account seen in both halves is left out.
+//   and the deploy, which saw theme A first, is left out. An account seen in both halves is left out. Counting from a
+//   later round reads only that round's rows, so it starts at that round's own deploy.
 // - Every counted thing is a fact both themes record the same way (no click log, which differs between the themes):
 //   visits (career_app_opened), chat turns, recommendation views and feedback, connection requests, confirmed
 //   applications. Each counts from the person's first exposure on.
@@ -30,6 +31,7 @@ exposures as materialized (
   from public.logs log
   where log.type = 'career_theme_ab_exposure'
     and log.created_at >= $2::timestamptz
+    and coalesce((log.meta_data ->> 'round')::int, 1) >= $5::int
     and log.user_id is not null
   group by log.user_id
 ),
