@@ -2,6 +2,18 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-21 저녁 Decisions 대체 모델을 jev-1.16으로 (웹 release #710, Worker `b70bf9a`, DB 변경 없음)
+
+사용자가 기본 Decisions 모델(`perplexity/pplx-decider-v1.3:free`)이 실패할 때 쓰는 대체 모델을 `gpt-6-luna`에서 OpenRouter `typesafe/jev-1.16`(입력 100만 토큰당 $0.021)으로 바꾸라고 했고, "이 부분만 커밋해서 배포해"라고 했다. 한도를 건 정기 실행 검색과 원티드 연차 추정은 따로 `pplx-decider-flash-v1.2`로 넘어가며 그대로다.
+
+- **바꾸기 전**: 12/14~12/21 외부 공고 채점 행(`talent_external_evaluations.input_snapshot.evaluator`) 3% 표본 약 2.76만 행에서 pplx 96.3%, gpt-6-luna 2.0%, flash 1.7%. 대체는 몰려 일어난다(12/17 21:07 UTC 한 실행 344개 전부 luna).
+- **웹**: #709를 `dev`에 머지하고 release #710을 머지해(`b717a526`) 운영 Production 배포가 18:23 KST에 Ready였고, `matchharper.com`이 그 커밋을 서비스한다. #708(문서)이 함께 나갔다.
+- **Worker**: #82를 `main`에 머지해(`b70bf9a`) release를 만들고 `opportunity-current`를 바꿔 scheduler만 재시작했다. `decisions_api`를 불러오는 company-first scheduler·worker와 external-sourcing worker는 진행 중 작업 0건을 확인하고 `release.conf`를 옮겨 하나씩 재시작했다. 메일 답장·Slack Worker, found-items-expiry, role-start-refresh(12/18부터 실패 상태, 별개)는 이 모듈을 쓰지 않아 그대로 뒀다. 서버 기록은 `deployment-records/20261221/worker-b70bf9a/`.
+- **확인한 것**: 12/17 luna가 채점한 실제 묶음 10개를 pplx는 429로 막고 다시 보내 jev-1.16이 10/10 답했고 형식도 읽혔다(묶음당 $0.00024, OpenRouter가 비용을 보고). 같은 10개에서 pplx와의 상관은 jev 0.91~0.95, luna 0.38~0.56. 전환 뒤 Worker 서비스 모두 새 release로 active, 재시작 0회, Career 탐색 18건 완료·실패 0.
+- **확인하지 못한 것**: 배포 뒤 아직 pplx가 실패하지 않아 운영에서 jev가 답한 기록은 없다. 생기면 `llm_logs`의 `source='career_tool'`, `model like 'typesafe/jev-1.16%'`로 보인다.
+- **Notion**: 관련 동작을 적은 페이지가 없어 고치지 않았다.
+- **되돌리기**: 웹은 Vercel에서 `65b7355e`(release #707)로, Worker는 `opportunity-current`와 세 서비스의 `release.conf.bak-20261221`을 `950bc11`로 되돌린다.
+
 ## 2026-12-21 오후 GTM #5 보낼 대기열이 실제로 나갈 메일만 셈 (웹 release #707, DB 변경 없음)
 
 사용자(Shaun)가 원인과 검토한 해결책을 보고 "구현하고 오늘 배포까지 하자"고 했다. 사건은 matchharper/harper_incidents#186이다.
