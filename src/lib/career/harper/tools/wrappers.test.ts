@@ -95,16 +95,19 @@ test("message in a background run saves the form and emails the body", async () 
     form_items: [
       { label: "Expected salary", type: "text", value: "1억", required: true },
       { label: "Visa", type: "select", options: ["Yes", "No"] },
+      { id: "apply_postings", label: "Postings", type: "multiselect", options: [`role:${ROLE}`], value: [`role:${ROLE}`] },
     ],
     form_approve: "Send",
     related: [ROLE],
-  }, { background: true, tables: { company_roles: [{ role_id: ROLE }] }, responses: { suggest_form: () => ({ ok: true, formId: 12, revision: 1, modelOutput: "Saved" }) } });
+  }, { background: true, tables: { company_roles: [{ role_id: ROLE, name: "ML Engineer", company_workspace: { company_name: "Acme" } }] }, responses: { suggest_form: () => ({ ok: true, formId: 12, revision: 1, modelOutput: "Saved" }) } });
   assert.deepEqual(calls, [
     { name: "suggest_form", input: { action: "create", form: {
       kind: "form", title: "Application",
       items: [
         { id: "item_1", label: "Expected salary", type: "text", content: { value: "1억" }, required: true },
         { id: "item_2", label: "Visa", type: "select", content: { options: [{ id: "Yes", label: "Yes" }, { id: "No", label: "No" }] } },
+        // Written the way results print a role, saved as its ID with its name.
+        { id: "apply_postings", label: "Postings", type: "multiselect", content: { value: [ROLE], options: [{ id: ROLE, label: "ML Engineer · Acme" }] } },
       ],
       positive: { id: "approve", label: "Send", message: "Send" },
       relatedRefs: [{ type: "role", id: ROLE }],

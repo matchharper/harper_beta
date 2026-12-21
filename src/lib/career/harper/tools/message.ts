@@ -3,7 +3,7 @@ import type { HarperChannel } from "@/lib/career/harper/types";
 import { parseCareerForm } from "@/lib/career/forms/schema";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
-  ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, printedRef, readRows,
+  ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, printedRef, readRows, roleRef,
   record, resolveDocument, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 
@@ -30,8 +30,12 @@ export async function relatedRef(context: HarperToolContext, written: string) {
   throw new HarperToolInputError(`related: "${value}" is not a role, opportunity, document, browser session or work of this person.`);
 }
 
-/** An option that is a role ID keeps it as its id and shows the role (code reads the chosen role IDs, e.g. apply_postings). */
-async function formOptions(context: HarperToolContext, options: string[]) {
+/**
+ * An option that is a role ID keeps the ID alone as its id, also when written the way results print it (role:<id>),
+ * and shows the role (code reads the chosen role IDs, e.g. apply_postings).
+ */
+async function formOptions(context: HarperToolContext, written: string[]) {
+  const options = written.map(roleRef);
   const roleIds = options.filter(option => UUID.test(option));
   const roles = roleIds.length
     ? await readRows(table(context, "company_roles").select("role_id,name,company_workspace:company_workspace(company_name)").in("role_id", roleIds))
@@ -47,7 +51,12 @@ async function formItem(context: HarperToolContext, raw: unknown, index: number)
   const label = text(item.label) ?? "";
   const value = item.value;
   let content: Row = value === undefined ? {} : { value };
-  if (type === "select" || type === "multiselect") content = { ...content, options: await formOptions(context, strings(item.options)) };
+  if (type === "select" || type === "multiselect") {
+    // What is chosen names the options' own ids.
+    const chosen = (v: unknown) => typeof v === "string" ? roleRef(v) : v;
+    content = { ...(value === undefined ? {} : { value: Array.isArray(value) ? value.map(chosen) : chosen(value) }),
+      options: await formOptions(context, strings(item.options)) };
+  }
   if (type === "change") content = { originalText: text(item.before) ?? "", suggestedText: typeof value === "string" ? value : "", ...(text(item.description) ? { reason: text(item.description) } : {}) };
   if (type === "document" && typeof value === "string") {
     const { documentId, revision } = await resolveDocument(context, value);
