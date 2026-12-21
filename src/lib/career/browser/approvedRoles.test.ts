@@ -40,3 +40,15 @@ test("a later answer tied to the alternative chooses it; a chat message or an an
   assert.deepEqual(rolesNotChosen([role(9)], [{ payload: answer(reviewForm(53, role(1)), { answer: "" }) }]), []);
   assert.deepEqual(rolesNotChosen([role(9)], []), []);
 });
+
+test("#170: a role written the way results print it (role:<id>) is the same posting on the form and in the submission", () => {
+  // 12/5-12/7: the postings list kept the options as written ("role:<id>") while the submission named the bare ID.
+  const start = startForm(61, [`role:${role(1)}`, `role:${role(2)}`]);
+  const authorization = [{ payload: answer(start, { apply_postings: [`role:${role(1)}`], submit_scope: "submit" }) }];
+  assert.deepEqual(rolesNotChosen([role(1)], authorization), []);
+  assert.deepEqual(rolesNotChosen([`role:${role(1)}`], authorization), []);
+  assert.deepEqual(rolesNotChosen([role(2)], authorization), [role(2)], "a posting the person unselected stays unchosen");
+  const bare = [{ payload: answer(startForm(62, [role(1)]), { apply_postings: [role(1)] }) }];
+  assert.deepEqual(rolesNotChosen([`role:${role(1)}`], bare), []);
+  assert.deepEqual(rolesNotChosen([`role:${role(9)}`], bare), [`role:${role(9)}`]);
+});
