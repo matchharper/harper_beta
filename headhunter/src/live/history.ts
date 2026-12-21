@@ -22,15 +22,17 @@ export async function careerAccount(emails: string[]) {
 }
 
 // A "stop writing to me" given to any Harper service counts for this one too: the mail comes
-// from the same sender.
+// from the same sender. On Career that is the paused or cancelled default periodic run, the one
+// switch for Harper writing first (12/17; src/lib/career/schedules/server.ts periodicContactOffSql).
+// A failed read throws, so nothing is sent on an unknown answer.
 export async function optedOut(emails: string[]): Promise<{ at: string; reason: string } | null> {
   if (!emails.length) return null;
   const rows = await readPeopleData((q) =>
     q(
       `select at, reason from (
-         select s.career_email_unsubscribed_at as at, 'unsubscribed from Harper Career mail' as reason
-           from public.talent_setting s join public.talent_users u on u.user_id = s.user_id
-          where lower(u.email) = any($1::text[]) and s.career_email_unsubscribed_at is not null
+         select r.updated_at as at, 'stopped Harper Career from writing first' as reason
+           from public.talent_agent_schedules r join public.talent_users u on u.user_id = r.talent_id
+          where lower(u.email) = any($1::text[]) and r.schedule_key = 'career_check_in' and r.status in ('paused', 'cancelled')
          union all
          select unsubscribed_at, 'unsubscribed from Harper outreach mail' from public.gtm_mails
           where lower(to_email) = any($1::text[]) and unsubscribed_at is not null
@@ -40,7 +42,7 @@ export async function optedOut(emails: string[]): Promise<{ at: string; reason: 
        ) x order by at limit 1`,
       [lower(emails)],
     ),
-  ).catch(() => []);
+  );
   return rows[0] ? { at: new Date(rows[0].at).toISOString(), reason: rows[0].reason } : null;
 }
 
