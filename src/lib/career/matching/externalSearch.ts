@@ -945,7 +945,7 @@ async function executeCareerMatchingSearch(
               ),
               batch.map((b) => b.card.roleId),
               signal,
-              // A limited search falls back to the cheaper decider instead of gpt-6-luna (2026-12-11).
+              // A limited search falls back to the cheaper flash decider instead of the default fallback (2026-12-11).
               { level: true, model: decisionsModel, ...(scoreLimit ? { fallbackModel: PPLX_DECIDER_FLASH_MODEL } : {}) }
             );
           } catch (error) {

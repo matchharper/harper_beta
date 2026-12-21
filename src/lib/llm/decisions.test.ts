@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_FLASH_MODEL, PPLX_DECIDER_MODEL, sendDecisions } from "./decisions";
+import { DECISIONS_FALLBACK_MODEL, PPLX_DECIDER_FLASH_MODEL, PPLX_DECIDER_MODEL, sendDecisions } from "./decisions";
 
 // These tests cover the code's own models, not the unit-test preload's OpenAI-shaped stand-in.
 delete (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
@@ -41,32 +41,34 @@ test("default pplx answers are read in OpenAI's shape", async () => {
     ]);
   });
 
-test("a failed pplx call is sent once to gpt-6-luna in OpenAI's shape with its own key", async () => {
-    const sent: Array<{ url: string; auth: string; body: any }> = [];
+test("a failed pplx call is sent once to the jev fallback in OpenRouter's shape", async () => {
+    const sent: Array<{ url: string; body: any }> = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
       fetch: async (url, init) => {
-        sent.push({ url: String(url), auth: String((init?.headers as Record<string, string>).Authorization), body: JSON.parse(String(init?.body)) });
-        return sent.length === 1 ? new Response("rate limited", { status: 429 }) : Response.json({ model: OPENAI_DECISIONS_MODEL, answers: [] });
+        sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return sent.length === 1 ? new Response("rate limited", { status: 429 })
+          : Response.json({ model: DECISIONS_FALLBACK_MODEL, answers: { fits: { type: "noul", noul: 0.3 } } });
       },
     });
-    assert.deepEqual(sent.map((item) => item.url), ["https://openrouter.ai/api/alpha/decisions", "https://api.openai.com/v1/decisions"]);
-    assert.equal(sent[1].body.model, OPENAI_DECISIONS_MODEL);
-    assert.deepEqual(sent[1].body.input, request.input);
+    assert.deepEqual(sent.map((item) => item.url), ["https://openrouter.ai/api/alpha/decisions", "https://openrouter.ai/api/alpha/decisions"]);
+    assert.equal(sent[1].body.model, "typesafe/jev-1.16");
+    assert.equal(sent[1].body.state.evidence, "Judge.\n\nEvidence.");
     assert.equal(response.status, 200);
-    assert.equal(call.model, OPENAI_DECISIONS_MODEL);
+    assert.equal(call.model, DECISIONS_FALLBACK_MODEL);
+    assert.deepEqual(call.readAnswers(await response.json()).answers, [{ name: "fits", type: "predicate", probability: 0.3 }]);
   });
 
 test("a model chosen for one call goes first, and is not sent twice when it is the fallback", async () => {
     const sent: string[] = [];
     const { response, call } = await sendDecisions(request, {
       timeoutMs: 1_000,
-      model: OPENAI_DECISIONS_MODEL,
+      model: DECISIONS_FALLBACK_MODEL,
       fetch: async (url) => (sent.push(String(url)), new Response("down", { status: 503 })),
     });
-    assert.deepEqual(sent, ["https://api.openai.com/v1/decisions"]);
+    assert.deepEqual(sent, ["https://openrouter.ai/api/alpha/decisions"]);
     assert.equal(response.status, 503);
-    assert.equal(call.model, OPENAI_DECISIONS_MODEL);
+    assert.equal(call.model, DECISIONS_FALLBACK_MODEL);
   });
 
 test("a call that names its own fallback uses it instead of the configured one", async () => {
@@ -92,10 +94,10 @@ test("a network failure falls back; a call whose fallback is its primary returns
       timeoutMs: 1_000,
       fetch: async () => {
         if (++calls === 1) throw new TypeError("fetch failed");
-        return Response.json({ answers: [] });
+        return Response.json({ answers: {} });
       },
     });
-    assert.equal(call.model, OPENAI_DECISIONS_MODEL);
+    assert.equal(call.model, DECISIONS_FALLBACK_MODEL);
   }
   {
     let calls = 0;
