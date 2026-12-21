@@ -14,7 +14,8 @@ import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
-import { SEND_ERROR_PREFIX } from "./tickRules";
+import { FOLLOWUP_MAX_LATE_DAYS, SEND_ERROR_PREFIX } from "./tickRules";
+import type { FollowupQueueScope } from "./followupGate";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import { hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
 import type { BudgetPlan } from "./budget";
@@ -817,16 +818,27 @@ export async function interestMailsDue(freshMinutes: number): Promise<boolean> {
 }
 
 /** Written mails waiting to go out (test people left out: their mails do not count on the cap). */
-export async function countAgentSendQueue(days: number): Promise<{ all: number; dated: number }> {
+export async function countAgentSendQueue(days: number, scope: FollowupQueueScope): Promise<{ all: number; dated: number }> {
   const [row] = await gtmRead((sql) => sql<Array<{ all: number; dated: number }>>`
-    select count(*)::int as all, count(*) filter (where signal_at is not null or status = 'sent')::int as dated
-    from public.gtm_agent_people
-    where not is_test and (
+    select count(*)::int as all, count(*) filter (where p.signal_at is not null or p.status = 'sent')::int as dated
+    from public.gtm_agent_people p
+    where not p.is_test and ${laneSql(sql, "p")} = any(${scope.lanes}::text[]) and (
       -- A job-page request's first mail never waits in the queue (agent/request.server.ts); the customer Roles' first
-      -- mails have their own (agent/customerRoles.ts customerRoleRoom).
-      (status = 'approved' and method <> 'request' and search_group is distinct from ${CUSTOMER_ROLE_GROUP})
-      -- The follow-ups due within the same days take the same cap (Shaun 11/23: written mails must still fit).
-      or (status = 'sent' and followup_mail_id is null and followup_due_at <= now() + make_interval(days => ${days}::int)))
+      -- mails have their own (agent/customerRoles.ts customerRoleRoom). A written mail of a lane that is off does not go.
+      (p.status = 'approved' and p.method <> 'request' and p.search_group is distinct from ${CUSTOMER_ROLE_GROUP})
+      -- The follow-ups due within the same days take the same cap (Shaun 11/23: written mails must still fit), only the
+      -- ones the follow-up step would send (agent/followupGate.ts followupQueueScope, Shaun 12/21; run.server.ts
+      -- followUps ends the rest without a mail).
+      or (p.status = 'sent' and p.followup_mail_id is null
+        and p.followup_due_at <= now() + make_interval(days => ${days}::int)
+        and p.followup_due_at >= now() - make_interval(days => ${FOLLOWUP_MAX_LATE_DAYS}::int)
+        and not (p.events @> '[{"kind":"followup_sent"}]'::jsonb)
+        and (p.replied_at is not null or p.events @> '[{"kind":"clicked"}]'::jsonb
+          or (p.method <> 'request' and exists (
+            select 1 from public.gtm_mails m where m.id = p.mail_id and m.first_opened_at is not null)))
+        and not exists (
+          select 1 from public.gtm_mails m where m.id = p.mail_id
+            and lower(btrim(m.from_email)) = any(${scope.retiredMailboxes}::text[]))))
   `);
   return { all: Number(row?.all ?? 0), dated: Number(row?.dated ?? 0) };
 }

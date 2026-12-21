@@ -12,7 +12,7 @@ import {
   type FollowupFound,
 } from "./followup";
 import { followupThreadHumanOwned, searchFollowupEvents, searchFollowupPostings } from "./followup.server";
-import { FOLLOWUP_NO_REACTION_NOTE, followupReacted, followupRetiredNote } from "./followupGate";
+import { FOLLOWUP_NO_REACTION_NOTE, followupQueueScope, followupReacted, followupRetiredNote } from "./followupGate";
 import {
   EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD_BY_EFFORT, LOOKUP_MIN_SIGNAL_SCORE, emailLookupEffort, emailLookupEstimateUsd,
   emptyLookup, lookupAllowance, lookupTimedOut,
@@ -1470,6 +1470,8 @@ async function followUps(
   // The ones that end without a mail go first, whatever the hour (no follow-up after a follow-up, one too late, a request
   // that was never clicked, H: no reaction to the first mail or its mailbox retired): they never take a place in
   // today's cap.
+  // The work tick's queue counts only the ones this does not end (store.server.ts countAgentSendQueue, Shaun 12/21):
+  // change both together.
   const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now) || row.request_held
     || !row.reacted || retiredFrom(row.id);
   // Planned (and so kept room for in today's cap) only while its mailbox can send it today, at most that mailbox's room,
@@ -2202,9 +2204,13 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     const idle = restDay || off || firstOff;
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
-    // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
-    const otherFirstMails = Math.min(agentDayCap(settings), firstRoom) - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
-    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
+    // Only what the send step would really send counts (agent/followupGate.ts followupQueueScope, Shaun 12/21).
+    // While 고객사 공고 아웃리치 can send (it is on and so is the DB channel its people come from, pullCustomerRoles), its
+    // first mails take their daily max of the cap: the others' queue is sized to the rest.
+    const customerRoom = customerRolesOn(settings.signals.customerRoles) && settings.channels.db.enabled
+      ? settings.signals.customerRoles.dailyMax : 0;
+    const otherFirstMails = Math.min(agentDayCap(settings), firstRoom) - customerRoom;
+    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS, followupQueueScope(settings)), Math.max(0, otherFirstMails));
     const queueFull = !idle && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");
     // 링크드인 최신 글's pass, when due, runs beside the people (Shaun 12/2: it waited until nobody was left to handle,
