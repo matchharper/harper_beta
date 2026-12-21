@@ -2,7 +2,7 @@ import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   HarperToolInputError, UUID, bool, harperToolDeps, int, legacy, list, oneOf, owner, params, readRows,
-  resolveDocument, splitRevision, str, strings, table, text,
+  resolveDocument, roleRef, splitRevision, str, strings, table, text,
 } from "./shared";
 
 export const TEST_ACCOUNT_REFUSAL = "This is a Harper test account, so nothing was sent, submitted or scheduled outside Harper.";
@@ -42,7 +42,8 @@ export async function browserInput(input: Record<string, unknown>, context: Harp
   const action = text(input.action);
   if (!action) throw new HarperToolInputError("action is needed.");
   const session = text(input.session);
-  const roles = strings(input.roles);
+  // The printed form (role:<id>) other tools take names the same role.
+  const roles = strings(input.roles).map(roleRef);
   const read = action === "read" && session ? await operationKind(context, session) : undefined;
   return {
     action,

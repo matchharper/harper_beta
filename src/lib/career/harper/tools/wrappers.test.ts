@@ -56,6 +56,9 @@ test("browser maps sessions, roles, attachments, key and the summary-link overri
   };
   const prepare = await run("browser", { action: "run", task: "Read the form", roles: [ROLE], url: "https://jobs.example/ml" }, { tables });
   assert.deepEqual(prepare.calls[0], { name: "use_browser", input: { action: "run", task: "Read the form", url: "https://jobs.example/ml", role_refs: [ROLE] } });
+  // The printed form other tools take (role:<id>) names the same role.
+  const printed = await run("browser", { action: "run", task: "Read the form", roles: [`role:${ROLE}`] }, { tables });
+  assert.deepEqual(printed.calls[0].input.role_refs, [ROLE]);
   const submit = await run("browser", {
     action: "run", session: id("5"), submit: true, task: "Submit", roles: [ROLE], key: `apply:${ROLE}`, attachments: [`${DOC}@3`, SNAP], summary_link: true,
   }, { tables });
@@ -92,16 +95,19 @@ test("message in a background run saves the form and emails the body", async () 
     form_items: [
       { label: "Expected salary", type: "text", value: "1억", required: true },
       { label: "Visa", type: "select", options: ["Yes", "No"] },
+      { id: "apply_postings", label: "Postings", type: "multiselect", options: [`role:${ROLE}`], value: [`role:${ROLE}`] },
     ],
     form_approve: "Send",
     related: [ROLE],
-  }, { background: true, tables: { company_roles: [{ role_id: ROLE }] }, responses: { suggest_form: () => ({ ok: true, formId: 12, revision: 1, modelOutput: "Saved" }) } });
+  }, { background: true, tables: { company_roles: [{ role_id: ROLE, name: "ML Engineer", company_workspace: { company_name: "Acme" } }] }, responses: { suggest_form: () => ({ ok: true, formId: 12, revision: 1, modelOutput: "Saved" }) } });
   assert.deepEqual(calls, [
     { name: "suggest_form", input: { action: "create", form: {
       kind: "form", title: "Application",
       items: [
         { id: "item_1", label: "Expected salary", type: "text", content: { value: "1억" }, required: true },
         { id: "item_2", label: "Visa", type: "select", content: { options: [{ id: "Yes", label: "Yes" }, { id: "No", label: "No" }] } },
+        // Written the way results print a role, saved as its ID with its name.
+        { id: "apply_postings", label: "Postings", type: "multiselect", content: { value: [ROLE], options: [{ id: ROLE, label: "ML Engineer · Acme" }] } },
       ],
       positive: { id: "approve", label: "Send", message: "Send" },
       relatedRefs: [{ type: "role", id: ROLE }],
@@ -418,6 +424,14 @@ test("get_role_context reads numbers, IDs and posting URLs, and looks nothing up
   const named = await run("get_role_context", { roles: ["Toss ML Engineer"] });
   assert.deepEqual(named.calls, []);
   assert.match(String(named.result.modelOutput), /not a role ID, option number or posting URL/);
+
+  // A recommendation's ID no role answers reads the role it recommends.
+  const recommended = await run("get_role_context", { roles: [REC, ROLE2] }, {
+    tables: { talent_opportunity_recommendation: [{ id: REC, talent_id: USER, role_id: ROLE }] },
+    responses: { get_role_context: input => ({ missingRoleIds: input.roleIds.filter((roleId: string) => roleId === REC), modelOutput: "Role details" }) },
+  });
+  assert.deepEqual(recommended.calls.map(call => call.input.roleIds), [[REC, ROLE2], [ROLE, ROLE2]]);
+  assert.match(String(recommended.result.modelOutput), new RegExp(`${REC} is a recommendation; its role is role:${ROLE}`));
 });
 
 test("search_opportunities builds today's plan from flat arguments and the goal's search", async () => {

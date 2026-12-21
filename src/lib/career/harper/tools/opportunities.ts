@@ -29,7 +29,21 @@ export async function executeRoleContext(input: Record<string, unknown>, context
     } else notes.push(`"${value}": not a role ID, option number or posting URL.`);
   }
   if (!ids.length) return { ok: false, modelOutput: notes.join("\n") };
-  const result = await legacy("get_role_context", { roleIds: [...new Set(ids)], jd: input.full === true ? "full" : "summary" }, context);
+  const read = (roleIds: Array<string | number>) =>
+    legacy("get_role_context", { roleIds: [...new Set(roleIds)], jd: input.full === true ? "full" : "summary" }, context);
+  let result = await read(ids);
+  // A recommendation's ID names the role it recommends, as upsert_opportunities takes it: read that role. Looked up only
+  // for IDs no role answered, so an ordinary read waits on nothing more.
+  const missing = strings(result.missingRoleIds).filter(id => UUID.test(id));
+  if (missing.length) {
+    const recommended = await readRows(table(context, "talent_opportunity_recommendation").select("id,role_id")
+      .eq("talent_id", owner(context).userId).in("id", missing));
+    const roleOf = new Map(recommended.flatMap(row => text(row.role_id) ? [[String(row.id), String(row.role_id)] as const] : []));
+    if (roleOf.size) {
+      result = await read(ids.map(id => roleOf.get(String(id)) ?? id));
+      notes.push(...[...roleOf].map(([id, roleId]) => `${id} is a recommendation; its role is role:${roleId}.`));
+    }
+  }
   return notes.length ? { ...result, modelOutput: [notes.join("\n"), modelText(result)].filter(Boolean).join("\n\n") } : result;
 }
 

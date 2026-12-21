@@ -121,3 +121,11 @@ test("an approval given while they were signing in is told with the browser they
   // Without the time of the answer it cannot be ordered against the runs, so nothing is told.
   assert.equal(unusedApprovalForRole(ROLE, [row(105, form)], [{ ...approved, at: undefined }], []), null);
 });
+
+test("a posting a form lists as role:<id> shares that form's answers", () => {
+  const form = confirmation(1, { relatedRefs: [{ type: "role", id: OTHER }], items: [
+    { id: "apply_postings", label: "Postings", type: "multiselect", content: { options: [{ id: `role:${ROLE}`, label: "A" }], value: [`role:${ROLE}`] } },
+    { id: "email", label: "Email", type: "text", content: { value: "me@example.com" } },
+  ] });
+  assert.match(approvedAnswersForRole(ROLE, [row(105, form)], [], [])!.text, /- Email: me@example\.com/);
+});
