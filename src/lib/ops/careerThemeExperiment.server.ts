@@ -10,7 +10,11 @@ import {
 } from "@/lib/ops/talentMetricsOverview.server";
 import { listTestTalentAccountEmails } from "@/lib/testAccounts";
 
-export async function fetchCareerThemeAb(args: { excludedEmails?: readonly string[] }): Promise<CareerThemeAbResponse> {
+export async function fetchCareerThemeAb(args: {
+  excludedEmails?: readonly string[];
+  /** Count only people who signed up from this round on (CAREER_THEME_AB_ROUND); 1 is everyone. */
+  fromRound: number;
+}): Promise<CareerThemeAbResponse> {
   // Test accounts never count as talents.
   const excludedEmails = Array.from(
     new Set(
@@ -24,6 +28,7 @@ export async function fetchCareerThemeAb(args: { excludedEmails?: readonly strin
     CAREER_THEME_AB_START,
     SUBMITTED_SENTENCE,
     NOT_SUBMITTED_SENTENCE,
+    args.fromRound,
   ]);
   return buildCareerThemeAb(rows);
 }

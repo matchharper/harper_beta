@@ -145,6 +145,14 @@ export default function CompanyJobsList({
               item.titleSimilarity !== null)
         )
         .slice(0, previewLimit);
+  // The list leaves out the usual 정규직·사무실 근무, so the column often has nothing to show.
+  const workTypes = new Map(
+    visibleItems.map((item) => [
+      item.opportunity.roleId,
+      getMetaItems(item.opportunity, t, { inList: true }).join(" · "),
+    ])
+  );
+  const showWorkType = Array.from(workTypes.values()).some(Boolean);
   const jobsSkeleton = bare ? (
     <OpportunityRowsSkeleton count={previewLimit} />
   ) : (
@@ -183,7 +191,7 @@ export default function CompanyJobsList({
           <div className="min-w-0 overflow-x-auto">
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
-                <tr className="text-left text-[12px] text-neutral-soft">
+                <tr className="whitespace-nowrap text-left text-[12px] text-neutral-soft">
                   {/* The title takes every width the other columns leave. */}
                   <th className="w-full py-2 pr-3 font-normal">
                     {t("career.company.jobs.column_role", "직무")}
@@ -191,9 +199,11 @@ export default function CompanyJobsList({
                   <th className="hidden py-2 pr-3 font-normal sm:table-cell">
                     {t("career.company.jobs.column_location", "위치")}
                   </th>
-                  <th className="hidden py-2 pr-3 font-normal md:table-cell">
-                    {t("career.company.jobs.column_type", "근무 형태")}
-                  </th>
+                  {showWorkType ? (
+                    <th className="hidden py-2 pr-3 font-normal md:table-cell">
+                      {t("career.company.jobs.column_type", "근무 형태")}
+                    </th>
+                  ) : null}
                   <th className="py-2 text-right font-normal">
                     {t("career.company.jobs.column_posted", "올라온 날")}
                   </th>
@@ -249,9 +259,11 @@ export default function CompanyJobsList({
                           {location}
                         </span>
                       </td>
-                      <td className="hidden whitespace-nowrap py-2.5 pr-3 text-neutral-muted md:table-cell">
-                        {getMetaItems(opportunity, t, { inList: true }).join(" · ")}
-                      </td>
+                      {showWorkType ? (
+                        <td className="hidden whitespace-nowrap py-2.5 pr-3 text-neutral-muted md:table-cell">
+                          {workTypes.get(opportunity.roleId)}
+                        </td>
+                      ) : null}
                       <td className="whitespace-nowrap py-2.5 text-right tabular-nums text-neutral-muted">
                         {formatOpportunityPostingDate(
                           opportunity.postedAt,

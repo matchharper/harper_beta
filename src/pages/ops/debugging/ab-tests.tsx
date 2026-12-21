@@ -26,7 +26,7 @@ import {
 import { Text } from "@/components/ui/text";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useOpsAbTests } from "@/hooks/ops/useOpsAbTests";
-import { CareerThemeAbCard } from "@/components/ops/debugging/CareerThemeAbCard";
+import { CareerThemeAbCards } from "@/components/ops/debugging/CareerThemeAbCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OPS_AB_TESTS } from "@/lib/ops/abTests";
 import type {
@@ -694,7 +694,7 @@ export default function OpsAbTestsPage() {
       tab="abTests"
     >
       <div className="space-y-3">
-        <CareerThemeAbCard canFetch={canFetch} excludedEmails={excludedEmails} />
+        <CareerThemeAbCards canFetch={canFetch} excludedEmails={excludedEmails} />
         {OPS_AB_TESTS.map((item) => (
           <LazyExperimentCard
             key={item.key}

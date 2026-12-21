@@ -132,6 +132,15 @@ export async function documentInput(input: Record<string, unknown>, context: Har
   });
 }
 
+/**
+ * The fields the executor accepts for resume content (resumes/schema.ts, unknown fields are refused). With only
+ * "object" here the model guessed profile names such as school and degree (12 refusals on 2026-12-19).
+ */
+const RESUME_CONTENT = {
+  type: "object",
+  description: "Resume content: language (ko or en) and basics (name; email, phone, location, links as [{label, url}]) are required. Entries in experience, education, projects, extracurricular: title (required), organization, location, period, description, bullets, url. skills: [{title, items}]. additional_sections: [{title, entries}]. No other fields.",
+};
+
 // --- update_settings -----------------------------------------------------------------
 /**
  * What the person sets in words: the language Harper uses, whether companies may see their profile, and the companies
@@ -197,7 +206,7 @@ export const PROFILE_TOOLS: HarperToolDefinition[] = [
       description: { type: ["string", "null"] },
       markdown: str(),
       edits: list(undefined, objectItems({ old: str(), new: str() }, ["old", "new"])),
-      content: { type: "object" },
+      content: RESUME_CONTENT,
       changes: list(undefined, { type: "object" }),
       built_from: list("Source document IDs."),
       public: bool(), primary: bool(), deleted: bool(),

@@ -429,12 +429,12 @@ async function waitForEntry(fetchWithAuth: FetchWithAuth, conversationId: string
 
 /**
  * Where the card goes after it (12/10): Career chat, where Harper's first message asks to approve the application.
- * On a PC the opportunities panel beside the chat opens on 새 기회, which holds what the card saved; on a phone the
- * chat comes first and the opportunities are one swipe away.
+ * On a PC the opportunities panel beside the chat opens on 새 기회, which holds what the card saved (`start=chat`: theme B
+ * would otherwise open the panel alone); on a phone the chat comes first and the opportunities are one swipe away.
  */
 export function oneScreenCareerHref() {
   const phone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
-  return phone ? "/career?start=chat" : "/career/history?historyTab=new";
+  return phone ? "/career?start=chat" : "/career/history?historyTab=new&start=chat";
 }
 
 /** A member's card (12/8 design B1–B4): signed up already, and for a 1:1 posting whether they already applied. */

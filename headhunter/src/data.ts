@@ -219,8 +219,10 @@ export async function lookupEmail(profile: string): Promise<{ email: string; car
     const rows = await q(
       `select email, false as career from public.candid where linkedin_url = any($1::text[]) and email is not null and email not in ('', '[]')
        union all
-       select u.email, true as career from public.talent_users u left join public.talent_setting s on s.user_id = u.user_id
-        where u.deleted_at is null and u.email is not null and s.career_email_unsubscribed_at is null
+       select u.email, true as career from public.talent_users u
+        where u.deleted_at is null and u.email is not null
+          and not exists (select 1 from public.talent_agent_schedules r where r.talent_id = u.user_id
+                           and r.schedule_key = 'career_check_in' and r.status in ('paused', 'cancelled'))
           and not exists (select 1 from public.talent_test_accounts t where t.user_id = u.user_id)
           and exists (select 1 from unnest(u.resume_links) l where lower(l) ~ any($2::text[]))`,
       [links, handlePattern(handle)],
