@@ -319,7 +319,8 @@ const KINDS: Record<string, string> = {
   contract: "contract work", part_time: "part-time work", freelance: "freelance project", advisory: "advising", internship: "internship",
 };
 const PERIODS: Record<string, string> = { hour: "an hour", day: "a day", week: "a week", month: "a month", year: "a year", project: "for the project" };
-const SLOTS: Record<string, string> = { weekend: "weekends", weekday_evening: "weekday evenings", weekday_day: "weekdays in working hours" };
+// `full_time`: the board marks it as full-time hours (a contract worked like a job for its length), so not something done beside a job.
+const SLOTS: Record<string, string> = { weekend: "weekends", weekday_evening: "weekday evenings", weekday_day: "weekdays in working hours", full_time: "full-time hours for its length" };
 
 const amount = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 

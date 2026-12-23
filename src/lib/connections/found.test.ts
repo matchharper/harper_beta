@@ -118,6 +118,8 @@ test("the file states what the post states, and says so where it states nothing"
   assert.match(text, /- Posted 2026-12-20 · closes 2027-01-05\n/);
   assert.match(text, /They apply on Mercor themselves, through the link\. Harper cannot apply or write for them there\./);
   assert.doesNotMatch(text, /T\d\d:\d\d|Z\b/);
+  // An on-site contract a board marks as full-time is told as such: Harper must not offer it as something to do beside a job.
+  assert.match(renderFound(work({ kind: "contract", workMode: "onsite", hoursPerWeek: null, timeSlots: ["full_time"], duration: "12개월" })), /- Time: full-time hours for its length · 12개월\n/);
   const bare = renderFound(work({ pay: null, hoursPerWeek: null, timeSlots: [], duration: null, countries: [], worldwide: null, workMode: null, deadline: null, openEnded: null, postedAt: null, respond: "interest", platform: null, bodyKept: false, must: [], summary: null }));
   assert.match(bare, /- Pay: no amount is stated in the post\n- Time: not stated\n- Where: which countries it is open to is not stated\n- Posting date not stated · no closing date is stated\n/);
   assert.match(bare, /Nothing goes out until they say they want it to\./);
