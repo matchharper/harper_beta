@@ -224,10 +224,12 @@ test("72-hour input includes complete facts, and a separate reservation executes
         action: "create",
         title: "Prepare interview",
         instruction: "Read current appointment and help prepare.",
-        next_run_at: "2020-01-01T00:00:00Z",
+        next_run_at: "2030-01-01T00:00:00Z",
         target_refs: { meetingScheduleIds: [schedule.id] },
       },
     });
+    // Saving refuses a time already past (#197); the reservation comes due here.
+    await db.query("update talent_agent_schedules set next_run_at='2020-01-01T00:00:00Z' where id=$1", [work.id]);
     const due = await collectDueCareerWork({ admin });
     assert.equal(due.runIds.length, 1);
     const run = (

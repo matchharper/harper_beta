@@ -265,6 +265,11 @@ export async function writeCareerSchedule(args: {
     const date = new CronDate(String(input.next_run_at), timezone).toDate();
     if (!Number.isFinite(date.getTime()))
       throw new Error("next_run_at must be a valid instant with timezone.");
+    // A time already past is due at once, so the schedule runs again right away (#197: the year written one short).
+    if (date < now)
+      throw new Error(
+        `next_run_at ${date.toISOString()} is before now (${now.toISOString()}). Give the next run as a future time, year included.`
+      );
     input.next_run_at = date.toISOString();
   }
   if (

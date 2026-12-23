@@ -302,6 +302,78 @@ test("an active schedule cannot silently lose its next execution", async () => {
   }
 });
 
+test("a next run written before now is refused, so a wrong year does not run the schedule again at once (#197)", async () => {
+  const db = await setup(),
+    admin = localAdmin(db);
+  try {
+    const schedule = await writeCareerSchedule({
+      admin,
+      userId: owner,
+      requestId: "fortnightly",
+      input: {
+        action: "create",
+        title: "Check-in",
+        instruction: "Continue useful work.",
+        interval_days: 14,
+      },
+    });
+    // 12/23: "14 days later" written as 2026-01-06 instead of 2027-01-06.
+    const intended = new Date(Date.now() + 14 * 86400000);
+    const wrongYear = new Date(intended);
+    wrongYear.setUTCFullYear(intended.getUTCFullYear() - 1);
+    await assert.rejects(
+      writeCareerSchedule({
+        admin,
+        userId: owner,
+        requestId: "wrong-year",
+        input: {
+          action: "update",
+          schedule_id: schedule.id,
+          expected_revision: schedule.revision,
+          next_run_at: wrongYear.toISOString(),
+        },
+      }),
+      /before now/i
+    );
+    await assert.rejects(
+      writeCareerSchedule({
+        admin,
+        userId: owner,
+        requestId: "past-one-time",
+        input: {
+          action: "create",
+          title: "Follow up",
+          instruction: "Check the reply.",
+          next_run_at: wrongYear.toISOString(),
+        },
+      }),
+      /before now/i
+    );
+    assert.equal((await collectDueCareerWork({ admin, contactHours: null })).runIds.length, 0);
+    const saved = (
+      await db.query<any>("select * from talent_agent_schedules where id=$1", [
+        schedule.id,
+      ])
+    ).rows[0];
+    assert.equal(saved.revision, schedule.revision);
+    assert.equal(new Date(saved.next_run_at).getTime(), new Date(schedule.next_run_at!).getTime());
+    const fixed = await writeCareerSchedule({
+      admin,
+      userId: owner,
+      requestId: "right-year",
+      input: {
+        action: "update",
+        schedule_id: schedule.id,
+        expected_revision: schedule.revision,
+        next_run_at: intended.toISOString(),
+      },
+    });
+    assert.equal(new Date(fixed.next_run_at!).getTime(), intended.getTime());
+  } finally {
+    await db.close();
+  }
+});
+
 test("the old paused check-in is always in context even behind more than twelve newer tasks", async () => {
   const db = await setup(),
     admin = localAdmin(db);
@@ -550,9 +622,11 @@ test("contact opt-outs remain separate from schedule existence or resumption", a
         action: "resume",
         schedule_id: schedule.id,
         expected_revision: 1,
-        next_run_at: "2020-01-01T00:00:00Z",
+        next_run_at: "2030-01-01T00:00:00Z",
       },
     });
+    // Saving refuses a time already past (#197); the resumed check-in comes due here.
+    await db.query("update talent_agent_schedules set next_run_at='2020-01-01T00:00:00Z' where id=$1", [schedule.id]);
     assert.deepEqual((await collectDueCareerWork({ admin, contactHours: null })).runIds, []);
     const setting = (
       await db.query<any>("select * from talent_setting where user_id=$1", [
