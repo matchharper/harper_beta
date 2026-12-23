@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { categoriesOf, categoryPage, categoryStandings, makeCategory } from "@/lib/connections/categories";
-import { foundName, foundPath, foundState } from "@/lib/connections/found";
+import { answerFound, foundName, foundPath, foundState } from "@/lib/connections/found";
 import { LocalConnectionStore } from "@/lib/connections/localStore";
 import { setPeopleEmbedder } from "@/lib/connections/peopleSearch";
 import { screenAct, screenOverview } from "@/lib/connections/screens";
@@ -17,7 +17,7 @@ import { executeHarperTool, type HarperToolContext } from "@/lib/career/harper/t
 import { USER, toolContext } from "@/lib/career/harper/tools/testSupport";
 import { FakeAdmin } from "../testSupport";
 import type { WorkspaceScope } from "../types";
-import { FOUND_INDEX_LINE, foundAdapter, foundSeen, foundToWeigh } from "./found";
+import { FOUND_INDEX_LINE, foundAdapter, foundForDefaultRun, foundSeen, foundToWeigh } from "./found";
 
 process.env.OPENAI_API_KEY ||= "test-openai-key";
 process.env.OPENROUTER_API_KEY ||= "test-openrouter-key";
@@ -141,4 +141,35 @@ test("what a fill starts from: the note once, each post under its file name, dat
   assert.match(text, /closes 2027-01-05/);
   assert.doesNotMatch(text, /T\d\d:\d\d/);
   setPeopleEmbedder(null);
+});
+
+test("a default run starts from found work no default run has weighed yet, and says so when it has to bring back what one left", async () => {
+  const { store, scope, run } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Manual translation" }), item(3, { title: "Data labelling" })]);
+  const person = { admin: scope().admin, userId: USER };
+  const names = (text: string) => [...text.matchAll(/^### (found\/\w+\.md)/gm)].map(match => match[1]);
+
+  const first = await foundForDefaultRun(person, { runId: "run-1", limit: 2 });
+  assert.deepEqual(names(first), [ref(1), ref(2)]);
+  assert.match(first, /^## Paid work found on job boards that is not a full-time job \(dates: Asia\/Seoul\)\n\nPaid work Harper's collector read on job boards/);
+  assert.doesNotMatch(first, /earlier default run/);
+  // The same run built again reads the same list: what it took itself does not count as weighed before.
+  assert.deepEqual(names(await foundForDefaultRun(person, { runId: "run-1", limit: 2 })), [ref(1), ref(2)]);
+  assert.deepEqual(Object.keys((await foundState(store, USER)).weighed).sort(), [foundName(id(1)), foundName(id(2))].sort());
+
+  // The next run starts from the one nobody weighed; one that was weighed and left off the page fills the rest, said as such.
+  const second = await foundForDefaultRun(person, { runId: "run-2", limit: 2 });
+  assert.deepEqual(names(second), [ref(3), ref(1)]);
+  assert.match(second, /An earlier default run started from this one and did not put it on their page; nothing newer is as close:\n\n### found\/\w+\.md · Dashboard work/);
+
+  // What is on their page, or answered, is never brought again; their answer survives the bookkeeping.
+  await run("upsert_opportunities", { items: [{ target: ref(3), explanation: "Fits their weekends." }] });
+  await answerFound(store, { personId: USER, name: ref(1), answer: "dismissed" });
+  const third = await foundForDefaultRun(person, { runId: "run-3", limit: 2 });
+  assert.deepEqual(names(third), [ref(2)]);
+  const state = await foundState(store, USER);
+  assert.equal(state.answers[foundName(id(1))].answer, "dismissed");
+  assert.equal(state.weighed[foundName(id(2))].run, "run-3");
+  // Nothing left to bring: no section at all.
+  await answerFound(store, { personId: USER, name: ref(2), answer: "dismissed" });
+  assert.equal(await foundForDefaultRun(person, { runId: "run-4", limit: 2 }), "");
 });

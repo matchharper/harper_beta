@@ -6,7 +6,8 @@
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
 import {
-  FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, renderFound, renderFoundList, type FoundWork,
+  FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteWeighed, renderFound, renderFoundList, weighedBefore,
+  type FoundWork,
 } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
@@ -83,4 +84,33 @@ export async function foundToWeigh(scope: Pick<WorkspaceScope, "admin" | "userId
     renderFoundList(items, value => formatDay(value, "Asia/Seoul")),
     "More are in found/.",
   ].join("\n\n");
+}
+
+/**
+ * What a default run starts from beside its scored postings: the found work closest to them that no default run of
+ * theirs has started from yet. When there is less of that than the run takes, the closest of what an earlier run
+ * weighed and left off their page fills the rest, said as such. "" when there is none or it could not be read.
+ *
+ * Without this a person whose closest few did not suit them would be shown the same few every week. It changes what
+ * Harper is shown, not what Harper decides: nothing is put on the page here.
+ */
+export async function foundForDefaultRun(scope: Pick<WorkspaceScope, "admin" | "userId">, args: { runId: string; limit: number; now?: Date }): Promise<string> {
+  const store = await connectionStore(scope.admin);
+  const [seen, state] = await Promise.all([foundSeen(store, scope.userId), foundState(store, scope.userId)]);
+  const before = weighedBefore(state, args.runId).map(foundPath);
+  const fresh = await foundFor(scope.admin, store, { personId: scope.userId, exclude: [...seen, ...before], limit: args.limit });
+  const earlier = fresh.items.length < args.limit && before.length
+    ? (await foundFor(scope.admin, store, { personId: scope.userId, exclude: [...seen, ...fresh.items.map(item => foundPath(item.name))], limit: args.limit - fresh.items.length }))
+      .items.filter(item => before.includes(foundPath(item.name)))
+    : [];
+  if (!fresh.items.length && !earlier.length) return "";
+  await noteWeighed(store, { personId: scope.userId, names: [...fresh.items, ...earlier].map(item => item.name), runId: args.runId, at: args.now });
+  const day = (value: string) => formatDay(value, "Asia/Seoul");
+  return [
+    "## Paid work found on job boards that is not a full-time job (dates: Asia/Seoul)",
+    `${FOUND_NOTE}${fresh.method === "meaning" ? " Closest to them first." : " Their order here says nothing: meaning could not be compared this time."}`,
+    fresh.items.length ? renderFoundList(fresh.items, day) : "",
+    earlier.length ? `An earlier default run started from ${earlier.length === 1 ? "this one" : "these"} and did not put ${earlier.length === 1 ? "it" : "them"} on their page; nothing newer is as close:\n\n${renderFoundList(earlier, day)}` : "",
+    "More are in found/.",
+  ].filter(Boolean).join("\n\n");
 }

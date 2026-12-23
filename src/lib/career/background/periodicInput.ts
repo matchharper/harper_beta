@@ -17,6 +17,7 @@ import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } 
 import { findClosedPostings } from "../matching/postingLiveness";
 import { searchRecentPostings } from "./recentPostings";
 import { DIVIDED_HEADING, readDividedCandidates } from "./categoryCandidates";
+import { FOUND_NUMBERS } from "@/lib/connections/found";
 import { connectionsOn } from "@/lib/connections/store";
 import { onlySignupKind } from "../workspace/adapters/profile";
 import { renderCompanyCards } from "../companies/card";
@@ -152,6 +153,8 @@ export type PeriodicRunFacts = {
   /** How many candidates the list held and its highest fit; null when the list could not be read. Kept with the run
    * (recordPeriodicCoverage) for /ops, never shown to Harper. */
   candidateFacts: ReengagementCandidateFacts | null;
+  /** For someone with connections: paid work from job boards that is not a full-time job, which this run may put on their page. "" when there is none. */
+  foundWork?: string;
   followChanges: string[];
   hiringSignals: string[];
   /** Opportunities they liked or saved but haven't applied to, by the nearest deadline. */
@@ -208,7 +211,12 @@ export type PeriodicInputDeps = {
   recentPostings?: typeof searchRecentPostings;
   /** The candidates of someone whose opportunities page is divided into categories, place by place; null for everyone else. */
   divided?: typeof readDividedCandidates;
+  /** Paid work from job boards that is not a full-time job, for someone with connections (workspace/adapters/found.ts): a section, or "". */
+  found?: (person: { admin: TalentAdminClient; userId: string }, args: { runId: string; limit: number; now: Date }) => Promise<string>;
 };
+// Read when a run needs it: the workspace's adapters load much that building these facts does not.
+const readFoundWork: NonNullable<PeriodicInputDeps["found"]> = async (person, args) =>
+  (await import("@/lib/career/workspace/adapters/found")).foundForDefaultRun(person, args);
 const DEPENDENCIES: PeriodicInputDeps = {
   candidates: readCareerReengagementOpportunities,
   signals: readCompanySignals,
@@ -219,6 +227,7 @@ const DEPENDENCIES: PeriodicInputDeps = {
   closedPostings: findClosedPostings,
   recentPostings: searchRecentPostings,
   divided: readDividedCandidates,
+  found: readFoundWork,
 };
 
 /** Workspaces of the companies the person liked, kept, saved, applied to or was connected with. */
@@ -484,6 +493,10 @@ export async function buildPeriodicRunInput(args: {
     if (list) candidateFacts = list.facts;
     return list?.text ?? "";
   };
+  // Work beside a job is rare among indexed postings (recommendation doc 2.23), so what the collector found comes along.
+  const foundReading: Promise<string> = connections && deps.found
+    ? deps.found({ admin: args.admin, userId: args.userId }, { runId: args.run.id, limit: FOUND_NUMBERS.weighedByDefault, now: args.now }).catch(() => "")
+    : Promise.resolve("");
   const [candidatesText, signals, previousConclusion, sharedFeed, recent, activity, linkedin] = await Promise.all([
     // The list marks once that its roles are hiring (matching/formatters.ts) and carries each employer's card.
     // Nobody waits on this run, so the top candidates' job sites are asked which postings have closed.
@@ -509,6 +522,7 @@ export async function buildPeriodicRunInput(args: {
       : Promise.resolve(null),
   ]);
   const recentRecommendations = recent;
+  const foundWork = await foundReading;
 
   const followChanges = [
     ...core.followChanges.map(change => change.closed_at
@@ -553,6 +567,7 @@ export async function buildPeriodicRunInput(args: {
     since: core.since ? iso(core.since) : null,
     candidates: candidatesText,
     candidateFacts,
+    ...(foundWork ? { foundWork } : {}),
     followChanges,
     hiringSignals,
     closingSoon,
@@ -581,6 +596,7 @@ export function renderPeriodicRunFacts(facts: PeriodicRunFacts, options: { candi
     section("Their activity:", facts.activity ?? []),
     options.previousConclusion ? facts.previousConclusion : "",
     options.candidates ? facts.candidates : "",
+    options.candidates ? facts.foundWork ?? "" : "",
     section("Recommended to them recently (newest first):", facts.recentRecommendations ?? []),
     section("Liked or saved, not applied, closing soon:", facts.closingSoon ?? []),
     section("Followed companies:", facts.followChanges),
@@ -594,6 +610,9 @@ export function renderPeriodicRunFacts(facts: PeriodicRunFacts, options: { candi
     ...(facts.sharedFeed ?? []),
   ].filter(Boolean).join("\n\n");
 }
+
+/** How many pieces of found work the run starts from: each is a "### found/…" block of its section. */
+const foundCount = (facts: PeriodicRunFacts) => (facts.foundWork?.match(/^### found\//gm) ?? []).length;
 
 /** Work-bundle sections for a Harper input whose event already states the mandate
  * (events/builders.ts): the candidates, then the other facts and the previous conclusion. */
@@ -610,11 +629,12 @@ export function periodicWorkBundle(facts: PeriodicRunFacts): string[] {
   const brought = [
     shown ? `${shown[1]} candidates not yet recommended (of ${shown[2]} evaluated)` : "",
     facts.candidateFacts?.recentShown ? `${facts.candidateFacts.recentShown} more roles posted in the last two weeks, scored as the run began` : "",
+    foundCount(facts) ? `${foundCount(facts)} pieces of paid work from job boards that is not a full-time job` : "",
     lines.length ? `${lines.length} things worth passing on (${[kinds(/^- \[(event|signup)\]/, "events or sign-ups"), kinds(/^- \[company news\]/, "company news"),
       kinds(/^- \[industry news\]/, "industry news"), kinds(/^- \[host history\]/, "company event histories")].filter(Boolean).join(", ")})` : "",
     facts.stalled.length ? `${facts.stalled.length} steps that have not moved` : "",
   ].filter(Boolean);
-  return [...(brought.length ? [`This run brings: ${brought.join("; ")}.`] : []), facts.candidates, ...(feed.length ? [feed.join("\n")] : []),
+  return [...(brought.length ? [`This run brings: ${brought.join("; ")}.`] : []), facts.candidates, ...(facts.foundWork ? [facts.foundWork] : []), ...(feed.length ? [feed.join("\n")] : []),
     renderPeriodicRunFacts({ ...facts, sharedFeed: [] }, { previousConclusion: true, mandate: false })];
 }
 

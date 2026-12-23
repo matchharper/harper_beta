@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { FakeAdmin } from "@/lib/career/workspace/testSupport";
-import { answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, payLine, renderFound, renderFoundList, type FoundWork } from "./found";
+import { answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, weighedBefore, type FoundWork } from "./found";
 import { LocalConnectionStore } from "./localStore";
 import { setPeopleEmbedder } from "./peopleSearch";
 
@@ -137,7 +137,7 @@ test("the file states what the post states, and says so where it states nothing"
 
 test("their answer to one is kept, and a later answer replaces it", async () => {
   const store = newStore();
-  assert.deepEqual(await foundState(store, ME), { answers: {} });
+  assert.deepEqual(await foundState(store, ME), { answers: {}, weighed: {} });
   const at = new Date("2026-12-23T01:00:00Z");
   await answerFound(store, { personId: ME, name: "found/000000010000.md", answer: "interested", at });
   await answerFound(store, { personId: ME, name: "000000020000", answer: "dismissed", reason: "  too far  ", at });
@@ -147,4 +147,12 @@ test("their answer to one is kept, and a later answer replaces it", async () => 
     "000000020000": { answer: "dismissed", at: at.toISOString(), reason: "too far" },
   });
   await assert.rejects(answerFound(store, { personId: ME, name: "open/x.md", answer: "interested" }));
+  // What a default run started from is kept beside the answers, and neither write loses the other's.
+  await noteWeighed(store, { personId: ME, names: ["found/000000030000.md", "000000010000", "open/x.md"], runId: "run-1", at });
+  await answerFound(store, { personId: ME, name: "000000030000", answer: "interested", at });
+  const state = await foundState(store, ME);
+  assert.deepEqual(state.weighed, { "000000030000": { run: "run-1", at: at.toISOString() }, "000000010000": { run: "run-1", at: at.toISOString() } });
+  assert.equal(Object.keys(state.answers).length, 3);
+  assert.deepEqual(weighedBefore(state, "run-1"), []);
+  assert.deepEqual(weighedBefore(state, "run-2").sort(), ["000000010000", "000000030000"]);
 });

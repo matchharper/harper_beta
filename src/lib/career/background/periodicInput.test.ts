@@ -209,6 +209,38 @@ test("the run opens with a search of recent postings", async () => {
   } finally { await db.close(); }
 });
 
+test("for someone with connections the run also starts from found work, right after its candidates; nobody else's run reads it", async () => {
+  const [{ mkdtempSync }, { tmpdir }, { join }, { LocalConnectionStore }, { setConnectionStore, turnConnectionsOn }] = await Promise.all([
+    import("node:fs"), import("node:os"), import("node:path"), import("@/lib/connections/localStore"), import("@/lib/connections/store"),
+  ]);
+  const db = await fixture();
+  const store = new LocalConnectionStore(mkdtempSync(join(tmpdir(), "periodic-found-")));
+  setConnectionStore(store);
+  try {
+    const { periodicWorkBundle, renderPeriodicRunFacts } = await load();
+    const asked: any[] = [];
+    const section = "## Paid work found on job boards that is not a full-time job (dates: Asia/Seoul)\n\nnote\n\n### found/aaaaaaaaaaaa.md · Dashboard work\n- Kind: freelance project\n\n### found/bbbbbbbbbbbb.md · Manual translation\n- Kind: freelance project";
+    const found: PeriodicInputDeps["found"] = async (person, args) => { asked.push([person.userId, args.runId, args.limit]); return section; };
+    // Connections are not on for them: found work is theirs to see only on that page, so it is not read at all.
+    const plain = await input(db, run, { found });
+    assert.equal(plain.foundWork, undefined);
+    assert.deepEqual(asked, []);
+    await turnConnectionsOn(store, owner);
+    const facts = await input(db, run, { found });
+    assert.deepEqual(asked, [[owner, run, 5]]);
+    const bundle = periodicWorkBundle(facts);
+    assert.match(bundle[0], /^This run brings: 2 pieces of paid work from job boards that is not a full-time job/);
+    assert.equal(bundle[1], facts.candidates);
+    assert.equal(bundle[2], section);
+    assert.equal(bundle.filter(part => part.includes("found/aaaaaaaaaaaa.md")).length, 1);      // once, not again among the other facts
+    assert.match(renderPeriodicRunFacts(facts, { candidates: true }), /Candidates not yet recommended[\s\S]*found\/aaaaaaaaaaaa\.md/);
+    // A read that fails leaves the run as it would have been.
+    const failed = await input(db, run, { found: async () => { throw new Error("down"); } });
+    assert.equal(failed.foundWork, undefined);
+    assert.doesNotMatch(periodicWorkBundle(failed).join("\n"), /found\//);
+  } finally { setConnectionStore(null); await db.close(); }
+});
+
 test("a stalled step already shown by a completed periodic run is only counted until it changes", async () => {
   const db = await fixture();
   try {

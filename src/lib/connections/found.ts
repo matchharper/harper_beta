@@ -408,17 +408,41 @@ export function renderFoundList(items: readonly FoundWork[], day: DayText = utcD
 
 /** `interested`: they want it; `applied`: they opened the link to apply; `dismissed`: not for them. */
 export type FoundAnswer = "interested" | "applied" | "dismissed";
-export type FoundState = { answers: Record<string, { answer: FoundAnswer; at: string; reason?: string }> };
+export type FoundState = {
+  answers: Record<string, { answer: FoundAnswer; at: string; reason?: string }>;
+  /** Found work a default run started from, by name, with the run that last did: the next default run starts from others. */
+  weighed: Record<string, { run: string; at: string }>;
+};
+/** How many of the weighed are remembered, newest kept: enough for a year of weekly runs. */
+const WEIGHED_KEPT = 300;
+const record = (value: unknown): Record<string, any> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {});
+const parseState = (body: string | undefined): FoundState => {
+  try {
+    const parsed = record(body ? JSON.parse(body) : {});
+    return { answers: record(parsed.answers), weighed: record(parsed.weighed) };
+  } catch {
+    return { answers: {}, weighed: {} };
+  }
+};
 
 const stateFile = (personId: string) => `people/${personId}/found.json`;
 
 export async function foundState(store: ConnectionStore, personId: string): Promise<FoundState> {
-  const file = await store.readFile(stateFile(personId));
-  try {
-    const parsed = file ? JSON.parse(file.body) as Partial<FoundState> : {};
-    return { answers: parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {} };
-  } catch {
-    return { answers: {} };
+  return parseState((await store.readFile(stateFile(personId)))?.body);
+}
+
+/** Changes their state file, again from what stands there when someone else wrote in between. */
+async function changeState(store: ConnectionStore, personId: string, change: (state: FoundState) => void): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const file = await store.readFile(stateFile(personId));
+    const state = parseState(file?.body);
+    change(state);
+    try {
+      await store.writeFile(stateFile(personId), JSON.stringify(state, null, 1), file?.revision ?? null, null);
+      return;
+    } catch (error) {
+      if (!(error instanceof StoreConflict) || attempt >= 4) throw error;
+    }
   }
 }
 
@@ -426,18 +450,29 @@ export async function foundState(store: ConnectionStore, personId: string): Prom
 export async function answerFound(store: ConnectionStore, args: { personId: string; name: string; answer: FoundAnswer; reason?: string; at?: Date }): Promise<void> {
   const name = foundNameOf(args.name);
   if (!name) throw new Error("not a file under found/");
-  for (let attempt = 0; ; attempt++) {
-    const file = await store.readFile(stateFile(args.personId));
-    let state: FoundState = { answers: {} };
-    try { if (file) state = { answers: { ...(JSON.parse(file.body) as FoundState).answers } }; } catch { /* written anew */ }
+  await changeState(store, args.personId, state => {
     state.answers[name] = { answer: args.answer, at: (args.at ?? new Date()).toISOString(), ...(args.reason?.trim() ? { reason: args.reason.trim().slice(0, 300) } : {}) };
-    try {
-      await store.writeFile(stateFile(args.personId), JSON.stringify(state, null, 1), file?.revision ?? null, null);
-      return;
-    } catch (error) {
-      if (!(error instanceof StoreConflict) || attempt >= 4) throw error;
-    }
-  }
+  });
+}
+
+/**
+ * A default run started from these. Kept so that the next default run starts from found work none has weighed yet
+ * instead of the same closest few each time; what Harper made of them is not recorded here (it is on their page or it is not).
+ */
+export async function noteWeighed(store: ConnectionStore, args: { personId: string; names: readonly string[]; runId: string; at?: Date }): Promise<void> {
+  const names = args.names.flatMap(written => foundNameOf(written) ?? []);
+  if (!names.length) return;
+  const at = (args.at ?? new Date()).toISOString();
+  await changeState(store, args.personId, state => {
+    for (const name of names) state.weighed[name] = { run: args.runId, at };
+    const kept = Object.entries(state.weighed).sort(([, a], [, b]) => String(b.at).localeCompare(String(a.at))).slice(0, WEIGHED_KEPT);
+    state.weighed = Object.fromEntries(kept);
+  });
+}
+
+/** Names an earlier default run started from. What `runId` itself took is left out, so the run reads the same list when it is built again. */
+export function weighedBefore(state: FoundState, runId: string): string[] {
+  return Object.entries(state.weighed).filter(([, entry]) => entry?.run !== runId).map(([name]) => name);
 }
 
 /**

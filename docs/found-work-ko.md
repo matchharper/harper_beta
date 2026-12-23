@@ -25,6 +25,10 @@
 - **Harper가 읽는 것** (`src/lib/career/workspace/adapters/found.ts`). `list found/`는 가까운 20개, `search`는 낱말로 찾기, `read`는 글 하나다. 파일에는 글에 적힌 것만 적고, 적히지 않은 것은 "not stated"라고 적는다. 보수는 글의 통화와 단위 그대로다. 글이 적은 금액이 아니면 그렇다고 붙인다(목록 사이트가 추정한 값, 목록 사이트가 적었지만 원래 글과 대조하지 않은 값). 원격이라고만 적히고 어느 나라에서 할 수 있는지 없는 글은 "which countries it is open to is not stated"라고 적는다. AI 평가 일감 5,695건 중 3,006건이 그렇다(12/23).
 - **기회 화면에 올리기** (`tools/categories.ts`의 `placeFound`). 새 도구는 없다. `upsert_opportunities`의 target이 `found/<이름>.md`이면 추천 행을 만들지 않고 카테고리(또는 전체)의 참조로만 넣는다. 열어 둔 요청과 같다. `explanation`은 꼭 받는다. 회원이 카드 아래에서 읽는 한 줄이기 때문이다.
 - **들고 시작하는 것**. 더보기와 새 카테고리 실행(`categoryRuns.ts`)은 채점된 공고 12개, 열어 둔 요청 5개 옆에 밖에서 찾은 일 8개를 들고 시작한다. 그 밖의 실행에는 폴더가 있다는 한 줄만 들어간다(`FOUND_INDEX_LINE`, DB를 읽지 않음). 11/30 지침(서버가 골라 고정으로 넣지 말고 이름 있는 파일로 찾게)에 맞췄다.
+- **정기 실행이 들고 시작하는 것** (12/23 밤 추가, `periodicInput.ts`의 `found`, `adapters/found.ts`의 `foundForDefaultRun`). 연결 기능이 켜진 사람의 정기 실행은 채점된 공고 목록 바로 뒤에 밖에서 찾은 일 5개를 들고 시작한다. 이 사람의 정기 실행이 아직 들고 시작한 적 없는 글 가운데 가까운 것부터다. 그런 글이 5개보다 적으면, 전에 들고 갔지만 화면에 올리지 않은 글 가운데 가까운 것으로 채우고 그렇다고 적는다. 어떤 글을 들고 갔는지는 `people/<id>/found.json`의 `weighed`에 남는다(이름과 실행 id, 최근 300개). 같은 실행이 입력을 다시 만들어도 같은 목록이 나온다.
+  - 이렇게 한 까닭: 가까운 순서만 쓰면 Harper가 맞지 않는다고 본 같은 5개가 매주 다시 나온다. 그러면 새 글이 있어도 정기 실행에는 닿지 않는다.
+  - 바꾸는 것은 Harper에게 보이는 글이다. 올릴지, 몇 개를 올릴지, 메일에 무엇을 쓸지는 Harper가 정한다. 연결 기능이 꺼진 사람의 실행에서는 읽지 않는다.
+  - 카테고리로 나뉜 화면에서도 사람 기준 5개를 한 번만 준다. 카테고리마다 나눠 주지는 않았다(`readDividedCandidates`는 고치지 않았다). 어느 카테고리에 넣을지는 Harper가 올릴 때 정한다.
 - **화면** (`screens.ts`). `ScreenOverview.found`에 카드가 쓸 값이 온다. `respond`가 `interest`면 [관심 있어요], `apply_link`면 [지원하러 가기]다. 회원의 답은 `answer_found`(interested, applied, dismissed)로 저장하고, 답한 글은 기다리는 목록에서 빠진다.
 
 ## 4. 코드가 지키는 것과 Harper가 정하는 것
@@ -52,6 +56,7 @@ Harper가 정하는 것: 어느 글이 그 사람에게 시간을 쓸 만한지,
 | `src/lib/career/harper/categoryRuns.ts`, `adapters/connections.ts`, `registry.ts` | 더보기 재료, 색인 한 줄, 폴더 등록 |
 
 - `found.database.test.ts`: 읽는 SQL을 pgvector가 있는 Postgres(PGlite)에서 운영과 같은 함수(`search_external_roles_v2`, search path 없음)로 실행했다. 가까운 순서, 나라, 이미 올린 글 빼기, 역할로 추천된 글 빼기, 낱말 찾기를 본다.
+- `adapters/found.test.ts`, `periodicInput.test.ts`(12/23 밤 추가): 정기 실행이 아직 들고 간 적 없는 글부터 들고 시작하는 것, 같은 실행을 다시 만들어도 같은 목록인 것, 화면에 올렸거나 답한 글은 다시 오지 않는 것, 연결 기능이 꺼진 사람의 실행에서는 읽지 않는 것, 읽기가 실패해도 실행은 그대로인 것.
 - `found.test.ts`: 한 글쓴이 하나, 다니는 회사와 제외 회사 빼기, 뜻을 견줄 수 없을 때 낱말로 세우기, 글의 문장, 답 저장.
 - 수집기가 쓴 행을 이 코드가 읽는 것은 시험용 Postgres 16 + pgvector 0.8에서 확인했다(`data_sc`의 `test_store_postgres.py`).
 - 확인하지 못한 것: 실제 모델이 `found/`를 읽고 올리는지(모델을 부르는 시험은 하지 않았다), 운영 크기에서의 속도, 1536차원의 앞 512개가 512차원 임베딩과 같은지(OpenAI 문서의 설명에 기댔고 직접 재지 않았다. 키가 없어서다).
@@ -72,5 +77,4 @@ Harper가 정하는 것: 어느 글이 그 사람에게 시간을 쓸 만한지,
 
 - **카드와 버튼.** `ConnectionOpportunities.tsx`가 `overview.found`를 그리는 부분. 값은 `ScreenFound`에 다 있다.
 - **[관심 있어요] 뒤.** 지금은 답만 저장한다. 그 사람의 Harper를 깨우는 길(기회 반응과 같은 대화 inbox, 11/27 지침)은 잇지 않았다. `respond`가 `interest`인 글은 글에 메일이 있거나 누구나 낼 수 있는 지원 양식이 있는 글이다. Harper가 그 메일로 대신 쓰게 할지, 연락처를 Harper에게 줄지는 Chris 12/22 문서의 결정이 필요하다.
-- **기본 정기 실행.** 지금은 색인 한 줄뿐이라 Harper가 스스로 `found/`를 열어야 한다. 정기 실행이 카테고리별 후보를 나눌 때(`readDividedCandidates`) 밖에서 찾은 일도 나눠 줄지는 정하지 않았다.
 - **표와 임베딩.** 표 migration(초안: [opportunity-collection-tables-draft-ko.md](opportunity-collection-tables-draft-ko.md)), 수집 뒤 제목 임베딩을 채우는 실행(`data_sc/opportunities/embed.py`, 실제 호출은 하지 않았다).
