@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 import { dotsIconButton } from "./dotsStyles";
 
 /**
- * Every icon in theme B is a Hugeicons icon drawn through DotsIcon: one of animate-ui's (src/components/animate-ui/
+ * Every icon is a Hugeicons icon drawn through DotsIcon: one of animate-ui's (src/components/animate-ui/
  * icons/hugeicons/, which move on hover), or any other icon of @hugeicons/core-free-icons through hugeicon() in the
- * same folder (`hugeicon(Archive02Icon)`, no motion), so there is one set. Never import lucide-react in theme B.
+ * same folder (`hugeicon(Archive02Icon)`, no motion), so there is one set. Never import lucide-react.
  *
  * An icon takes its colour from the control around it (currentColor); `tone` is for an icon standing on its own.
  */
@@ -21,16 +21,16 @@ export type DotsIconSource = ComponentType<{
   animateOnHover?: boolean;
 }>;
 
-/** Size and stroke. One stroke (1.75) everywhere; tabs are the one heavier variant. */
+/** Size and stroke. One stroke (1.6) everywhere; tabs are the one heavier variant. */
 const VARIANTS = {
   /** The desktop's left rail only; the phone drawer's rows use control. */
   nav: { size: 24, stroke: 1.6 },
   /** Inside a round button, a menu or a row. */
-  control: { size: 20, stroke: 1.75 },
+  control: { size: 20, stroke: 1.6 },
   /** Icon-only tabs (Harper panel). */
   tab: { size: 20, stroke: 2.1 },
   /** Beside a line of text, in small buttons and spinners. */
-  inline: { size: 16, stroke: 1.75 },
+  inline: { size: 16, stroke: 1.6 },
   /** Inside a small status mark (a step's ✓ or ✕). */
   small: { size: 14, stroke: 2 },
   /** Large and alone: a file kind on a card, an empty state. */
@@ -80,7 +80,7 @@ export function DotsIcon({
 }
 
 /**
- * The one round icon button of theme B, with its tooltip; its look is dotsIconButton (dotsStyles.ts). The icon moves
+ * The one round icon button of /career, with its tooltip; its look is dotsIconButton (dotsStyles.ts). The icon moves
  * on hover if it has a motion of its own.
  */
 type DotsIconButtonVariants = VariantProps<typeof dotsIconButton>;

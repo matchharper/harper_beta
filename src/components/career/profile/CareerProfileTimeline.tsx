@@ -5,10 +5,9 @@ import { Input as UiInput } from "@/components/ui/input";
 import RichText from "@/components/ui/rich-text";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
-import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { dotsText } from "@/components/career/dots/DotsText";
 
-/** Theme B's text roles for an entry's description: its reading size, quieter than the entry's name. */
+/** Text roles for an entry's description: its reading size, quieter than the entry's name. */
 const DOTS_TIMELINE_DESCRIPTION = cn(
   "mt-2 text-dots-secondary [&_a]:relative [&_a]:z-3 [&_em]:text-dots-secondary [&_strong]:text-dots-ink",
   "[&_blockquote]:text-dots-sm-loose [&_li]:text-dots-sm-loose [&_ol]:text-dots-sm-loose [&_p]:text-dots-sm-loose",
@@ -48,7 +47,6 @@ export const TimelineBlock = ({
   onEdit?: () => void;
 }) => {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const fallbackLogoText = (logoText ?? logoAlt ?? title)
     .trim()
     .slice(0, 1)
@@ -90,22 +88,19 @@ export const TimelineBlock = ({
         ) : null}
       </div>
       <div className="min-w-0">
-        <div className={dots ? dotsText("subtitle") : "text-base font-medium leading-[1.35] text-neutral-primary"}>
+        <div className={dotsText("subtitle")}>
           {title}
         </div>
         {subtitle && (
           <div
-            className={cn(
-              "mt-1 flex flex-wrap items-center",
-              dots ? "text-dots-body font-dots-body" : "text-[14px] leading-5"
-            )}
+            className="mt-1 flex flex-wrap items-center text-dots-body font-dots-body"
           >
             {subtitle ? (
               <span
                 className={
                   subtitleTone === "primary"
-                    ? dots ? "text-dots-ink" : "text-neutral-primary"
-                    : dots ? "text-dots-secondary" : "text-neutral-muted"
+                    ? "text-dots-ink"
+                    : "text-dots-secondary"
                 }
               >
                 {subtitle}
@@ -117,7 +112,7 @@ export const TimelineBlock = ({
           <span
             className={cn(
               "mt-1 flex flex-wrap items-center",
-              dots ? dotsText("description") : "text-sm font-normal leading-5 text-neutral-muted"
+              dotsText("description")
             )}
           >
             {secondarySubtitle}
@@ -125,7 +120,7 @@ export const TimelineBlock = ({
         ) : null}
         <div className="my-1 flex flex-wrap items-center gap-2">
           {meta && (
-            <span className={dots ? dotsText("description") : "text-sm leading-5 text-neutral-muted font-normal"}>
+            <span className={dotsText("description")}>
               {meta}
             </span>
           )}
@@ -134,7 +129,7 @@ export const TimelineBlock = ({
           <RichText
             variant="career"
             content={description}
-            className={dots ? DOTS_TIMELINE_DESCRIPTION : "mt-2 text-neutral-muted [&_a]:relative [&_a]:z-3 [&_blockquote]:text-[13px] [&_code]:text-[12px] [&_em]:text-neutral-muted [&_li]:text-[13px] [&_ol]:text-[13px] [&_p]:text-[13px] [&_strong]:text-neutral-primary [&_ul]:text-[13px]"}
+            className={DOTS_TIMELINE_DESCRIPTION}
           />
         )}
         {memo && (
@@ -143,13 +138,13 @@ export const TimelineBlock = ({
               <Face size={28} />
             </div> */}
             <div className="min-w-0">
-              <div className={dots ? dotsText("overline", "mb-1") : "mb-1 text-[12px] text-primary"}>
+              <div className={dotsText("overline", "mb-1")}>
                 {t(
                   "career.profile.career_talent_profile_panel.1d7d70h",
                   "Harper 메모"
                 )}
               </div>
-              <div className={cn("whitespace-pre-wrap", dots ? dotsText("note") : "text-[13px] leading-5 text-neutral-primary")}>
+              <div className={cn("whitespace-pre-wrap", dotsText("note"))}>
                 {memo}
               </div>
             </div>

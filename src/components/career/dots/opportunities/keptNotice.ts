@@ -25,7 +25,7 @@ export const useDotsKeptNotice = create<KeptNoticeState>(() => ({
 }));
 
 /**
- * Theme B's 저장 on a recommendation: the item slides out to the right, 진행 상황 in the rail gets a dot, and a
+ * 저장 on a recommendation: the item slides out to the right, 진행 상황 in the rail gets a dot, and a
  * notice beside it says where the opportunity went, with 취소하기 and 이동하기. The save is held until the notice
  * ends (useCareerHistoryState's `beforeCommit`): taking it back sends nothing to the server and starts no reply.
  * The promise resolves true to send the save, false to take it back. A newer save ends the older notice first.

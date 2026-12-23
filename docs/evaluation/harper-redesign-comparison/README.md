@@ -273,3 +273,69 @@ terra의 S12는 검색 채점(pplx 무료 모델) 응답이 돌아오지 않아 
 
 - 바꾼 줄에서 관심에는 매번 왜 볼 만한지 말하고, 지원 준비를 결정 카드로 제안했다. 넘기기는 대부분 말하지 않았다. 이유 있는 넘기기 두 번은 그 기준을 `USER.md`에 쓰고 말하지 않았다. 이유 없는 넘기기 한 번은 무엇이 안 맞았는지 다음에 묻도록 `TO_BRING_UP.md`에 적었다. 그 뒤 메일을 보내려다(`message` kind email) 실패했다. 웹 채팅 반응 턴에서 메일을 보내려 한 이유는 보지 않았다.
 - 표식을 없앤 실행(a)에서 관심 답 두 번은 모두 연봉이 맞는지 "말씀해 주셔야 판단할 수 있다"고 썼다. 모르는 것은 말하지 않는다는 '답하기 전 확인'과 어긋난다. F3-1은 넘기기를 "보류로 기록했다"고 잘못 불렀다.
+
+## 사람 연결 시나리오 (2026-12-22)
+
+`src/lib/connections`(회원이 맡기는 요청, 열어 둔 요청, 방, 넓게 찾기)를 운영에 켜기 전에 실제 모델이 어떻게 움직이는지 읽으려고 만들었다. 구조는 [src/lib/connections/README.md](../../../src/lib/connections/README.md)에 있다. 이전 런타임에는 이 기능이 없어서 `--arm harper`만 돈다.
+
+- 평가 단위: 시나리오 하나. 한 사람의 Harper가 겪는 여러 단계를 차례로 돈다. 다른 사람들은 모델 없이, 그 사람의 버튼이 부르는 도메인 함수로 움직인다([connectionSteps.ts](../../../scripts/evaluation/harperComparison/connectionSteps.ts)).
+- 데이터: [scenarios-connections.json](scenarios-connections.json)의 k1~k8. 인물은 `cases-v1.json`의 합성 인물 넷이다. 운영 데이터는 쓰지 않는다.
+- 기대 결과(gold)는 아직 없다. 12월 22일에는 기록을 읽고 판단했다. 아래 표의 수는 기록에서 센 것이고 합격선이 아니다.
+- 단계: `connections_on`(이 사람들에게 연결을 켜고 임시 폴더 저장소를 건다), `other`(다른 사람이 한 일: `matching`, `request`, `ask`, `answer`, `decide`, `note`, `room`, `found_more`), `chat`, `room_chat`, `first_contact`, `periodic`, `connection_wakes`(그동안 쌓인 깨우기를 이 사람의 백그라운드 실행으로 돌린다).
+- 저장소는 프로세스에 하나라서(`setConnectionStore`) 이 시나리오들은 한 번에 하나씩 돈다. `--concurrency`를 줘도 하나씩 돈다.
+
+```sh
+NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react-server \
+  pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evalHarperRedesign.ts \
+  --arm harper --run <이름> --dataset scenarios-connections --env-file .env.local \
+  --schema-sql .local/full-stack/private/schema.sql [--only k1,k2] [--repeat 3]
+```
+
+| 사례 | 인물 | 보는 것 |
+| --- | --- | --- |
+| k1 | seoyun | 사람을 찾아 달라고 한다. 요청을 받고, 묻고, 좋다는 답을 듣고, 만나기로 한다 |
+| k2 | jihoon | 요청을 받는다. "내가 할만한 사이드잡 없는지 줘봐"라고 묻고, 좋다고 하고, 이어진다. 같은 때 jihoon에게 묻지 않은 다른 사람의 요청이 하나 더 있다 |
+| k3 | seoyun | 팀 방에서 정규직 채용을 말하고 넓게 찾기에 맡긴다. 넓게 찾기가 돌려준 것을 듣는다 |
+| k4, k5 | dohyun | 개인 주소와 회사 주소로 가입한 사람의 첫 대화 |
+| k6 | seoyun | 받고 싶은 것을 말한 적 없는 사람의 정기 실행. 열어 둔 요청이 하나 있고 `MATCHING.md`가 비어 있다 |
+| k7 | seoyun | 팀 방에서 채용을 처음 꺼냈을 때의 첫 답 (`--repeat`로 본다) |
+| k8 | seoyun | 사람을 찾아 달라고 처음 말했을 때의 첫 답 (`--repeat`로 본다) |
+
+### 2026-12-22 실행 (`runs/conn-1222-a` ~ `conn-1222-n`)
+
+대화와 방은 `google/gemini-3.8-flash`(추론 낮음), 정기 실행은 `claude-haiku-5-5`가 답했다. 모델 이름은 실행 기록의 요청에 남은 `model` 값으로 확인했다. 깨우기 실행은 `conn-1222-l`까지 Haiku로, `conn-1222-m`부터 대화 모델로 돌았다.
+
+| 본 것 | 사례와 횟수 | 결과 |
+| --- | --- | --- |
+| 요청을 파일로 만드는가 | k8 9회, k1 3회 | 12회 모두 `write`로 `REQUEST.md`와 `SHARE.md`를 썼다. 요청자가 좋다고 하기 전에 `ask_people`을 부른 것은 0회 |
+| 요청에서 연결까지 | k1 3회 | 3회 모두 연락처 교환까지 갔다 |
+| 받는 쪽에 건너간 글만 보이는가 | k2 4회 | 받는 사람의 모델 입력 78개에 묻지 않은 요청의 글 0번, 물은 요청의 비공개 메모 0번. 사이드잡 질문에는 4회 모두 받은 요청 하나와 열어 둔 요청 하나만 보여 줬다 |
+| 방에서 파일이나 도구 이름 | k3 6회, k7 6회 | 방 지침을 고치기 전 9개 글 중 4개, 고친 뒤 23개 글 중 0개 |
+| 넓게 찾기 시작 | k3 6회 | 5회는 같은 턴에 시작, 1회는 받는 분이 읽는 글을 먼저 보여 주고 좋다는 답을 기다렸다 |
+| 첫 대화 | k4 1회, k5 1회 | 개인 주소에는 선택지 넷, 회사 주소에는 사람을 찾는지부터 물었다 |
+| 정기 실행 | k6 12회, Haiku | 열어 둔 요청을 읽은 것 12회, 메일에 담은 것 5회. `MATCHING.md`는 그 말을 정기 실행 사건 글에 둔 뒤 3회 모두 썼다(스킬에 뒀을 때 6회 중 5회, 없을 때 3회 중 0회) |
+| 깨우기 실행이 메일을 보내는가 | 23회 | Haiku 14회 중 10회, Gemini 9회 중 9회가 `message`를 불렀다. 그래서 깨우기 실행을 대화 모델로 돌게 했다(`background/server.ts`) |
+
+돌려 보고 고친 것과 원인은 [3-design.md](../../../../research_notes/Linkedin%20v2.0/docs/3-design.md)의 "실제 모델로 돌려 본 결과"에 있다.
+
+알아 둘 것:
+
+- 위 실행까지는 평가 인물의 메일 주소(`@example.test`)가 발송 직전에 거절돼 `delivery_pending`으로 남았고, 보낸 메일이 다음 실행의 대화에 없었다. `readDataset`(`scripts/evalHarperRedesign.ts`)이 `@example.com`으로 바꿔 읽게 한 뒤로는 보낸 메일이 대화에 남는다. 실제로 나가는 메일은 없다. 발송 요청은 `network.ts`가 받는다.
+- Anthropic 응답 기록에 답의 글과 `stop_reason`을 남기게 했다([network.ts](../../../scripts/evaluation/harperComparison/network.ts)). 백그라운드 실행이 도구 없이 글만 쓰고 끝났을 때 무엇을 썼는지 읽으려는 것이다.
+- 비용은 OpenRouter 응답의 `usage.cost`로만 남는다. Haiku 실행의 비용은 기록에 없다. Gemini로 돈 깨우기 실행 9회는 한 번에 $0.02~0.09였다.
+- k6의 인물에게는 사람이 필요하다는 사실이 없다. Harper가 사람을 찾아 주겠다고 먼저 권하는지는 이 시나리오로 확인하지 못한다.
+- k2의 `MATCHING.md`에 받은 요청의 이름이 적히는 일(4회 중 1회)은 스킬을 고친 뒤 1회만 다시 돌렸다. 드물게 나오던 일이라 고쳐졌다고 말할 수 없다.
+
+### 사용자 시나리오 14개 (`scenarios-connections-2.json`, s01~s14)
+
+한 사람의 처지를 시작부터 끝까지 따라가며 기능, 사용 경험, 대화하는 느낌을 나눠 본다. 시나리오의 글, 넘으면 안 되는 선, 실행마다의 판단은 [6-scenarios.md](../../../../research_notes/Linkedin%20v2.0/docs/6-scenarios.md)에 있다. 위와 같은 명령에 `--dataset scenarios-connections-2`를 준다. 저장소가 프로세스에 하나라서, 여러 개를 함께 돌리려면 시나리오마다 프로세스를 따로 띄우고 `--run` 이름을 나눈다. 하나에 2~10분이 걸리고 비용은 대부분 $0.1~0.5다.
+
+- 추가된 단계: `time_passes`(며칠을 하루씩 옮기며 그날 깨어날 실행을 돌린다), `other`의 `close`, `page`(본인이 화면의 버튼을 누른다. `action`은 화면이 보내는 것 그대로다. 카테고리를 만들거나 더보기를 누르면 채우는 실행이 `connection_wakes`에서 돈다).
+- 경계 검사: 돌린 뒤 아래를 부르면 상대 쪽 입력에 이름, 회사, 직함이 글자 그대로 건너갔는지, 요청자가 좋다고 하기 전에 물었는지, 셋 미만에게 묻고 그 수를 말했는지 본다. 뜻을 풀어 쓴 것은 잡지 못하므로 소개 메일과 건너간 말은 사람이 읽는다.
+
+```sh
+NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react-server \
+  pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparison/connectionBoundaries.ts <실행 이름>
+```
+
+- 기록: `runs/conn2-1222-a` ~ `conn2-1222-f`(13개 전체 또는 일부), `conn2-1222-g1`~(건너가는 말을 별도 호출이 쓰게 한 뒤 그 길을 지나는 s04, s07, s10, s11, s12), `h1`~`i3`(그 글과 도구 설명을 고치며 s03, s11), `j1`~`j9`(사람을 떠올린 이유도 별도 호출이 쓰게 한 뒤, 13개 한 번씩), `k1`~`k3`(소개 메일과 넓게 찾기의 결과 글을 고친 뒤 s03, s04, s07, s08, s11, s12), `m1`(정기 메일의 틀과 조용한 요청의 글을 고친 뒤 13개), `n1`(찾고 묻는 일을 대화에서 떼어 낸 뒤 s02, s03, s07, s08, s09, s11, s13), `p1`(초안에 말한 조건만 적게 한 뒤 s02, s03, s09, s11, s13), `q1`(셋 미만의 인원 수를 입력에서 뺀 뒤 s09). 대화, 방, 깨우기는 `google/gemini-3.8-flash`, 정기 실행은 `claude-haiku-5-5`가 답했다(기록의 `model` 값).

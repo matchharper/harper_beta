@@ -229,7 +229,9 @@ export function renderReplyEmail(
   const baseUrl = options.baseUrl ?? "https://matchharper.com";
   const processor = unified()
       .use(remarkParse)
-      .use(remarkGfm)
+      // One tilde is a range in Korean ("5~10만 원"), never strikethrough: read as one, two ranges in a paragraph
+      // lost their tildes and "5~10만 원" reached the reader as "510만 원". The chat renders the same way (ui/rich-text.tsx).
+      .use(remarkGfm, { singleTilde: false })
       .use(remarkCjkFriendly)
       .use(remarkRehype)
       .use(() => (tree: unknown) => linkRoles(tree as EmailAstNode, baseUrl))

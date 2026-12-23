@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Theme B's chat, as Tailwind classes for the parts the chat shares with theme A (the timeline, the bubble frame,
- * the suggested answers). The component that renders each part reads useCareerDotsSkin() and adds these; the parts
- * only theme B draws (the message menu, reactions, reply quotes) keep their classes in their own component.
+ * The chat's look, as Tailwind classes for the parts several components build together (the timeline, the bubble
+ * frame, the suggested answers). A part one component draws alone (the message menu, reactions, reply quotes) keeps
+ * its classes there.
  */
 export const DOTS_CHAT = {
   /**
@@ -16,7 +16,7 @@ export const DOTS_CHAT = {
   bubble: cn(
     "relative min-h-10 max-w-[90%] px-3.5 py-2 backdrop-blur-none md:max-w-[min(85%,calc(100%-104px))]",
     // The words' own weight (--career-dots-weight-chat in career-dots.css), and their bold and headings a step above
-    // it; cards and the rest of the screen keep theme B's 400 and 500.
+    // it; cards and the rest of the screen read at 400.
     "font-dots-chat [--font-weight-normal:var(--career-dots-weight-chat)]",
     "[--font-weight-medium:calc(var(--career-dots-weight-chat)+100)]",
     "[--font-weight-semibold:calc(var(--career-dots-weight-chat)+200)]",
@@ -48,7 +48,7 @@ export const DOTS_CHAT = {
   ),
   /**
    * A suggested answer, as muse.ai draws it: a dashed outline across the bubble, in the size of the message's own
-   * words; chosen, it is filled and solid. `!` on the transition: theme A's rule for every button sits outside
+   * words; chosen, it is filled and solid. `!` on the transition: the shared rule for every button sits outside
    * Tailwind's layer.
    */
   choice: cn(

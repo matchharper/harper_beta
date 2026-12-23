@@ -206,8 +206,9 @@ test("streaming leaves completed messages and activity subscribers untouched whi
     const composerAfterMount = composerRenders;
     assert.ok(composerAfterMount > 0);
     for (let index = 1; index <= 5; index++) {
-      await act(async () => render(`Streaming ${index}`));
-      assert.equal(event?.(), `Streaming ${index}`);
+      // A bubble shows once its words are complete, so each step ends one.
+      await act(async () => render(`Streaming ${index}[[bubble]]`));
+      assert.equal(event?.(), `Streaming ${index}[[bubble]]`);
     }
     assert.equal(
       completedContentReads,

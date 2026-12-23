@@ -10,7 +10,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import type { ResumeChangeRecord } from "@/lib/resumes/changes";
 import { keptShare, resumeWordDiff } from "@/lib/resumes/textDiff";
 import { cn } from "@/lib/utils";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 /**
  * The changes Harper made to a resume, one by one as they were applied, each with the reason Harper gave for it. Harper
@@ -201,7 +200,6 @@ export function ResumeChangeRow({ change, control, dropped = false }: { change: 
 
 export function ResumeChangesView({ data }: { data: ResumeChangesData }) {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   return (
     <div className="flex flex-col gap-2 px-4 pb-6">
       <p className="text-[13px] leading-5 text-neutral-muted">
@@ -211,13 +209,7 @@ export function ResumeChangesView({ data }: { data: ResumeChangesData }) {
         {" · "}
         {t("career.resume.changes.summary", "바뀐 곳 {count}", { values: { count: String(data.changes.length) } })}
       </p>
-      {dots ? (
-        <ResumeChangesDocument changes={data.changes} />
-      ) : (
-        <ol className="flex flex-col">
-          {data.changes.map((change, index) => <ResumeChangeRow key={index} change={change} />)}
-        </ol>
-      )}
+      <ResumeChangesDocument changes={data.changes} />
     </div>
   );
 }
@@ -226,7 +218,7 @@ type ChangeGroup<T extends ResumeChangeRecord> = { key: string; heads: string[];
 type SectionGroup<T extends ResumeChangeRecord> = { key: string; title: string; entries: ChangeGroup<T>[] };
 
 /**
- * Theme B: the changes laid out as the resume reads, in the resume page's own type (ResumeOutline): each section
+ * The changes laid out as the resume reads, in the resume page's own type (ResumeOutline): each section
  * under its heading, each entry under its name, and in it the lines Harper changed, the old words struck through and
  * the new ones marked, with Harper's reason under the line. On a form each line has its keep-or-drop box in the
  * margin; a dropped line is dimmed (it won't go out). Sections and entries come in the order of their first change.

@@ -1799,6 +1799,12 @@ async function runCareerChatAssistantImpl(args: {
   stopAfterToolNames?: string[];
   systemBlocks: CareerChatSystemBlock[];
   tools: TalentChatTool[];
+  /**
+   * For a caller without a tool runtime that does real work with its tools (a room's conversation,
+   * harper/roomTurn.ts): how many model steps may call tools and how many calls in all. Unset keeps the small
+   * defaults below (3 steps, 4 calls), which fit a reply that looks one thing up.
+   */
+  toolBudget?: { steps: number; calls: number };
   isOnboardingActive?: boolean;
   onAssistantMessage?: CareerAssistantMessageHandler;
   onToolStart?: (tool: {
@@ -1869,7 +1875,9 @@ async function runCareerChatAssistantImpl(args: {
         onReplyDelivered: args.onReplyDelivered,
         onReplyShown: args.onReplyShown,
         abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal,
-        ...(args.tools.some((tool) =>
+        ...(args.toolBudget
+          ? { maxToolLoops: args.toolBudget.steps, maxTotalToolCalls: args.toolBudget.calls }
+          : args.tools.some((tool) =>
           ["upsert_document", "ready_for_role"].includes(
             getTalentChatToolName(tool)
           )
@@ -1917,6 +1925,7 @@ async function runCareerChatAssistantImpl(args: {
   try {
     const maxToolCalls =
       args.toolRuntime?.maxToolCalls ??
+      args.toolBudget?.calls ??
       (args.tools.some((tool) =>
         ["upsert_document", "ready_for_role"].includes(
           getTalentChatToolName(tool)
@@ -1949,6 +1958,7 @@ async function runCareerChatAssistantImpl(args: {
 
     const maxToolLoops =
       args.toolRuntime?.maxToolLoops ??
+      args.toolBudget?.steps ??
       (args.tools.some((tool) =>
         ["upsert_document", "ready_for_role"].includes(
           getTalentChatToolName(tool)

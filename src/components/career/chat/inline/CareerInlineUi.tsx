@@ -43,6 +43,7 @@ import {
 } from "../../history/hiringPost";
 import { getCareerOpportunityManagementStatus } from "../../history/savedOpportunityStatus";
 import CareerTalentContextSection from "../../profile/CareerTalentContextSection";
+import { ConnectionShareText } from "../../connections/ConnectionShareText";
 
 export type CareerInlineUiRuntime = {
   userId: string | null;
@@ -618,6 +619,8 @@ function InlineUiView({
     reference.type === "actions"
   )
     return <CareerInlineWorkspaceUi reference={reference} />;
+  if (reference.type === "share")
+    return <ConnectionShareText request={reference.request} />;
   if (reference.type === "matching")
     return <Matching reference={reference} runtime={runtime} />;
   if (reference.type === "opportunities")

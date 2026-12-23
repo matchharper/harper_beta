@@ -1,5 +1,4 @@
 import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments";
-import { useResolveCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import type { CareerDevSkill } from "@/lib/career/devSkill";
 import { receiveCareerReply } from "./careerReplyStream";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
@@ -276,8 +275,6 @@ export const useCareerChat = ({
   const { locale, setLocale } = useMessages();
   const textChatModel = useCareerTextChatModelStore((state) => state.model);
   const conversationVersion = useCareerWorkspaceUiStore((state) => state.conversationVersion);
-  // Theme B's chat draws a reply's [[bubble]] parts as separate bubbles; the server allows it for its users only.
-  const messageBubbles = useResolveCareerDotsSkin(user);
   const recommendationPace = useCareerWorkspaceUiStore((state) => state.recommendationPace);
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
   const promptVariant = useCareerPromptVariantStore((state) => state.variant);
@@ -814,7 +811,7 @@ export const useCareerChat = ({
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
             devSkill: args.devSkill,
             coachingActivityAction: args.coachingActivityAction, internalCallAnswerSubmission: args.internalCallAnswerSubmission, pendingAction: args.pendingAction,
-            locale, textChatModel, conversationVersion, messageBubbles, recommendationPace, decisionsModel, promptVariant, timeZone: getCareerBrowserTimeZone() });
+            locale, textChatModel, conversationVersion, messageBubbles: true, recommendationPace, decisionsModel, promptVariant, timeZone: getCareerBrowserTimeZone() });
           admission.body = body;
           // Answers typed into a form are saved before the message, so Harper reads them with it.
           await flushCareerFormDraftSaves();
@@ -1004,7 +1001,7 @@ export const useCareerChat = ({
             textChatModel,
             promptVariant,
             conversationVersion,
-            messageBubbles,
+            messageBubbles: true,
             recommendationPace,
             decisionsModel,
             timeZone: getCareerBrowserTimeZone(),
@@ -1764,7 +1761,6 @@ export const useCareerChat = ({
       textChatModel,
       promptVariant,
       conversationVersion,
-      messageBubbles,
       recommendationPace,
       decisionsModel,
     ]

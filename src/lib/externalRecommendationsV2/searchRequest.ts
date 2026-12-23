@@ -17,6 +17,7 @@ const planFields = {
   includeContract: z.boolean(),
   includeParttime: z.boolean(),
   includeIntern: z.boolean(),
+  includeFulltime: z.boolean().optional(),
   includeRemote: z.boolean(),
   remoteOnly: z.boolean(),
   isPreferEntry: z.union([z.literal(-1), z.literal(0), z.literal(1)]),

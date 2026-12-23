@@ -80,7 +80,7 @@ export function DotsKeptNoticeAnchor({
             {t("career.dots.kept_notice.title", "진행 상황으로 옮겼어요")}
           </p>
           <p className={dotsText("meta", "truncate")}>{getDotsOpportunityName(notice.item)}</p>
-          <div className="mt-2.5 flex justify-end gap-1">
+          <div className="mt-2.5 flex justify-end gap-3">
             <DotsButton
               variant="ghost"
               size="sm"

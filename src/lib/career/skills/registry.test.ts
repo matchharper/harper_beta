@@ -5,6 +5,7 @@ import test from "node:test";
 import { getEncoding } from "js-tiktoken";
 import {
   SKILL_NAMES,
+  CONNECTION_SKILL_NAMES,
   HIDDEN_SKILL_NAMES,
   findSkill,
   listSkillFiles,
@@ -23,7 +24,7 @@ test("all 16 skills load from their folders with valid frontmatter", () => {
   assert.deepEqual(skills.map(skill => skill.name), [...SKILL_NAMES]);
   assert.equal(skills.length, 16);
   const folders = readdirSync(folder, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
-  assert.deepEqual(folders.sort(), [...SKILL_NAMES, ...HIDDEN_SKILL_NAMES].sort());
+  assert.deepEqual(folders.sort(), [...SKILL_NAMES, ...CONNECTION_SKILL_NAMES, ...HIDDEN_SKILL_NAMES].sort());
   for (const skill of skills) {
     const markdown = readFileSync(path.join(folder, skill.name, "SKILL.md"), "utf8");
     assert.deepEqual(parseSkillMarkdown(markdown), { name: skill.name, description: skill.description, body: skill.body });
@@ -87,6 +88,76 @@ test("developer skills are available for explicit rendering but absent from all 
     assert.equal(readSkillFile(`/skills/${name}/SKILL.md`), undefined);
     assert.ok(!listSkillFiles().some(file => file.path.includes(name)));
     assert.ok(!renderSkillsIndex().includes(name));
+  }
+});
+
+test("connection skills exist only for a person with connections on, after the ordinary ones", () => {
+  // Without connections nothing shows them: the index, the listing, a read by path and a lookup by name.
+  for (const name of CONNECTION_SKILL_NAMES) {
+    assert.equal(findSkill(name), undefined);
+    assert.equal(readSkillFile(`skills/${name}/SKILL.md`), undefined);
+    assert.ok(!listSkillFiles().some(file => file.path.startsWith(`skills/${name}/`)));
+    assert.ok(!renderSkillsIndex().includes(`- ${name} — `));
+  }
+  const skills = listSkills(undefined, true);
+  assert.deepEqual(skills.map(skill => skill.name), [...SKILL_NAMES, ...CONNECTION_SKILL_NAMES]);
+  // Their index is the ordinary one with three lines after it.
+  const index = renderSkillsIndex(undefined, true);
+  assert.ok(index.startsWith(`${renderSkillsIndex()}\n- ${CONNECTION_SKILL_NAMES[0]} — `));
+  for (const name of CONNECTION_SKILL_NAMES) {
+    const markdown = readFileSync(path.join(folder, name, "SKILL.md"), "utf8");
+    const skill = findSkill(name, undefined, true)!;
+    assert.deepEqual(parseSkillMarkdown(markdown), { name, description: skill.description, body: skill.body });
+    assert.equal(readSkillFile(`skills/${name}/SKILL.md`, undefined, true), markdown);
+    assert.ok(skill.description.length > 0 && skill.description.length <= 1024, name);
+    assert.doesNotMatch(skill.description, /\n/, name);
+    const count = tokens(skill.body);
+    assert.ok(count <= 5_000, `${name}: ${count} tokens`);
+  }
+  assert.ok(renderSkillBodies(["asks"], undefined, true).startsWith('<skill name="asks" path="skills/asks/SKILL.md">'));
+});
+
+test("first-conversation for a person with connections on keeps the base text outside its declared changes", () => {
+  const base = findSkill("first-conversation")!;
+  for (const pace of ["fast", "balanced", "thorough"] as const) {
+    const variant = findSkill("first-conversation", pace, true)!;
+    assert.notEqual(variant.body, base.body);
+    assert.equal(variant.description, base.description);
+    assert.match(variant.body, /\n## More than jobs\n/);
+    assert.doesNotMatch(variant.body, /as the agent who will work on their career/);
+    assert.doesNotMatch(variant.body, /the kinds of work they are open to, optional materials/);
+    assert.match(variant.body, /It did not ask what they want from Harper/);
+    assert.doesNotMatch(variant.body, /End by proposing the one piece of work/);
+    assert.match(variant.body, /Everyone else gets the first message's one question/);
+    // Everything before the examples (but the paragraph on what the signup form took, and the one on the first
+    // message, which holds the introduction and the ending) and everything from the next section on is the base text.
+    const examples = "The examples below show the quality wanted in chat.", next = "\n## Getting to know a new user\n";
+    assert.equal(variant.body.slice(variant.body.indexOf(next)), base.body.slice(base.body.indexOf(next)));
+    const head = (body: string) => body.slice(0, body.indexOf(examples)).split("\n")
+      .filter(line => !line.includes("Introduce yourself in a sentence") && !line.startsWith("They joined through a short signup form")
+        // The message with the first search's results: postings only for someone a job could be for.
+        && !line.startsWith("The message with the search's results follows the first one.")
+        // A Harper-connected posting they came from: Harper introduces them to the company itself.
+        && !line.startsWith("- **They came from a specific opportunity.**") && !line.startsWith("- **They signed up on the posting's card.**"));
+    assert.match(variant.body, /offer to introduce them to the company: you introduce them, and the company decides whether to talk/);
+    assert.doesNotMatch(variant.body, /this is Harper's recommendation/);
+    assert.match(variant.body, /Not everyone is with you for a job/);
+    assert.deepEqual(head(variant.body), head(base.body));
+    assert.ok(tokens(variant.body) <= 5_000, `${tokens(variant.body)} tokens`);
+    // What the workspace shows at the skill's path is this same variant.
+    assert.ok(readSkillFile("skills/first-conversation/SKILL.md", pace, true)!.includes("## More than jobs"));
+  }
+  assert.ok(!base.body.includes("## More than jobs"));
+});
+
+test("proactive-contact for a person with connections on differs only in what the default run is for", () => {
+  for (const pace of ["fast", "balanced", "thorough"] as const) {
+    const base = findSkill("proactive-contact", pace)!, variant = findSkill("proactive-contact", pace, true)!;
+    const changed = variant.body.split("\n").filter((line, index) => line !== base.body.split("\n")[index]);
+    assert.equal(changed.length, 1);
+    // Not everyone is with Harper for a job: searching the job market on every run is for someone who would take one.
+    assert.match(changed[0], /given what they are with you for/);
+    assert.doesNotMatch(changed[0], /Every default run searches/);
   }
 });
 

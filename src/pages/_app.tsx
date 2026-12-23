@@ -1,7 +1,7 @@
 // src/pages/_app.tsx
 import ToastProvider from "@/components/toast/ToastProvider";
 import "@/globals.css";
-// Career theme B (dev controls); after globals.css so its tokens win while B is on.
+// /career's design (its tokens apply where data-career-skin is on the document); after globals.css so they win there.
 import "@/styles/career-dots.css";
 import "@/styles/career-dots-opportunities.css";
 import "@/styles/career-dots-documents.css";
@@ -25,6 +25,7 @@ import {
 } from "@/i18n/careerTranslationRoutes";
 import { RouteHistoryProvider } from "@/hooks/useRouteHistory";
 import { useCareerPagePresence } from "@/hooks/career/useCareerPagePresence";
+import { useHarperAppDevice } from "@/hooks/career/useHarperAppDevice";
 import {
   getInitialClientLocalePreference,
   MessagesProvider,
@@ -68,9 +69,10 @@ export default function App({ Component, pageProps }: AppProps) {
   );
   const isCareerPage = isCareerTranslationRoute(currentPath);
   const isCareerLoginPage = router.pathname === "/career_login";
-  useCareerPagePresence(
-    router.pathname === "/career" || router.pathname.startsWith("/career/")
-  );
+  const isCareerRoute =
+    router.pathname === "/career" || router.pathname.startsWith("/career/");
+  useCareerPagePresence(isCareerRoute);
+  useHarperAppDevice(isCareerRoute);
   const isCareerWorkspacePage = router.pathname === "/career/[[...tab]]";
   const isCareerLocalePage = isCareerPage || isCareerLoginPage;
   const isCareerLandingPage = ["/", "/en", "/ko"].includes(router.pathname);

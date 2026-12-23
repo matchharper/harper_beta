@@ -73,3 +73,11 @@ test("routes replies in a /network conversation to the /network Harper, on the r
   assert.deepEqual(classifyInboundEmailJob({ ccAddresses: [], toAddresses: ["network+0123456789abcdef0123456789abcdef@other.example"] }),
     { kind: "reply", metadata: {} });
 });
+
+test("routes a reply of someone who is not a member to their own Harper, on the reply domain only", () => {
+  const address = "ask+0123456789abcdef0123456789abcdef@reply.matchharper.com";
+  assert.deepEqual(classifyInboundEmailJob({ ccAddresses: [], toAddresses: [`Harper <${address}>`] }),
+    { kind: "reply", metadata: { guestEmail: true } });
+  assert.deepEqual(classifyInboundEmailJob({ ccAddresses: [], toAddresses: ["ask+0123456789abcdef0123456789abcdef@other.example"] }),
+    { kind: "reply", metadata: {} });
+});

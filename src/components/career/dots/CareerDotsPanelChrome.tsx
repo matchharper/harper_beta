@@ -9,7 +9,9 @@ import { MessageCircle } from "@/components/animate-ui/icons/hugeicons/message-c
 import { BareButton } from "@/components/ui/button";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
-import { getCareerWorkspaceTabFromPath } from "../CareerWorkspaceNav";
+import { useCareerConnections } from "@/hooks/career/useCareerConnections";
+import { getDotsPlaceLabels } from "./opportunities/labels";
+import { getCareerWorkspaceTabFromPath, getRoomFromPath } from "../CareerWorkspaceNav";
 import { previousCareerPath } from "./careerNavTrail";
 import { DotsIcon, DotsIconButton } from "./DotsIcon";
 import { dotsIconButton } from "./dotsStyles";
@@ -21,6 +23,8 @@ type PanelChrome = {
   actionsTarget: HTMLElement | null;
   /** Where a page says what it is about once its own header has scrolled away (CareerPanelIdentity). */
   identityTarget?: HTMLElement | null;
+  /** Where a page's categories stand (CareerPanelTabs). */
+  tabsTarget?: HTMLElement | null;
 };
 
 /*
@@ -36,20 +40,21 @@ const CHROME = {
   // career-dots-panel-head and career-dots-aside-head are names only: the desktop layout (career-dots.css) sizes
   // the column's children by them.
   head: cn(
-    "career-dots-panel-head relative z-3 flex-none border-b border-transparent transition-[border-color] duration-(--career-dots-base) ease-dots",
-    "group-data-[career-dots-scrolled]/panel:border-dots-border",
-    // Once the page's own header is in the bar, the page's buttons stand right below it: no line.
-    "group-data-[career-dots-scrolled]/panel:has-[[data-panel-identity]]:border-transparent"
+    "career-dots-panel-head @container/panel-bar relative z-3 flex-none border-b border-transparent transition-[border-color] duration-(--career-dots-base) ease-dots",
+    "group-data-[career-dots-scrolled]/panel:border-dots-border"
   ),
-  bar: "flex h-13 items-center gap-1 pr-5 pl-3.5",
+  // 53px with the head's line under it.
+  bar: "flex h-13 items-center gap-2 pr-5 pl-[15px]",
   // The page's name in small type: hidden while the large name is on the page, in once it has scrolled under.
   barTitle: cn(
-    dotsText("subtitle", "min-w-0 flex-1 basis-0 truncate pl-1.5 tracking-[-0.2px]"),
+    dotsText("subtitle", "min-w-0 flex-1 basis-0 truncate pl-1.5"),
     "translate-y-1.5 opacity-0 duration-(--career-dots-base)",
     RISE,
     "group-data-[career-dots-scrolled]/panel:translate-y-0 group-data-[career-dots-scrolled]/panel:opacity-100",
-    "group-has-[.career-dots-panel-back]/panel:hidden"
+    "group-has-[.career-dots-panel-back]/panel:hidden group-has-[.career-dots-panel-tabs:not(:empty)]/panel:hidden"
   ),
+  // A page's categories take the room between the chat button and the page's tools, and scroll sideways within it.
+  tabs: "career-dots-panel-tabs flex min-w-0 flex-1 basis-0 items-center gap-1 pl-1 empty:hidden",
   slot: "empty:hidden",
   identitySlot: "min-w-0 flex-1 basis-0 empty:hidden",
   // `career-dots-panel-actions` names the slot for career-dots-documents.css: a page's tools placed here drop the
@@ -66,13 +71,13 @@ const CHROME = {
 /** A page's own tabs in the bar give way to the way back while one of its items is open. */
 export const DOTS_PANEL_TABS = "group-has-[.career-dots-panel-back]/panel:hidden";
 
-/** Theme B's panel bar on desktop: pages put their back button and their tools into it. Null everywhere else. */
+/** The panel bar on desktop: pages put their back button and their tools into it. Null everywhere else. */
 export const CareerDotsPanelChromeContext = createContext<PanelChrome | null>(
   null
 );
 
 /**
- * The bar on top of theme B's panel: the button that shows or hides the chat beside it, the way back on a page
+ * The bar on top of the panel: the button that shows or hides the chat beside it, the way back on a page
  * opened from another, the page's name in small type, and the page's own tools at the right end. The page's name
  * is also written large at the top of the page (CareerDotsPageTitle); while that large name is on screen the small
  * one is hidden, and once it scrolls up under the bar the small name and a hairline under the bar come in
@@ -84,13 +89,16 @@ export function CareerDotsPanelHeader({
   onToggleChat,
   onBackTarget,
   onIdentityTarget,
+  onTabsTarget,
   onActionsTarget,
 }: {
   title: string;
   chatOpen: boolean;
-  onToggleChat: () => void;
+  /** Absent in a room, where the person's own chat is not shown. */
+  onToggleChat?: () => void;
   onBackTarget: (element: HTMLElement | null) => void;
   onIdentityTarget: (element: HTMLElement | null) => void;
+  onTabsTarget: (element: HTMLElement | null) => void;
   onActionsTarget: (element: HTMLElement | null) => void;
 }) {
   const t = useCareerT();
@@ -100,7 +108,7 @@ export function CareerDotsPanelHeader({
   return (
     <header className={CHROME.head}>
       <div className={CHROME.bar}>
-        <Tooltips text={toggleLabel} side="bottom">
+        {onToggleChat ? <Tooltips text={toggleLabel} side="bottom">
           <AnimateIcon animateOnHover asChild>
             <BareButton
               type="button"
@@ -117,12 +125,15 @@ export function CareerDotsPanelHeader({
               )}
             </BareButton>
           </AnimateIcon>
-        </Tooltips>
+        </Tooltips> : null}
         <div ref={onBackTarget} className={CHROME.slot} />
-        <p className={CHROME.barTitle} aria-hidden>
-          {title}
-        </p>
+        {title ? (
+          <p className={CHROME.barTitle} aria-hidden>
+            {title}
+          </p>
+        ) : null}
         <div ref={onIdentityTarget} className={CHROME.identitySlot} />
+        <div ref={onTabsTarget} className={CHROME.tabs} />
         <div ref={onActionsTarget} className={CHROME.actions} />
       </div>
     </header>
@@ -151,7 +162,7 @@ export function CareerDotsPageTitle({ title }: { title: string }) {
 }
 
 /**
- * Follows how far theme B's panel is scrolled: `--career-dots-title-progress` runs from 0 to 1 while the page's
+ * Follows how far the panel is scrolled: `--career-dots-title-progress` runs from 0 to 1 while the page's
  * large name rises to the bar, and `data-career-dots-scrolled` is on once it has gone under it (on a page with no
  * large name, once anything has). The progress is written on the large name, the one thing that reads it (a custom
  * property set on the column would restyle the whole panel every frame of a scroll); the attribute on the column, and
@@ -207,7 +218,7 @@ export function useDotsPanelScroll(
 }
 
 /**
- * The bar of theme B's narrow column (Harper's panel beside the chat): the way back on the left while an item is
+ * The bar of the narrow column (Harper's panel beside the chat): the way back on the left while an item is
  * open, and one close button on the right. It has no title, no chat toggle and no page tools; the column is not
  * resized.
  */
@@ -223,7 +234,7 @@ export function CareerDotsAsideHeader({
   return (
     <header className={CHROME.asideHead}>
       <div ref={onBackTarget} className={CHROME.slot} />
-      {/* mt-4: 8px below the bar's middle. A margin, not translate: theme A's :active rule moves buttons with translate. */}
+      {/* mt-4: 8px below the bar's middle. A margin, not translate: the shared :active rule moves buttons with translate. */}
       <DotsIconButton
         variant="raised"
         still
@@ -239,6 +250,7 @@ export function CareerDotsAsideHeader({
 /** Names the top-level page a /career path shows; pages opened from another page have no name of their own. */
 function usePlaceLabel() {
   const t = useCareerT();
+  const divided = Boolean(useCareerConnections().data);
   return (path: string) => {
     const query = new URLSearchParams(path.split("?")[1]?.split("#")[0] ?? "");
     const nested = [
@@ -250,6 +262,8 @@ function usePlaceLabel() {
       "workItem",
     ].some((key) => query.has(key));
     if (nested) return null;
+    // One request's own page, a person's or a room's, and one file of a room.
+    if (/^\/career\/(requests|rooms\/[^/?#]+\/(requests|files))\/[^/?#]+/.test(path)) return null;
     const tab = getCareerWorkspaceTabFromPath(path);
     if (tab === "home" || tab === "tasks" || tab === "chat")
       return t("career.sky.chat", "채팅");
@@ -259,7 +273,7 @@ function usePlaceLabel() {
       if (historyTab === "archived") return t("career.dots.nav.archive", "넘긴 기회");
       return query.has("reviewed")
         ? t("career.dots.nav.all_tab", "전체 보기")
-        : t("career.dots.nav.recommended", "추천");
+        : getDotsPlaceLabels(t, divided).recommended;
     }
     if (tab === "documents") return t("career.sky.documents", "자료");
     if (tab === "profile")
@@ -267,6 +281,14 @@ function usePlaceLabel() {
     if (tab === "brief") return t("career.dots.nav.criteria", "내 선호");
     if (tab === "watchlist") return t("career.dots.nav.criteria", "내 선호");
     if (tab === "explore") return t("career.explore.title", "둘러보기");
+    if (tab === "requests") return t("career.connections.requests.title", "요청");
+    if (tab === "rooms") {
+      const part = getRoomFromPath(path)?.part;
+      if (part === "requests") return t("career.connections.requests.title", "요청");
+      if (part === "files") return t("career.sky.documents", "자료");
+      if (part === "settings") return t("career.connections.room.settings", "방 설정");
+      return part === "chat" ? t("career.connections.room.talk", "대화") : t("career.connections.rooms.nav", "방");
+    }
     if (tab === "feed") return t("career.feed.title", "피드");
     if (tab === "work") return "Harper";
     if (tab === "background")
@@ -276,7 +298,7 @@ function usePlaceLabel() {
 }
 
 /**
- * The one way back out of a page opened from another. In theme B's panel it sits in the panel bar, goes back one
+ * The one way back out of a page opened from another. In the panel it sits in the panel bar, goes back one
  * step in history, and names the page that step leads to; a page opened directly (no step before it) falls back
  * to `onBack` under `label`. Elsewhere it renders `children`, the page's own back control.
  */
@@ -326,7 +348,7 @@ export function CareerPageBack({
   );
 }
 
-/** Tools a page owns (sort, search, add), shown on the right of theme B's panel bar; in place elsewhere. */
+/** Tools a page owns (sort, search, add), shown on the right of the panel bar; in place elsewhere. */
 export function CareerPanelActions({ children }: { children: ReactNode }) {
   const chrome = useContext(CareerDotsPanelChromeContext);
   if (!chrome) return <>{children}</>;
@@ -334,8 +356,16 @@ export function CareerPanelActions({ children }: { children: ReactNode }) {
   return createPortal(children, chrome.actionsTarget);
 }
 
+/** The categories a page is divided into, in the panel bar; in place elsewhere. */
+export function CareerPanelTabs({ children }: { children: ReactNode }) {
+  const chrome = useContext(CareerDotsPanelChromeContext);
+  if (!chrome) return <>{children}</>;
+  if (!chrome.tabsTarget) return null;
+  return createPortal(children, chrome.tabsTarget);
+}
+
 /**
- * What the open page is about, in theme B's panel bar: a logo, a name and who it belongs to. The page shows it once
+ * What the open page is about, in the panel bar: a logo, a name and who it belongs to. The page shows it once
  * its own header has scrolled under the bar, and it fades in there. It repeats the header, so it is not read aloud.
  */
 export function CareerPanelIdentity({
@@ -370,6 +400,6 @@ export function CareerPanelIdentity({
   );
 }
 
-/** True inside theme B's desktop panel, where the panel bar already shows the page title and the way back. */
+/** True inside the desktop panel, where the panel bar already shows the page title and the way back. */
 export const useCareerDotsPanelChrome = () =>
   useContext(CareerDotsPanelChromeContext) !== null;

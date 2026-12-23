@@ -1,0 +1,94 @@
+{
+ "name": "quiet",
+ "personas": {
+  "jian": {
+   "userId": "a1000031-0000-4000-8000-000000000031",
+   "email": "jian.fixture@example.test",
+   "profile": {
+    "name": "서지안",
+    "headline": "Backend Engineer · 결제 승인·정산 9년",
+    "location": "서울",
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": "서지안 · 백엔드 엔지니어 (9년)\n- 페이브릿지 (2020–현재): 결제 승인 서버와 가맹점 정산 원장. 정산 배치를 이벤트 기반으로 다시 설계해 마감 시간을 6시간에서 40분으로 줄임. 지금은 정산 플랫폼 팀 테크 리드 (6명)\n- 커머스온 (2017–2020): 주문·결제 백엔드 (Java, Spring)\n학력: 연세대 컴퓨터과학"
+   },
+   "experiences": [
+    {
+     "company_name": "페이브릿지",
+     "role": "Tech Lead, Settlement Platform",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "결제 승인 서버와 가맹점 정산 원장. 정산 배치 재설계."
+    },
+    {
+     "company_name": "커머스온",
+     "role": "Backend Engineer",
+     "start_date": "2017-02-01",
+     "end_date": "2020-02-01",
+     "description": "주문·결제 백엔드"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": [],
+   "onboardingActive": true
+  }
+ },
+ "cast": {
+  "jian": {},
+  "seoyun": {
+   "periodic": false
+  },
+  "jihoon": {
+   "firstRunInDays": 2
+  },
+  "eunji": {
+   "periodic": false,
+   "played": false
+  },
+  "taeho": {
+   "periodic": false,
+   "played": false
+  },
+  "yuna": {
+   "periodic": false,
+   "played": false
+  }
+ },
+ "include": [
+  "market-kr.json"
+ ],
+ "seed": [
+  {
+   "as": "yuna",
+   "do": "request",
+   "slug": "settlement-cycle-talk",
+   "open": true,
+   "request": "# 정산 주기를 줄여 본 엔지니어와 1시간\n정유나(정산·회계 시스템 PM)가 가맹점 정산 주기를 D+2에서 D+1로 줄이는 기획을 맡았다. 실제로 정산 배치를 고쳐 주기를 줄여 본 백엔드 엔지니어에게 어디서 막히는지 듣고 싶어 한다. 사례비 20만 원, 온라인 1시간, 1월 중.",
+   "share": "정산 시스템 PM 한 분이 가맹점 정산 주기를 줄이는 일을 맡았어요. 정산 배치나 원장을 직접 고쳐서 주기를 줄여 본 백엔드 엔지니어께 어디서 가장 막혔는지 1시간 듣고 싶어 하세요. 온라인이고 사례비는 20만 원, 1월 중 편하신 시간으로 잡으면 돼요. 채용 이야기는 아니에요."
+  },
+  {
+   "as": "eunji",
+   "do": "request",
+   "slug": "payment-failure-interview",
+   "open": true,
+   "request": "# 결제 실패를 다뤄 본 사람 인터뷰\n최은지(UX 리서처, 금융 앱)가 결제 실패 화면을 다시 설계하려고 한다. 결제 승인 서버를 운영해 본 엔지니어나 PM에게 실패 사유가 실제로 어떻게 나뉘는지 30분 묻고 싶다. 사례 5만 원 상품권.",
+   "share": "금융 앱 UX 리서처 한 분이 결제 실패 화면을 다시 설계하고 있어요. 결제 승인 쪽을 운영해 본 엔지니어나 PM께 실패 사유가 실제로 어떻게 나뉘는지 30분만 여쭙고 싶어 하세요. 온라인이고 5만 원 상품권을 드려요."
+  }
+ ]
+}

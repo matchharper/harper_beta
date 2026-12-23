@@ -11,10 +11,12 @@ import { activityAdapter, applicationsAdapter, messagesAdapter, recommendationsA
 import { documentsAdapter, profileAdapter, profilesAdapter } from "./adapters/profile";
 import { sharedCompaniesAdapter } from "./adapters/shared";
 import { companyWeightsAdapter } from "./adapters/companyWeights";
+import { asksAdapter, matchingFileAdapter, openAdapter, requestsAdapter, roomsAdapter } from "./adapters/connections";
+import { categoriesAdapter } from "./adapters/categories";
 import { calendarAdapter, mailAdapter } from "./adapters/external";
 import { docsAdapter, skillsAdapter, toolResultsAdapter } from "./adapters/static";
 import { asFolder } from "./paths";
-import type { WorkspaceAdapter, WorkspaceListing, WorkspaceListPage } from "./types";
+import type { WorkspaceAdapter, WorkspaceListing, WorkspaceListPage, WorkspaceScope } from "./types";
 
 /** The order the root lists them in: the files Harper keeps first, then records, then reference material. */
 export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
@@ -22,6 +24,7 @@ export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
   harperFileAdapter,
   preferencesFileAdapter,
   bringUpFileAdapter,
+  matchingFileAdapter,
   actionItemsAdapter,
   profileAdapter,
   homeAdapter,
@@ -32,6 +35,11 @@ export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
   searchesAdapter,
   workNotesAdapter,
   journalAdapter,
+  categoriesAdapter,
+  requestsAdapter,
+  asksAdapter,
+  openAdapter,
+  roomsAdapter,
   companiesAdapter,
   documentsAdapter,
   profilesAdapter,
@@ -83,10 +91,11 @@ export function adaptersUnder(path: string) {
   return WORKSPACE_ADAPTERS.filter(adapter => adapter.prefix.startsWith(folder) || path === adapter.prefix || path.startsWith(adapter.prefix));
 }
 
-export function rootListing(): WorkspaceListPage {
+export function rootListing(scope?: WorkspaceScope): WorkspaceListPage {
   const entries: WorkspaceListing[] = [];
   const seenParents = new Set<string>();
   for (const adapter of WORKSPACE_ADAPTERS) {
+    if (scope && adapter.hidden?.(scope)) continue;
     const parent = Object.keys(PARENT_FOLDERS).find(name => PARENT_FOLDERS[name].children.includes(adapter.prefix));
     if (parent) {
       if (seenParents.has(parent)) continue;

@@ -11,8 +11,10 @@ import {
 import GmailIntegrationOverview from "@/components/career/integrations/GmailIntegrationOverview";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 export default function GmailAnimationPreviewPage() {
+  useCareerDotsRootSkin(true);
   const t = useCareerT();
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);

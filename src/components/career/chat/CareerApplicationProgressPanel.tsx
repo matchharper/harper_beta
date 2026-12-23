@@ -694,16 +694,12 @@ function ApplicationFormSheet({ form, onClose, t }: { form: { formId: number; na
  * Where each delegated application stands, above the composer. Collapsed to one line by default; shown while a
  * reply streams too, because it reports recorded progress rather than asking anything.
  *
- * Collapsed, it keeps to the right end of its row at its content's width when it shares the row with a button
- * (`compact`), dropping what does not fit in its `@container` (first "펼치기", then "답 필요") instead of wrapping; on
- * mobile always, as only the count and the chevron. Expanded, it opens upward from where it is, over the whole row
- * (its parent row is the positioned box).
+ * Collapsed on a phone, it keeps to the right end of its row as only the count and the chevron. Expanded, it opens
+ * upward from where it is, over the whole row (its parent row is the positioned box).
  */
 export function CareerApplicationProgressPanel({
-  compact = false,
   conversationId,
 }: {
-  compact?: boolean;
   conversationId?: string | null;
 }) {
   const t = useCareerT();
@@ -747,10 +743,8 @@ export function CareerApplicationProgressPanel({
   };
   const counts = careerApplicationCounts(applications);
   const isMobile = useIsMobile();
-  const small = !expanded && (compact || isMobile);
   // Phones show only the count and the chevron.
-  const minimal = !expanded && isMobile;
-  // Only the count that asks something of the person stays in the small summary.
+  const small = !expanded && isMobile;
   const smallHidden = small ? "hidden" : undefined;
   return (
     <>
@@ -760,8 +754,8 @@ export function CareerApplicationProgressPanel({
           className={cn(
             "career-glass career-work-surface overflow-hidden",
             small && "ml-auto w-fit max-w-full",
-            // Opened, it stays where its summary is and grows upward over its row (and the button beside it), with
-            // the list above the summary, so the summary does not move.
+            // Opened, it stays where its summary is and grows upward over its row, with the list above the summary,
+            // so the summary does not move.
             expanded && "absolute inset-x-0 bottom-2 z-10 flex flex-col-reverse"
           )}
           data-career-application-progress=""
@@ -779,12 +773,12 @@ export function CareerApplicationProgressPanel({
                 {t("career.applicationProgress.summary.total", "지원 {count}건", { values: { count: counts.total } })}
               </span>
               {counts.submitted ? <Count className={smallHidden}>{t("career.applicationProgress.summary.submitted", "제출 {count}", { values: { count: counts.submitted } })}</Count> : null}
-              {counts.needsYou ? <Count emphasis className={minimal ? "hidden" : small ? "@max-[10.5rem]:hidden" : undefined}>{t("career.applicationProgress.summary.needs_you", "답 필요 {count}", { values: { count: counts.needsYou } })}</Count> : null}
+              {counts.needsYou ? <Count emphasis className={smallHidden}>{t("career.applicationProgress.summary.needs_you", "답 필요 {count}", { values: { count: counts.needsYou } })}</Count> : null}
               {counts.inProgress ? <Count className={smallHidden}>{t("career.applicationProgress.summary.in_progress", "진행 중 {count}", { values: { count: counts.inProgress } })}</Count> : null}
               {counts.stopped ? <Count className={smallHidden}>{t("career.applicationProgress.summary.stopped", "멈춤 {count}", { values: { count: counts.stopped } })}</Count> : null}
             </span>
             <span className="flex shrink-0 items-center gap-0.5 text-[12px] leading-5 text-neutral-muted">
-              <span className={minimal ? "hidden" : small ? "@max-[13rem]:hidden" : undefined}>
+              <span className={smallHidden}>
                 {expanded ? t("career.applicationProgress.collapse", "접기") : t("career.applicationProgress.expand", "펼치기")}
               </span>
               {expanded ? <ChevronDown aria-hidden="true" className="size-3.5" /> : <ChevronUp aria-hidden="true" className="size-3.5" />}

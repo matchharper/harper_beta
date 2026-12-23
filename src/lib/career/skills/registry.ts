@@ -35,6 +35,16 @@ import RECOMMENDATION_WRITING from "./recommendation-writing/SKILL.md";
 import WHAT_PEOPLE_MOVE_FOR from "./recommendation-writing/references/what-people-move-for.md";
 import RESUME from "./resume/SKILL.md";
 import STRONG_RESUME from "./resume/references/strong-resume.md";
+import PEOPLE_REQUEST from "./people-request/SKILL.md";
+import PEOPLE_SEARCH from "./people-search/SKILL.md";
+import HIRING from "./hiring/SKILL.md";
+import TEAM_AI_PROMPT from "./hiring/references/team-ai-prompt.md";
+import HIRING_PEOPLE from "./hiring-people/SKILL.md";
+import ASKS from "./asks/SKILL.md";
+import ROOMS from "./rooms/SKILL.md";
+import CATEGORIES from "./categories/SKILL.md";
+import OUTSIDE_PEOPLE from "./outside-people/SKILL.md";
+import { connectionsVariant } from "./connectionsVariant";
 
 /** Index order. */
 export const SKILL_NAMES = [
@@ -56,9 +66,20 @@ export const SKILL_NAMES = [
   "memory-review",
 ] as const;
 
-/** Never exposed through the ordinary index, workspace listing, search or read. */
-export const HIDDEN_SKILL_NAMES = [CAREER_DEV_SKILL] as const;
-const ALL_SKILL_NAMES = [...SKILL_NAMES, ...HIDDEN_SKILL_NAMES] as const;
+/**
+ * Skills only a person with connections on has (src/lib/connections): listed after the ordinary ones in their
+ * index, and absent from everyone else's index, workspace listing, search and read.
+ */
+export const CONNECTION_SKILL_NAMES = ["people-request", "hiring", "hiring-people", "asks", "rooms", "categories"] as const;
+
+/**
+ * Never exposed through the ordinary index, workspace listing, search or read. `outside-people` is read only by the
+ * run that writes with someone who is not a member (harper/guestTurn.ts). `people-search` comes only with a run
+ * without the person who asked (harper/input.ts): how Harper looks for people is not something a reply to them
+ * should have at hand, because what a reply has at hand it says.
+ */
+export const HIDDEN_SKILL_NAMES = [CAREER_DEV_SKILL, "outside-people", "people-search"] as const;
+const ALL_SKILL_NAMES = [...SKILL_NAMES, ...CONNECTION_SKILL_NAMES, ...HIDDEN_SKILL_NAMES] as const;
 export type SkillName = (typeof ALL_SKILL_NAMES)[number];
 
 export type Skill = {
@@ -105,6 +126,14 @@ const SOURCES: Record<SkillName, { markdown: string; references?: Record<string,
   "action-items": { markdown: ACTION_ITEMS },
   "proactive-contact": { markdown: PROACTIVE_CONTACT },
   "memory-review": { markdown: MEMORY_REVIEW },
+  "people-request": { markdown: PEOPLE_REQUEST },
+  hiring: { markdown: HIRING, references: { "references/team-ai-prompt.md": TEAM_AI_PROMPT } },
+  "hiring-people": { markdown: HIRING_PEOPLE },
+  asks: { markdown: ASKS },
+  rooms: { markdown: ROOMS },
+  categories: { markdown: CATEGORIES },
+  "outside-people": { markdown: OUTSIDE_PEOPLE },
+  "people-search": { markdown: PEOPLE_SEARCH },
 };
 
 /**
@@ -122,10 +151,13 @@ const SNAPSHOT_MARKDOWN: Record<CareerRecommendationSnapshotPace, Partial<Record
   },
 };
 
-function sourceOf(name: SkillName, pace: CareerRecommendationPace) {
+function sourceOf(name: SkillName, pace: CareerRecommendationPace, connections = false) {
   const source = SOURCES[name];
   const snapshot = pace === "fast" ? undefined : SNAPSHOT_MARKDOWN[pace][name];
-  return snapshot ? { ...source, markdown: snapshot } : source;
+  const markdown = snapshot ?? source.markdown;
+  // A person with connections on meets a Harper that also brings paid work and people and finds people for them,
+  // so their first conversation and what the default run is for are written differently (connectionsVariant.ts).
+  return { ...source, markdown: connections ? connectionsVariant(name, markdown) : markdown };
 }
 
 export function isSkillName(value: string): value is SkillName {
@@ -200,14 +232,15 @@ function contentVersion(markdown: string, references: Record<string, string>) {
   return hash.digest("hex").slice(0, 12);
 }
 
-const loaded = new Map<CareerRecommendationPace, ReadonlyMap<SkillName, Skill>>();
+const loaded = new Map<string, ReadonlyMap<SkillName, Skill>>();
 
-function registry(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE): ReadonlyMap<SkillName, Skill> {
-  const cached = loaded.get(pace);
+function registry(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE, connections = false): ReadonlyMap<SkillName, Skill> {
+  const key = `${pace}|${connections}`;
+  const cached = loaded.get(key);
   if (cached) return cached;
   const skills = new Map<SkillName, Skill>();
   for (const folder of ALL_SKILL_NAMES) {
-    const { markdown, references = {} } = sourceOf(folder, pace);
+    const { markdown, references = {} } = sourceOf(folder, pace, connections);
     const parsed = parseSkillMarkdown(markdown);
     if (parsed.name !== folder) throw new Error(`skills/${folder}/SKILL.md names itself "${parsed.name}".`);
     skills.set(folder, Object.freeze({
@@ -216,45 +249,50 @@ function registry(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION
       version: contentVersion(markdown, references),
     }));
   }
-  loaded.set(pace, skills);
+  loaded.set(key, skills);
   return skills;
 }
 
-export function listSkills(pace?: CareerRecommendationPace): Skill[] {
-  return SKILL_NAMES.map(name => registry(pace).get(name)!);
+/** The skills a person can list and read: the ordinary ones, and with `connections` the connection skills after them. */
+function visibleNames(connections: boolean): readonly SkillName[] {
+  return connections ? [...SKILL_NAMES, ...CONNECTION_SKILL_NAMES] : SKILL_NAMES;
 }
 
-export function findSkill(name: string, pace?: CareerRecommendationPace): Skill | undefined {
-  return (SKILL_NAMES as readonly string[]).includes(name) ? registry(pace).get(name as SkillName) : undefined;
+export function listSkills(pace?: CareerRecommendationPace, connections = false): Skill[] {
+  return visibleNames(connections).map(name => registry(pace, connections).get(name)!);
+}
+
+export function findSkill(name: string, pace?: CareerRecommendationPace, connections = false): Skill | undefined {
+  return (visibleNames(connections) as readonly string[]).includes(name) ? registry(pace, connections).get(name as SkillName) : undefined;
 }
 
 /** Every skill file as the workspace shows it: `skills/<name>/SKILL.md` and its references. */
-export function listSkillFiles(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE): Array<{ path: string; text: string }> {
-  return listSkills(pace).flatMap(skill => [
-    { path: skillPath(skill.name), text: sourceOf(skill.name, pace).markdown },
+export function listSkillFiles(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE, connections = false): Array<{ path: string; text: string }> {
+  return listSkills(pace, connections).flatMap(skill => [
+    { path: skillPath(skill.name), text: sourceOf(skill.name, pace, connections).markdown },
     ...Object.keys(skill.references).sort().map(path => ({ path: `skills/${skill.name}/${path}`, text: skill.references[path] })),
   ]);
 }
 
 /** A skill file by workspace path, or undefined when no such file exists. */
-export function readSkillFile(path: string, pace?: CareerRecommendationPace): string | undefined {
+export function readSkillFile(path: string, pace?: CareerRecommendationPace, connections = false): string | undefined {
   const normalized = path.trim().replace(/^\.?\/+/, "");
-  return listSkillFiles(pace).find(file => file.path === normalized)?.text;
+  return listSkillFiles(pace, connections).find(file => file.path === normalized)?.text;
 }
 
 /** Always in the base input and identical on every call: one line per skill, name and when to use it. */
-export function renderSkillsIndex(pace?: CareerRecommendationPace): string {
+export function renderSkillsIndex(pace?: CareerRecommendationPace, connections = false): string {
   return [
     "## Skills index",
     "A skill's body is at skills/<name>/SKILL.md; paths inside a body are relative to its folder.",
-    ...listSkills(pace).map(skill => `- ${skill.name} — ${skill.description}`),
+    ...listSkills(pace, connections).map(skill => `- ${skill.name} — ${skill.description}`),
   ].join("\n");
 }
 
 /** Bodies of the given skills in index order, each marked with its name and path. */
-export function renderSkillBodies(names: readonly SkillName[], pace?: CareerRecommendationPace): string {
+export function renderSkillBodies(names: readonly SkillName[], pace?: CareerRecommendationPace, connections = false): string {
   const wanted = new Set(names);
-  return [...registry(pace).values()]
+  return [...registry(pace, connections).values()]
     .filter(skill => wanted.has(skill.name))
     .map(skill => `<skill name="${skill.name}" path="${skillPath(skill.name)}">\n${skill.body}\n</skill>`)
     .join("\n\n");

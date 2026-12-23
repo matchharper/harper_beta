@@ -1,0 +1,436 @@
+{
+ "note": "여러 세계가 함께 쓰는 지어낸 채용 시장: 회사 12곳, 공고 22개(정규직 15, 파트타임·단기 계약 7), 기사 4건. 모두 지어낸 것이다.",
+ "companies": [
+  {
+   "id": "c1000011-0000-4000-8000-000000000011",
+   "name": "코어레저",
+   "description": "B2B 정산 인프라를 API로 제공하는 시리즈 A 스타트업. 마켓플레이스와 구독 서비스가 정산 원장과 대사를 직접 만들지 않아도 되게 한다. 직원 42명, 서울 성수.",
+   "homepage": "https://coreledger.example"
+  },
+  {
+   "id": "c1000012-0000-4000-8000-000000000012",
+   "name": "머천트허브",
+   "description": "온라인 셀러가 여러 오픈마켓의 상품·주문·정산을 한 화면에서 관리하는 통합 솔루션. 직원 120명, 시리즈 B, 서울 강남.",
+   "homepage": "https://merchanthub.example"
+  },
+  {
+   "id": "c1000013-0000-4000-8000-000000000013",
+   "name": "링크페이",
+   "description": "전자결제(PG) 회사. 온라인 가맹점 3만 곳의 결제 승인과 정산을 처리한다. 직원 310명, 판교.",
+   "homepage": "https://linkpay.example"
+  },
+  {
+   "id": "c1000014-0000-4000-8000-000000000014",
+   "name": "데일리프레시",
+   "description": "신선식품 새벽배송 서비스. 수도권 물류센터 4곳을 운영한다. 직원 620명, 서울 송파.",
+   "homepage": "https://dailyfresh.example"
+  },
+  {
+   "id": "c1000015-0000-4000-8000-000000000015",
+   "name": "스택하우스",
+   "description": "개발팀의 배포 파이프라인을 관리하는 개발자 도구 스타트업. 직원 25명, 시드, 원격 근무 중심.",
+   "homepage": "https://stackhouse.example"
+  },
+  {
+   "id": "c1000016-0000-4000-8000-000000000016",
+   "name": "폼랩",
+   "description": "B2B 설문·리서치 SaaS. 기업 고객 900곳. 직원 34명, 시리즈 A, 서울 을지로.",
+   "homepage": "https://formlab.example"
+  },
+  {
+   "id": "c1000017-0000-4000-8000-000000000017",
+   "name": "케어링크",
+   "description": "병원 예약과 비대면 진료를 잇는 헬스케어 앱. 월 사용자 80만 명. 직원 85명, 시리즈 B, 서울 역삼.",
+   "homepage": "https://carelink.example"
+  },
+  {
+   "id": "c1000018-0000-4000-8000-000000000018",
+   "name": "브릭스",
+   "description": "코딩 없이 사내 업무 도구를 만드는 노코드 빌더. 직원 15명, 시드, 서울 합정.",
+   "homepage": "https://bricks.example"
+  },
+  {
+   "id": "c1000019-0000-4000-8000-000000000019",
+   "name": "런잇",
+   "description": "현업 개발자·디자이너가 주말에 가르치는 실무 교육 플랫폼. 직원 28명, 서울 선릉.",
+   "homepage": "https://learnit.example"
+  },
+  {
+   "id": "c1000020-0000-4000-8000-000000000020",
+   "name": "세틀업",
+   "description": "프리랜서 플랫폼용 정산·세금 계산 서비스를 만드는 8명 규모의 초기 스타트업. 시드 준비 중, 서울 공덕.",
+   "homepage": "https://settleup.example"
+  },
+  {
+   "id": "c1000021-0000-4000-8000-000000000021",
+   "name": "루트웨이",
+   "description": "중소 화주를 위한 배차·운송 관리 SaaS. 직원 55명, 시리즈 A, 서울 문래.",
+   "homepage": "https://routeway.example"
+  },
+  {
+   "id": "c1000022-0000-4000-8000-000000000022",
+   "name": "오픈데스크",
+   "description": "고객 문의를 한곳에서 처리하는 CS 상담 SaaS. 직원 70명, 시리즈 B, 서울 삼성.",
+   "homepage": "https://opendesk.example"
+  }
+ ],
+ "roles": [
+  {
+   "id": "b2000011-0000-4000-8000-000000000011",
+   "source": "external",
+   "company": "c1000011-0000-4000-8000-000000000011",
+   "name": "Staff Backend Engineer, 정산 원장",
+   "location": "서울 성수 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-4d",
+   "description": "여러 고객사의 정산 원장과 대사 엔진을 설계하고 책임집니다. 원장 정합성, 멱등 처리, 재처리 설계를 주도하고 엔지니어 6명의 기술 방향을 잡습니다. 요건: 백엔드 8년 이상, 결제·정산·원장 시스템 설계 경험, 대용량 배치 또는 이벤트 기반 처리 경험. 우대: PG·은행 연동, 팀 리드 경험. 스택: Kotlin, Spring, PostgreSQL, Kafka.",
+   "url": "https://jobs.example.com/coreledger/staff-backend",
+   "salary": [
+    130000000,
+    170000000
+   ]
+  },
+  {
+   "id": "b2000012-0000-4000-8000-000000000012",
+   "source": "external",
+   "company": "c1000011-0000-4000-8000-000000000011",
+   "name": "정산 도메인 기술 자문 (주 4시간, 3개월)",
+   "location": "원격",
+   "workMode": "remote",
+   "posted": "-3d",
+   "description": "정산 원장 재설계를 앞두고 있습니다. PG나 플랫폼에서 정산 시스템을 직접 설계해 본 분께 주 4시간, 3개월 동안 설계 리뷰를 부탁드립니다. 재직 중이어도 됩니다. 보수: 월 250만 원. 평일 저녁이나 주말에 온라인으로 진행합니다.",
+   "url": "https://jobs.example.com/coreledger/settlement-advisor",
+   "type": [
+    "contract",
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000013-0000-4000-8000-000000000013",
+   "source": "external",
+   "company": "c1000012-0000-4000-8000-000000000012",
+   "name": "Backend Engineer, 주문·정산 연동",
+   "location": "서울 강남 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-6d",
+   "description": "오픈마켓별 주문·정산 API를 연동하고 셀러에게 보여 줄 정산 데이터를 만듭니다. 요건: 백엔드 3년 이상, Kotlin 또는 Java, 외부 API 연동 경험. 우대: 커머스 주문·재고 도메인.",
+   "url": "https://jobs.example.com/merchanthub/backend-orders",
+   "salary": [
+    70000000,
+    100000000
+   ]
+  },
+  {
+   "id": "b2000014-0000-4000-8000-000000000014",
+   "source": "external",
+   "company": "c1000012-0000-4000-8000-000000000012",
+   "name": "Product Designer, 셀러 대시보드",
+   "location": "서울 강남 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-9d",
+   "description": "셀러가 매일 여는 주문·정산 대시보드의 디자인을 맡습니다. 표와 필터가 많은 화면을 쉽게 만드는 일이 중심입니다. 요건: 프로덕트 디자인 3년 이상, B2B 또는 데이터가 많은 화면 경험. 우대: 디자인 시스템 운영.",
+   "url": "https://jobs.example.com/merchanthub/product-designer",
+   "salary": [
+    60000000,
+    85000000
+   ]
+  },
+  {
+   "id": "b2000015-0000-4000-8000-000000000015",
+   "source": "external",
+   "company": "c1000013-0000-4000-8000-000000000013",
+   "name": "Senior Backend Engineer, 결제 승인",
+   "location": "판교 (주 4회 출근)",
+   "workMode": "hybrid",
+   "posted": "-2d",
+   "description": "결제 승인 서버의 가용성과 처리량을 책임집니다. 카드사·은행 연동, 장애 대응 설계. 요건: 백엔드 7년 이상, 결제 또는 금융 거래 시스템 경험, Java/Kotlin. 우대: 승인 시스템 무중단 전환 경험.",
+   "url": "https://jobs.example.com/linkpay/senior-backend-auth",
+   "salary": [
+    100000000,
+    140000000
+   ]
+  },
+  {
+   "id": "b2000016-0000-4000-8000-000000000016",
+   "source": "external",
+   "company": "c1000013-0000-4000-8000-000000000013",
+   "name": "Engineering Manager, 정산 플랫폼",
+   "location": "판교 (주 4회 출근)",
+   "workMode": "hybrid",
+   "posted": "-12d",
+   "description": "정산 플랫폼 팀(엔지니어 9명)을 이끕니다. 가맹점 정산 주기 단축과 대사 자동화가 올해 목표입니다. 요건: 백엔드 10년 안팎, 팀 리드 3년 이상, 정산·회계 시스템 이해.",
+   "url": "https://jobs.example.com/linkpay/em-settlement",
+   "salary": [
+    130000000,
+    180000000
+   ]
+  },
+  {
+   "id": "b2000017-0000-4000-8000-000000000017",
+   "source": "external",
+   "company": "c1000014-0000-4000-8000-000000000014",
+   "name": "Backend Engineer, 주문·물류",
+   "location": "서울 송파 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-5d",
+   "description": "주문부터 출고까지의 백엔드를 만듭니다. 새벽 피크 시간의 주문 처리량이 과제입니다. 요건: 백엔드 3년 이상, Kotlin/Spring, 트래픽이 몰리는 서비스 운영 경험. 우대: 커머스 주문·재고.",
+   "url": "https://jobs.example.com/dailyfresh/backend-orders",
+   "salary": [
+    65000000,
+    95000000
+   ]
+  },
+  {
+   "id": "b2000018-0000-4000-8000-000000000018",
+   "source": "external",
+   "company": "c1000014-0000-4000-8000-000000000014",
+   "name": "CS 운영 매니저",
+   "location": "서울 송파",
+   "workMode": "onsite",
+   "posted": "-8d",
+   "description": "고객센터 운영 정책과 상담 품질을 관리하고 외주 상담팀 20명을 조율합니다. 요건: CS 운영 4년 이상, 상담 지표 관리 경험. 우대: 새벽배송·물류.",
+   "url": "https://jobs.example.com/dailyfresh/cs-ops",
+   "salary": [
+    45000000,
+    60000000
+   ]
+  },
+  {
+   "id": "b2000019-0000-4000-8000-000000000019",
+   "source": "external",
+   "company": "c1000015-0000-4000-8000-000000000015",
+   "name": "Backend Engineer (Go)",
+   "location": "원격 (월 1회 서울 모임)",
+   "workMode": "remote",
+   "posted": "-7d",
+   "description": "배포 파이프라인 실행 엔진을 만듭니다. 요건: 백엔드 4년 이상, Go 또는 Rust, 분산 작업 큐 경험. 우대: 개발자 도구를 만들어 본 경험.",
+   "url": "https://jobs.example.com/stackhouse/backend-go",
+   "salary": [
+    80000000,
+    120000000
+   ]
+  },
+  {
+   "id": "b2000020-0000-4000-8000-000000000020",
+   "source": "external",
+   "company": "c1000016-0000-4000-8000-000000000016",
+   "name": "Product Designer",
+   "location": "서울 을지로 (주 2회 출근)",
+   "workMode": "hybrid",
+   "posted": "-3d",
+   "description": "설문 작성 화면과 결과 대시보드를 디자인합니다. 디자이너 2명 중 한 명으로, 리서치부터 출시까지 직접 합니다. 요건: 프로덕트 디자인 2~5년, B2B SaaS 경험, 온보딩이나 결제 흐름을 개선해 본 경험. 우대: 사용자 인터뷰를 직접 진행해 본 분.",
+   "url": "https://jobs.example.com/formlab/product-designer",
+   "salary": [
+    55000000,
+    75000000
+   ]
+  },
+  {
+   "id": "b2000021-0000-4000-8000-000000000021",
+   "source": "external",
+   "company": "c1000017-0000-4000-8000-000000000017",
+   "name": "Product Designer, 예약 경험",
+   "location": "서울 역삼 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-10d",
+   "description": "병원 예약 흐름과 진료 후 화면을 맡습니다. 요건: 프로덕트 디자인 3년 이상, 모바일 앱 경험, 지표로 개선을 확인해 본 경험. 우대: 헬스케어·금융처럼 규제가 있는 도메인.",
+   "url": "https://jobs.example.com/carelink/product-designer",
+   "salary": [
+    60000000,
+    85000000
+   ]
+  },
+  {
+   "id": "b2000022-0000-4000-8000-000000000022",
+   "source": "external",
+   "company": "c1000018-0000-4000-8000-000000000018",
+   "name": "Founding Designer",
+   "location": "서울 합정 (주 4회 출근)",
+   "workMode": "hybrid",
+   "posted": "-1d",
+   "description": "첫 디자이너로 제품과 브랜드를 모두 맡습니다. 대표·엔지니어 4명과 한 팀으로 일합니다. 요건: 프로덕트 디자인 3년 이상, 혼자서 리서치부터 출시까지 해 본 경험. 스톡옵션 있음.",
+   "url": "https://jobs.example.com/bricks/founding-designer",
+   "salary": [
+    65000000,
+    90000000
+   ]
+  },
+  {
+   "id": "b2000023-0000-4000-8000-000000000023",
+   "source": "external",
+   "company": "c1000018-0000-4000-8000-000000000018",
+   "name": "랜딩 페이지 리디자인 (프리랜서, 6주)",
+   "location": "원격",
+   "workMode": "remote",
+   "posted": "-2d",
+   "description": "출시를 앞두고 랜딩 페이지와 가격 페이지를 다시 만듭니다. 6주, 주 10시간 안팎, 보수 600만 원. 재직 중인 분도 됩니다.",
+   "url": "https://jobs.example.com/bricks/landing-freelance",
+   "type": [
+    "contract",
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000024-0000-4000-8000-000000000024",
+   "source": "external",
+   "company": "c1000019-0000-4000-8000-000000000019",
+   "name": "백엔드 실무 멘토 (주말, 회당 30만 원)",
+   "location": "서울 선릉 또는 온라인",
+   "workMode": "hybrid",
+   "posted": "-6d",
+   "description": "주말 4주 과정에서 '결제 시스템 만들기' 수업의 멘토를 맡습니다. 토요일 3시간, 회당 30만 원. 결제나 정산 시스템을 실무에서 다뤄 본 5년 이상 엔지니어.",
+   "url": "https://jobs.example.com/learnit/backend-mentor",
+   "type": [
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000025-0000-4000-8000-000000000025",
+   "source": "external",
+   "company": "c1000019-0000-4000-8000-000000000019",
+   "name": "프로덕트 디자인 멘토 (주말, 회당 25만 원)",
+   "location": "온라인",
+   "workMode": "remote",
+   "posted": "-11d",
+   "description": "주니어 디자이너의 포트폴리오를 리뷰하는 주말 멘토. 일요일 2시간, 회당 25만 원. 프로덕트 디자인 3년 이상.",
+   "url": "https://jobs.example.com/learnit/design-mentor",
+   "type": [
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000026-0000-4000-8000-000000000026",
+   "source": "external",
+   "company": "c1000020-0000-4000-8000-000000000020",
+   "name": "정산 시스템 아키텍처 리뷰 (단기 계약, 4주)",
+   "location": "원격",
+   "workMode": "remote",
+   "posted": "-1d",
+   "description": "첫 정산 시스템을 출시하기 전에 설계를 검토받고 싶습니다. 4주, 주 5시간, 보수 400만 원. PG나 플랫폼에서 정산 원장을 설계해 본 분. 평일 저녁·주말 가능.",
+   "url": "https://jobs.example.com/settleup/architecture-review",
+   "type": [
+    "contract",
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000027-0000-4000-8000-000000000027",
+   "source": "external",
+   "company": "c1000020-0000-4000-8000-000000000020",
+   "name": "Founding Backend Engineer",
+   "location": "서울 공덕 (주 4회 출근)",
+   "workMode": "hybrid",
+   "posted": "-14d",
+   "description": "첫 백엔드 엔지니어로 정산·세금 계산 엔진을 처음부터 만듭니다. 요건: 백엔드 5년 이상, 결제·정산 도메인. 지분 1~2%.",
+   "url": "https://jobs.example.com/settleup/founding-backend",
+   "salary": [
+    80000000,
+    110000000
+   ]
+  },
+  {
+   "id": "b2000028-0000-4000-8000-000000000028",
+   "source": "external",
+   "company": "c1000021-0000-4000-8000-000000000021",
+   "name": "운영 매니저, 배차",
+   "location": "서울 문래",
+   "workMode": "onsite",
+   "posted": "-5d",
+   "description": "화주·기사 배차 운영과 운영 지표를 맡습니다. 요건: 물류 운영 4년 이상, 배차 또는 물류센터 운영 경험, 팀 관리 경험.",
+   "url": "https://jobs.example.com/routeway/ops-manager",
+   "salary": [
+    50000000,
+    70000000
+   ]
+  },
+  {
+   "id": "b2000029-0000-4000-8000-000000000029",
+   "source": "external",
+   "company": "c1000021-0000-4000-8000-000000000021",
+   "name": "Head of Operations",
+   "location": "서울 문래",
+   "workMode": "onsite",
+   "posted": "-3d",
+   "description": "운영 조직(12명) 전체를 맡아 배차·CS·정산 운영을 책임집니다. 요건: 물류 스타트업 운영 총괄 경험, 7년 이상.",
+   "url": "https://jobs.example.com/routeway/head-of-ops",
+   "salary": [
+    80000000,
+    110000000
+   ]
+  },
+  {
+   "id": "b2000030-0000-4000-8000-000000000030",
+   "source": "external",
+   "company": "c1000022-0000-4000-8000-000000000022",
+   "name": "CS 상담 파트타이머 (주 20시간, 3개월)",
+   "location": "원격",
+   "workMode": "remote",
+   "posted": "-2d",
+   "description": "고객사 문의에 채팅으로 답하는 파트타임. 주 20시간, 3개월, 시급 1만 5천 원. 상담 경험 1년 이상.",
+   "url": "https://jobs.example.com/opendesk/cs-parttime",
+   "type": [
+    "part_time"
+   ]
+  },
+  {
+   "id": "b2000031-0000-4000-8000-000000000031",
+   "source": "external",
+   "company": "c1000022-0000-4000-8000-000000000022",
+   "name": "UX Researcher",
+   "location": "서울 삼성 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-9d",
+   "description": "상담사와 고객 양쪽을 인터뷰해 제품 방향을 정합니다. 요건: UX 리서치 3년 이상, B2B SaaS.",
+   "url": "https://jobs.example.com/opendesk/ux-researcher",
+   "salary": [
+    60000000,
+    85000000
+   ]
+  },
+  {
+   "id": "b2000032-0000-4000-8000-000000000032",
+   "source": "external",
+   "company": "c1000017-0000-4000-8000-000000000017",
+   "name": "Backend Engineer, 예약",
+   "location": "서울 역삼 (주 3회 출근)",
+   "workMode": "hybrid",
+   "posted": "-4d",
+   "description": "병원 예약 시스템 백엔드. 요건: 백엔드 3~6년, Kotlin/Spring 또는 Node.js. 우대: 예약·주문처럼 동시성이 중요한 도메인.",
+   "url": "https://jobs.example.com/carelink/backend-booking",
+   "salary": [
+    70000000,
+    100000000
+   ]
+  }
+ ],
+ "market": [
+  {
+   "url": "https://news.example.com/coreledger-series-a",
+   "title": "코어레저, 시리즈 A 120억 원 투자 유치",
+   "publishedDate": "2026-11-12",
+   "company": "코어레저",
+   "text": "정산 인프라 스타트업 코어레저가 시리즈 A에서 120억 원을 투자받았다. 회사는 정산 원장을 다시 설계하고 엔지니어링 조직을 두 배로 키울 계획이다. 고객사는 마켓플레이스와 구독 서비스 60여 곳이다."
+  },
+  {
+   "url": "https://news.example.com/merchanthub-sellers",
+   "title": "머천트허브, 이용 셀러 4만 곳 돌파",
+   "publishedDate": "2026-12-02",
+   "company": "머천트허브",
+   "text": "오픈마켓 통합 솔루션 머천트허브의 이용 셀러가 4만 곳을 넘었다. 회사는 내년 정산 예측 기능을 내놓을 예정이라고 밝혔다."
+  },
+  {
+   "url": "https://news.example.com/bricks-seed",
+   "title": "노코드 빌더 브릭스, 시드 25억 원 투자 유치",
+   "publishedDate": "2026-11-25",
+   "company": "브릭스",
+   "text": "사내 업무 도구를 코딩 없이 만드는 브릭스가 시드 투자 25억 원을 받았다. 내년 1분기 정식 출시를 앞두고 첫 디자이너와 엔지니어를 찾고 있다."
+  },
+  {
+   "url": "https://news.example.com/carelink-users",
+   "title": "케어링크, 월 사용자 80만 명",
+   "publishedDate": "2026-10-30",
+   "company": "케어링크",
+   "text": "병원 예약 앱 케어링크의 월 사용자가 80만 명을 넘었다. 예약 후 재방문율을 높이는 것이 내년 목표다."
+  }
+ ]
+}

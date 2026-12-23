@@ -264,22 +264,37 @@ function layoutCareerPrompt(
 }
 
 /**
- * Gemini through OpenRouter caches a prompt only when it carries a cache marker (measured 2026-12-17:
- * without one, a turn's first call read nothing from the cache; with one on the system message, the
- * whole prompt up to the last message was billed as cached, about a sixth of the input price).
- * OpenRouter uses one marker for Gemini, so the system message carries it.
+ * Gemini through OpenRouter bills everything up to a cache marker at the cached-read price plus storage,
+ * even on the call that first writes it, and reads it every time. OpenRouter uses one marker for Gemini.
+ *
+ * It goes on the last message with text before the final one (2026-12-21): there the first call of a
+ * turn read the conversation too, not the system message alone, and cost half as much. A marker on the
+ * final message billed the prompt twice; one on a tool message or on an assistant message that calls tools
+ * without text was ignored, so messages that call tools are passed over.
  *
  * Only a loop's first call carries it (2026-12-18). With the marker, every later call of the loop read
- * the system message alone from the cache and paid full price for the growing conversation and tool
- * results; without it, Gemini's own cache read about 94% of each later call.
+ * up to the marker alone and paid full price for the tool results after it; without it, Gemini's own
+ * cache read about 94% of each later call (on AI Studio, see GEMINI_PROVIDER_ROUTING in llm/llm.ts).
  */
 function withGeminiCacheMarker(messages: any[], model: string) {
   if (!/^google\/gemini/.test(model)) return messages;
-  const index = messages.findIndex((message) => message.role === "system");
-  const system = messages[index];
-  if (!system || typeof system.content !== "string" || !system.content.trim()) return messages;
-  const marked = { role: "system", content: [{ type: "text", text: system.content, cache_control: { type: "ephemeral" } }] };
-  return messages.map((message, i) => (i === index ? marked : message));
+  for (let index = messages.length - 2; index >= 0; index -= 1) {
+    const marked = withCacheControlOnText(messages[index]);
+    if (marked) return messages.map((message, i) => (i === index ? marked : message));
+  }
+  return messages;
+}
+
+function withCacheControlOnText(message: any) {
+  if (!["system", "user", "assistant"].includes(message?.role) || message.tool_calls?.length) return null;
+  const marker = { cache_control: { type: "ephemeral" } };
+  if (typeof message.content === "string") {
+    return message.content.trim() ? { ...message, content: [{ type: "text", text: message.content, ...marker }] } : null;
+  }
+  if (!Array.isArray(message.content)) return null;
+  const last = message.content.findLastIndex((part: any) => typeof part?.text === "string" && part.text.trim());
+  if (last < 0) return null;
+  return { ...message, content: message.content.map((part: any, i: number) => (i === last ? { ...part, ...marker } : part)) };
 }
 
 function getOpenAiResponseToolCallNames(response: any) {

@@ -992,7 +992,7 @@ export default function CareerCompanyPage({
       data-career-wide-page=""
       className="min-w-0 pb-10 text-neutral-primary outline-none"
     >
-      {/* Theme B's panel shows the way back in its bar, so the page itself starts at the company. */}
+      {/* The panel shows the way back in its bar, so the page itself starts at the company. */}
       <CareerPageBack label={backLabel} onBack={onBack}>
         <div className="mb-2 flex items-center">
           <MuteButton variant="transparent" onClick={onBack}>

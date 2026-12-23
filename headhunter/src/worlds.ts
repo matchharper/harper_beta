@@ -4,7 +4,7 @@
 // someone outside waits on the team screen to be released. `SimWorld` (sim.ts) is a closed
 // world for end-to-end tests.
 import { lookupContact, LookupDown } from "./live/contacts.js";
-import { careerAccount, optedOut, personRecords, priorContact } from "./live/history.js";
+import { careerAccount, optedOut, ownHarper, personRecords, priorContact } from "./live/history.js";
 import { withLinks } from "../../src/lib/headhunter/shared.js";
 import { sendMail } from "./live/mail.js";
 import { publishedAddress } from "./live/page.js";
@@ -52,6 +52,7 @@ export class LiveWorld implements World {
       id: msg.id, to: msg.to ?? [], subject: msg.subject ?? "", text, replyToken: token, kind: mailKind,
       inReplyTo: msg.meta?.inReplyTo, references: msg.meta?.references, unsubscribe,
       replyAlso: msg.introFor ? msg.to : undefined,
+      meeting: msg.meta?.meeting?.link ? msg.meta.meeting : undefined,
     });
     return { delivery: "sent", ...sent };
   }
@@ -94,5 +95,8 @@ export class LiveWorld implements World {
   }
   careerAccount(emails: string[]) {
     return careerAccount(emails);
+  }
+  ownHarper(talentId: string) {
+    return ownHarper(talentId);
   }
 }

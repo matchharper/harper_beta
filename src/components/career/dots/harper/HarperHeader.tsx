@@ -15,7 +15,7 @@ const HARPER_AVATAR_SIZE = 96;
 const HARPER_FACE_SIZE = 60;
 
 /**
- * The top of Harper's panel (theme B): the face in the state Harper is in now, the name, and one line saying what
+ * The top of Harper's panel: the face in the state Harper is in now, the name, and one line saying what
  * it is doing right now (work running behind the chat, a reply being written); otherwise no line. When the next
  * scheduled run comes is in the 예약된 작업 tab, not here.
  */

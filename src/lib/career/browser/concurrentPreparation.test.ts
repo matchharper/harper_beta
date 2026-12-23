@@ -43,4 +43,20 @@ test("calls of one response run together unless they touch the same thing", () =
   assert.deepEqual(careerToolCallGroups([call("read"), { name: "browser", input: { action: "run", task: "a", roles: ["r1"] } }, call("read")]),
     [[0, 1, 2]]);
   assert.deepEqual(careerToolCallGroups([call("read"), call("read_matching"), call("read_matching")]), [[0, 1], [2]]);
+  // A request for people is its folder: the two files write together, the people tool waits for them, and a read of
+  // the folder written after the tool waits for the tool. Another request's tool waits only for its own name.
+  assert.deepEqual(careerToolCallGroups([call("write", { path: "requests/weekend-help/REQUEST.md" }), call("write", { path: "requests/weekend-help/SHARE.md" }),
+    call("find_people", { request: "requests/weekend-help" }), call("read", { path: "requests/weekend-help/people.md" }), call("edit", { path: "USER.md" })]),
+  [[0, 1, 4], [2], [3]]);
+  assert.deepEqual(careerToolCallGroups([call("write", { path: "rooms/team/requests/designer/SHARE.md@2" }), call("ask_people", { request: "rooms/team/requests/designer/" }),
+    call("ask_people", { request: "requests/other/" }), call("read", { path: "rooms/team/files/team.md" })]),
+  [[0, 3], [1], [2]]);
+  // A request that reached this person is its file: the answer waits for nothing written before it, and a read after it waits.
+  assert.deepEqual(careerToolCallGroups([call("answer_ask", { ask: "asks/churn-1a2b3c4d.md" }), call("read", { path: "asks/churn-1a2b3c4d.md" }), call("edit", { path: "MATCHING.md" })]),
+    [[0, 2], [1]]);
+  // A category is its file: a search for it and a placement into it wait for the write that makes it, and a search
+  // that names no category still runs with whatever is written beside it.
+  assert.deepEqual(careerToolCallGroups([call("write", { path: "categories/advisory.md" }), call("search_opportunities", { goal: "categories/advisory.md" }),
+    call("upsert_opportunities", { items: [{ target: "role:r1", category: "categories/advisory.md" }] }), call("search_opportunities", { goal: "goals/a" })]),
+  [[0], [1, 2], [3]]);
 });

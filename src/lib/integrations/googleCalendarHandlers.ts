@@ -161,7 +161,7 @@ export function createGoogleCalendarHandlers(deps: {
   ): Promise<{ userId: string; service: GoogleCalendarService }>;
   getStateSecret(): string;
   cookieName?:string; cookiePath?:string;
-  buildCallbackUrl?:typeof buildCalendarCallbackUrl;
+  buildCallbackUrl?:(origin:string,workspaceId:string,nonce:string,req:NextRequest)=>string;
   onActiveConnection?(args: {
     timezone: string;
     userId: string;
@@ -212,7 +212,7 @@ export function createGoogleCalendarHandlers(deps: {
         const nonce = newCalendarOAuthNonce();
         const result = await context.service.connect(
           context.userId,
-          (deps.buildCallbackUrl??buildCalendarCallbackUrl)(req.nextUrl.origin, workspace, nonce)
+          (deps.buildCallbackUrl??buildCalendarCallbackUrl)(req.nextUrl.origin, workspace, nonce, req)
         );
         if (result.status === "active") {
           await syncAfterConnection({

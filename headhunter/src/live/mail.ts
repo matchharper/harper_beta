@@ -57,7 +57,48 @@ export type OutMail = {
   unsubscribe?: boolean; // mail the recipient did not ask for carries the mail program's unsubscribe button
   // An introduction: replying reaches the other side as well as Harper.
   replyAlso?: string[];
+  // A talk whose time is set with this mail: it carries a calendar entry every recipient can accept.
+  meeting?: { at: string; minutes: number; link: string };
 };
+
+const icsTime = (at: Date) => at.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+const icsText = (value: string) => value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([;,])/g, "\\$1");
+// One content line, folded at 75 octets as calendars expect.
+function folded(line: string) {
+  const parts: string[] = [];
+  let part = "";
+  for (const char of line) {
+    if (Buffer.byteLength(part + char, "utf8") > (parts.length ? 74 : 75)) {
+      parts.push(part);
+      part = "";
+    }
+    part += char;
+  }
+  return [...parts, part].join("\r\n ");
+}
+
+// The calendar file of a talk set with an introduction: one event with every recipient as an attendee, as the invitation
+// between two members is (src/lib/connections/meetings.ts). Harper's account may open Meet rooms and may not write to a
+// calendar, so the entry travels with the mail.
+export function meetingInvite(mail: Pick<OutMail, "id" | "to" | "subject"> & { meeting: NonNullable<OutMail["meeting"]> }, now: Date): string {
+  const start = new Date(mail.meeting.at);
+  return [
+    "BEGIN:VCALENDAR", "PRODID:-//Harper//Headhunter//EN", "VERSION:2.0", "CALSCALE:GREGORIAN", "METHOD:REQUEST",
+    "BEGIN:VEVENT",
+    `UID:headhunter-${mail.id}@matchharper.com`,
+    "SEQUENCE:0",
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(start)}`,
+    `DTEND:${icsTime(new Date(start.getTime() + mail.meeting.minutes * 60_000))}`,
+    `SUMMARY:${icsText(mail.subject)}`,
+    `DESCRIPTION:${icsText(`Google Meet: ${mail.meeting.link}`)}`,
+    `LOCATION:${icsText(mail.meeting.link)}`,
+    "ORGANIZER;CN=Harper:mailto:hello@matchharper.com",
+    ...mail.to.map((email) => `ATTENDEE;CN=${icsText(email)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:${email}`),
+    "STATUS:CONFIRMED",
+    "END:VEVENT", "END:VCALENDAR",
+  ].map(folded).join("\r\n") + "\r\n";
+}
 
 export async function sendMail(mail: OutMail): Promise<{ providerId: string; rfcMessageId?: string }> {
   const key = process.env.RESEND_API_KEY?.trim();
@@ -83,6 +124,9 @@ export async function sendMail(mail: OutMail): Promise<{ providerId: string; rfc
     reply_to: mail.replyAlso?.length ? [...mail.replyAlso, replyTo] : replyTo,
     ...(Object.keys(allHeaders).length ? { headers: allHeaders } : {}),
     ...(marks?.tags.length ? { tags: marks.tags } : {}),
+    ...(mail.meeting
+      ? { attachments: [{ filename: "invite.ics", content: Buffer.from(meetingInvite({ ...mail, meeting: mail.meeting }, new Date()), "utf8").toString("base64"), content_type: "text/calendar; charset=utf-8; method=REQUEST" }] }
+      : {}),
   };
   const response = await fetch(resendApiUrl("/emails"), {
     method: "POST",

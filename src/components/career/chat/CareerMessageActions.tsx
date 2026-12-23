@@ -21,7 +21,6 @@ import { useMessages } from "@/i18n/useMessage";
 import { formatCareerMessageTime } from "@/lib/career/messageTime";
 import { cn } from "@/lib/utils";
 import { useCareerComposerReply } from "../CareerComposerReplyContext";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { careerMessageExcerpt } from "@/lib/career/messageExcerpt";
 import { CareerDotsMessageActions } from "./CareerDotsMessageActions";
 
@@ -46,9 +45,9 @@ export const CareerMessageActions = ({
   const cardOnly =
     message.messageType === "career_turn_activity" ||
     Boolean(message.browserSession);
-  // Theme B: a message's bubble gets its own buttons and menu on desktop (react, reply, more). A card keeps
+  // A message's bubble gets its own buttons and menu on desktop (react, reply, more). A card keeps
   // today's row, and a long press on a phone keeps today's menu.
-  const dotsActions = useCareerDotsSkin() && !cardOnly;
+  const dotsActions = !cardOnly;
   const { setReplyTarget } = useCareerComposerReply();
   const contextMenu = friendly && !cardOnly && !dotsActions;
   const isUser = message.role === "user";
@@ -298,7 +297,7 @@ export const CareerMessageActions = ({
         </time>
         {gmailIcon}
       </div>
-      {/* Theme B's long press answers like its desktop menu: 답장하기, then 복사, 삭제. */}
+      {/* The long press answers like its desktop menu: 답장하기, then 복사, 삭제. */}
       {dotsActions ? (
         <button
           type="button"

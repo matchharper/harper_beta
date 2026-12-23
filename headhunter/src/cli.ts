@@ -331,7 +331,7 @@ async function main() {
       const view = await openView(store, desk, clock.now());
       const world = new LiveWorld(store, "hold");
       const extra = deskKind(desk) === "person" && positional[0] === "live" ? await world.personRecords((await store.person(desk.split("/")[1]))!) : [];
-      console.log(`===== SYSTEM =====\n${systemPrompt(deskKind(desk))}\n\n===== FIRST MESSAGE =====\n${await wakeMessage(store, view, events, clock.now(), "", extra)}`);
+      console.log(`===== SYSTEM =====\n${systemPrompt(deskKind(desk), view.request)}\n\n===== FIRST MESSAGE =====\n${await wakeMessage(store, view, events, clock.now(), "", extra)}`);
       closeView(view);
     }
     return db.close();

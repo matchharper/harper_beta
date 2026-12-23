@@ -18,3 +18,6 @@ coverage/
 
 # Git history is not needed for a direct CLI deployment upload.
 .git/
+
+# The phone app (Expo) is built with EAS, not Vercel.
+mobile/

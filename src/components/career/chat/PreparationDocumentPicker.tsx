@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react";
 import { useRouter } from "next/router";
 import { getCareerDocumentHref } from "@/lib/career/documentLinks";
+import { downloadBlob } from "@/lib/downloadBlob";
 import { useEffect, useRef, useState } from "react";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { useCareerMobileChatClose } from "@/components/career/mobile/CareerMobileChatCloseContext";
@@ -48,12 +49,7 @@ export function PreparationDocumentPicker({
     try {
       const response = await fetchWithAuth(`/api/talent/work/attachments/${encodeURIComponent(snapshotId!)}`);
       if (!response.ok) throw new Error();
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = snapshotName ?? "attachment";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadBlob(await response.blob(), snapshotName ?? "attachment");
     } catch {
       setError(t("career.prep.uploadError", "파일을 연결하지 못했어요. 다시 시도해 주세요."));
     }

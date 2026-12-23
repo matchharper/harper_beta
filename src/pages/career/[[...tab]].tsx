@@ -57,7 +57,11 @@ export const getStaticProps: GetStaticProps<
   if (["opportunities","views","resources"].includes(rawTab) && tabSegments.length <= 3) {
     return {props:{activeTab:"history"}};
   }
-  if (tabSegments.length !== 1 || !isCareerWorkspaceTab(rawTab)) {
+  // A room is /career/rooms/<room>/<part>, and one request or file of it /career/rooms/<room>/<part>/<name>.
+  const roomAddress = rawTab === "rooms" && (tabSegments.length <= 3 || (tabSegments.length === 4 && ["requests", "files"].includes(tabSegments[2] ?? "")));
+  // One request of the person's own is /career/requests/<request>.
+  const requestAddress = rawTab === "requests" && tabSegments.length === 2;
+  if ((tabSegments.length !== 1 && !roomAddress && !requestAddress) || !isCareerWorkspaceTab(rawTab)) {
     return {
       redirect: {
         destination: "/career",

@@ -167,11 +167,6 @@ const CareerGmailSettingsRow = () => {
           showPrimaryConnectAction || permissionsRequired || connected ? null : statusText
         }
         muted={false}
-        className={
-          showPrimaryConnectAction
-            ? "border-primary/20 bg-primary-faded hover:border-primary/30 hover:bg-primary-faded w-full md:w-full"
-            : "w-full md:w-full"
-        }
         badge={
           permissionsRequired ? (
             <Badge size="sm" tone="warning" variant="faded">

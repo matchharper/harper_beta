@@ -7,7 +7,9 @@ import CareerUiPreviewModal from "@/components/career/CareerUiPreviewModal";
 import { MuteButton } from "@/components/ui/button";
 import { MessagesProvider } from "@/i18n/useMessage";
 import CareerChatUiPreviewContent from "@/components/career/preview/CareerChatUiPreviewContent";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 export default function CareerChatUiPreview() {
+  useCareerDotsRootSkin(true);
   const [galleryOpen, setGalleryOpen] = useState(false);
   return (
     <>

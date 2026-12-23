@@ -28,7 +28,6 @@ import type { Locale } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getCareerLinkLabels } from "@/components/career/constants";
 import { neutralTabBoxClassName } from "@/components/ui/tab-boxes";
-import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { dotsText } from "@/components/career/dots/DotsText";
 
 export type CareerProfileInsightItem = {
@@ -64,9 +63,6 @@ const profileEditTextareaClassName = cn(
   profileEditMobileFieldClassName,
   "min-h-[72px] py-1.5 md:min-h-[92px] md:px-3 md:py-2 md:leading-6"
 );
-
-const overviewEyebrowClassName = "text-[13px] font-medium text-neutral-muted";
-const insightTermClassName = "text-[13px] font-medium text-neutral-muted";
 
 const ProfileAvatar = ({
   imageUrl,
@@ -212,8 +208,6 @@ export const ProfileHeader = ({
   user: CareerTalentUser | null | undefined;
 }) => {
   const t = useCareerT();
-  // Theme B sets the profile in its own text roles: the name, then the headline and dates a step under it.
-  const dots = useCareerDotsSkin();
   const profileSourceIndicators = useMemo<ProfileSourceIndicator[]>(() => {
     const items: ProfileSourceIndicator[] = [];
     const hasSavedResume = Boolean(
@@ -287,11 +281,7 @@ export const ProfileHeader = ({
               )}
             />
           ) : (
-            <h2
-              className={
-                dots ? dotsText("section") : "font-hedvig text-[20px] leading-none text-neutral-primary"
-              }
-            >
+            <h2 className={dotsText("section")}>
               {displayName}
             </h2>
           )}
@@ -332,7 +322,7 @@ export const ProfileHeader = ({
           <div
             className={cn(
               "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1",
-              dots ? dotsText("description") : "text-[13.5px] leading-5 text-neutral-muted"
+              dotsText("description")
             )}
           >
             {user?.headline ? <span>{user.headline}</span> : null}
@@ -351,7 +341,7 @@ export const ProfileHeader = ({
         {profileUpdatedText ? (
           <div
             className={cn(
-              dots ? dotsText("meta") : "text-[11.5px] leading-5 tracking-[0.02em] text-neutral-soft",
+              dotsText("meta"),
               isEditing ? "mt-2" : "mt-1"
             )}
           >
@@ -430,8 +420,7 @@ export const ProfileOverviewSection = ({
   summary: string;
 }) => {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
-  const eyebrowClassName = dots ? dotsText("section-label") : overviewEyebrowClassName;
+  const eyebrowClassName = dotsText("section-label");
   const [showAllInsights, setShowAllInsights] = useState(false);
   const canShowAllInsights =
     showAllInsightsButton &&
@@ -463,7 +452,7 @@ export const ProfileOverviewSection = ({
             <p
               className={cn(
                 "mt-3 whitespace-pre-line",
-                dots ? dotsText("body") : "text-[14px] leading-6 text-neutral-primary"
+                dotsText("body")
               )}
             >
               {summary}
@@ -482,7 +471,7 @@ export const ProfileOverviewSection = ({
               <React.Fragment key={item.key}>
                 <dt
                   className={cn(
-                    dots ? dotsText("label", "text-dots-secondary") : insightTermClassName,
+                    dotsText("label", "text-dots-secondary"),
                     isEditing ? "pt-2" : "pt-0.5"
                   )}
                 >
@@ -509,10 +498,8 @@ export const ProfileOverviewSection = ({
                   ) : (
                     <div
                       className={cn(
-                        dots ? dotsText("body") : "text-[14px] leading-6 font-normal",
-                        item.value
-                          ? !dots && "text-neutral-primary"
-                          : dots ? "text-dots-tertiary" : "text-neutral-soft"
+                        dotsText("body"),
+                        !item.value && "text-dots-tertiary"
                       )}
                     >
                       {item.value ||

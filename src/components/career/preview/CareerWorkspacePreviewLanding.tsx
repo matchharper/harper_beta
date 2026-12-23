@@ -19,7 +19,6 @@ import {
   CareerSidebarProvider,
   type CareerSidebarContextValue,
 } from "@/components/career/CareerSidebarContext";
-import CareerSettingsModal from "@/components/career/CareerSettingsModal";
 import CareerWorkspaceScreen from "@/components/career/CareerWorkspaceScreen";
 import type { CareerWorkspaceTab } from "@/components/career/CareerWorkspaceNav";
 import {
@@ -540,7 +539,6 @@ const CareerWorkspacePreviewLanding = ({
   );
   const initialTalentInsights = useMemo(() => getInitialTalentInsights(t), [t]);
   const initialTalentProfile = useMemo(() => getInitialTalentProfile(t), [t]);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CareerWorkspaceTab | "chat">(
     initialTab
   );
@@ -751,7 +749,7 @@ const CareerWorkspacePreviewLanding = ({
       answeredCount: 8,
       targetQuestions: 8,
       progressPercent: 100,
-      onOpenSettings: () => setIsSettingsOpen(true),
+      onOpenSettings: () => handleWorkspaceTabChange("me"),
       onLogout: () => undefined,
       activeCompanyRoleCount: 1284,
       opportunityRun: null,
@@ -1279,10 +1277,6 @@ const CareerWorkspacePreviewLanding = ({
             activeTab === "chat" && !(embedded && resolvedViewport === "mobile")
           }
           onChangeTab={handleWorkspaceTabChange}
-        />
-        <CareerSettingsModal
-          open={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
         />
       </CareerSidebarProvider>
     </CareerChatPanelProvider>

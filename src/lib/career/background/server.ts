@@ -22,6 +22,7 @@ import { isHarperRuntime } from "../harper/runtimeSwitch";
 import { getScheduledCareerModelOptions, isCareerDiscoveryRun, isCareerPeriodicRun, isScheduledCareerRun, periodicSourceOf } from "./scheduledModel";
 import type { PeriodicRunFacts } from "./periodicInput";
 import { isCareerEmailNoticeRun } from "./unansweredForm";
+import { CONNECTION_RUN_TRIGGER } from "@/lib/connections/types";
 
 /** The facts Harper's periodic run starts from. The stalled steps it is shown are
  * recorded on the run, so the next periodic run only counts them while unchanged.
@@ -79,7 +80,28 @@ export async function acceptCareerBackgroundRun(args: { admin: TalentAdminClient
 async function finishCompletedCareerRun(admin: TalentAdminClient, run: CareerBackgroundRun) {
   if (run.trigger === "conversation_completed" && isHarperRuntime())
     await runStartModule.queueFirstRecommendations(admin, run);
+  // Their opportunities page stops saying that Harper is looking (harper/categoryRuns.ts).
+  if (run.trigger === CONNECTION_RUN_TRIGGER) await (await import("../harper/categoryRuns")).finishCategoryFill(admin, run)
+    .catch(error => console.warn("[career] category fill not finished", { runId: run.id, error: error instanceof Error ? error.message : String(error) }));
+  // Someone else's request that this run read for them shows on their page from here on (harper/connectionWakes.ts).
+  if (run.trigger === CONNECTION_RUN_TRIGGER) await (await import("../harper/connectionWakes")).finishAskRun(admin, run)
+    .catch(error => console.warn("[career] ask not marked as read for them", { runId: run.id, error: error instanceof Error ? error.message : String(error) }));
   await finishCareerSourceEvents({ admin, run });
+}
+
+/**
+ * Whether the person has just written and waits for the answer. A run about their requests or their opportunities page
+ * (CONNECTION_RUN_TRIGGER) often goes on while they are in the conversation, and a conversation runs one reply at a time:
+ * such a run starts after that answer, and one under way steps aside for it and goes on afterwards. Only for a few
+ * minutes: an answer that itself waits on something long (a browser) holds nothing back.
+ */
+const ANSWER_FIRST_MS = 180_000;
+async function personWaitsForAnswer(args: BackgroundRunScope): Promise<boolean> {
+  const { data, error } = await (args.admin.from as any)("talent_external_operations").select("id")
+    .eq("user_id", args.userId).eq("conversation_id", args.conversationId).eq("kind", "career_invocation")
+    .is("parent_id", null).neq("status", "completed").gte("created_at", new Date(Date.now() - ANSWER_FIRST_MS).toISOString()).limit(1);
+  if (error) throw new Error(error.message);
+  return Boolean(data?.length);
 }
 
 type BackgroundRunScope = { admin: TalentAdminClient; userId: string; conversationId: string; runId: string };
@@ -101,6 +123,7 @@ export async function processCareerBackgroundRun(args: BackgroundRunScope): Prom
   if (run.status !== "handed_off") return;
   const replyId = run.trigger_payload.agentInvocation?.replyId;
   if (!replyId) throw new Error("Background invocation has not been accepted");
+  if (run.trigger === CONNECTION_RUN_TRIGGER && await personWaitsForAnswer(args).catch(() => false)) return false;
   const identity = { p_user_id: args.userId, p_conversation_id: args.conversationId, p_reply_id: replyId, p_claim_id: crypto.randomUUID() };
   const { data: claim, error: claimError } = await (args.admin.rpc as any)("claim_career_agent_turn", identity);
   if (claimError) throw claimError;
@@ -165,11 +188,22 @@ async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claim
   const continuesChat = run.trigger === "conversation_completed" || run.trigger === "gmail_connected" ||
     run.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER;
   const emailNotice = isCareerEmailNoticeRun(run);
+  // News from another person about a request (harper/connectionWakes.ts): like a notice, it is about one thing.
+  const connectionWake = run.trigger === CONNECTION_RUN_TRIGGER;
   // Pending discovery events belong to their own runs, not to a notice.
-  if (!continuesChat && !emailNotice) {
+  if (!continuesChat && !emailNotice && !connectionWake) {
     const { admitDiscoveryEvents } = await import("../resources/discovery");
     await admitDiscoveryEvents(args.admin, args.userId, run.id);
     run = await readCareerBackgroundRun(args.admin, args.runId);
+  }
+  // A room's request is looked for in the room, and there is nothing left for this person's own conversation.
+  if (connectionWake && isHarperRuntime()
+    && await (await import("../harper/connectionWakes")).lookForRoom(args.admin, { personId: args.userId, payload: run.trigger_payload.connection })) {
+    const result = await (args.admin.rpc as any)("cancel_career_background_run", {
+      p_run_id: run.id, p_reason: "looked_in_the_room: this request belongs to a room, and its run was there",
+    });
+    if (result.error) throw result.error;
+    return;
   }
   const invocation = run.trigger_payload.agentInvocation;
   if (!invocation?.replyId) throw new Error("Background invocation has not been accepted");
@@ -285,6 +319,19 @@ async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claim
       // Their LinkedIn page as read for this run (linkedinRecheck.ts).
       ...(periodic?.linkedin ? [{ type: "linkedin", originId: periodic.linkedin.url }] : []),
     ];
+    // News of a room's request is said in the room's conversation first (harper/connectionWakes.ts tellRoom); this
+    // run, for the member who made the request, starts from what was said there.
+    if (connectionWake && isHarperRuntime() && run.trigger_payload.connection) {
+      run.trigger_payload.connection = await (await import("../harper/connectionWakes")).joinGathered(args.admin, { runId: run.id, personId: args.userId, payload: run.trigger_payload.connection })
+        .catch(error => { console.warn("[career] gathered news not joined", { runId: run.id, error: String(error) }); return run.trigger_payload.connection; });
+    }
+    const roomNews = connectionWake && isHarperRuntime()
+      ? await (await import("../harper/connectionWakes")).tellRoom(args.admin, { runId: run.id, personId: args.userId, payload: run.trigger_payload.connection })
+        .catch(error => { console.warn("[career] room not told", { runId: run.id, error: String(error) }); return ""; })
+      : "";
+    const categoryBundle = connectionWake && isHarperRuntime()
+      ? await (await import("../harper/categoryRuns")).categoryWorkBundle(args.admin, run) : [];
+    if (roomNews) run.trigger_payload.connection = { ...run.trigger_payload.connection, toldRoom: true };
     const harper = isHarperRuntime() ? {
       backgroundRun: run,
       ...(externalSources.length ? { externalSources } : {}),
@@ -301,7 +348,7 @@ async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claim
         ...firstMessage,
         firstDayFollowup.firstDay && (!firstDayFollowup.answered || firstDayFollowup.resultsUnseen) && runStart
           ? await runStart.firstDayFollowupFact(args.admin, run, firstDayFollowup) : "",
-        firstSearch, reviewReactions,
+        firstSearch, reviewReactions, roomNews, ...categoryBundle,
         ...(periodic && periodicInput ? periodicInput.periodicWorkBundle(periodic) : [previousConclusions]),
         sourceRoleContext, introductionWaiting, ...correspondence, followedContext, inboxContext.text,
         history?.length ? `Sent email history (${listCoverage(Math.min(history.length, 5), history.length > 5)}):\n${historyText}` : "",
@@ -319,6 +366,9 @@ async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claim
       admin: args.admin, userId: args.userId, conversationId: args.conversationId, userMessage: null,
       ...(run.trigger === "gmail_connected" ? { applicationEvent: GMAIL_CONNECTED_APPLICATION_EVENT } : {}),
       agentReplyId: invocation.replyId, claimedInbox: claimed,
+      // News from another person runs on the conversation's own model, not the scheduled runs' one: its whole point
+      // is the email, and on the scheduled model the run ended on a final text without sending it in 4 of 14 runs,
+      // against 0 of 9 on the conversation's model (docs/evaluation/harper-redesign-comparison, 2026-12-22).
       ...(isScheduledCareerRun(run) || emailNotice || memoryReview ? getScheduledCareerModelOptions() : {}),
       backgroundInvocation: {
         runId: run.id,
@@ -336,6 +386,7 @@ async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claim
       ...(harper ? { harper } : {}),
       suppressOnboarding: true, skipConversationWrites: true,
       usageLabel: "career:background-agent", deadlineAt,
+      ...(connectionWake ? { yieldWhen: () => personWaitsForAnswer(args) } : {}),
       onAgentCheckpoint: checkpoint => dispatchCareerCheckpoint({ ...args, checkpoint }).then(() => undefined),
     });
     if (run.trigger_payload.createdBy === "career_dev_controls")

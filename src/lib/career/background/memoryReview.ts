@@ -140,6 +140,36 @@ async function defaultRunSection(admin: TalentAdminClient, userId: string) {
   ].join("\n");
 }
 
+/**
+ * What crossed between this person and other people that day, for someone with connections on: the asks that reached
+ * them and what was answered, and what happened on their own requests. It is the day's evidence for MATCHING.md.
+ */
+async function connectionsSection(admin: TalentAdminClient, userId: string, bounds: { start: string; end: string }) {
+  const { connectionStore, connectionsOn } = await import("@/lib/connections/store");
+  if (!(await connectionsOn(admin, userId))) return "";
+  const [{ asksFor, outsideName, requestsAt, personRef }, { TURN_DOWNS }] = await Promise.all([import("@/lib/connections/requests"), import("@/lib/connections/types")]);
+  const store = await connectionStore(admin);
+  const that = (at: string) => at >= bounds.start && at < bounds.end;
+  const lines: string[] = [];
+  for (const { request, pair } of await asksFor(store, userId)) {
+    for (const line of pair.lines.filter(item => that(item.at))) {
+      const file = `asks/${outsideName(request)}.md`;
+      if (line.kind === "asked") lines.push(`- ${time(line.at)} · ${file} reached them.`);
+      else if (line.kind === "raised") lines.push(`- ${time(line.at)} · They raised a hand on ${file}.`);
+      else if (line.kind === "answered") lines.push(`- ${time(line.at)} · ${file}: ${pair.answeredBy === "harper" ? "you answered not now for them without bringing it" : `they answered ${line.value === "yes" ? "yes" : "not now"}`}${line.reason ? `, because ${TURN_DOWNS[line.reason]}` : ""}.`);
+      else if (line.kind === "decided") lines.push(`- ${time(line.at)} · ${file}: the asking side decided ${line.value === "meet" ? "to meet them" : "not to go ahead"}.`);
+    }
+  }
+  for (const { request, pairs } of await requestsAt(store, { kind: "person", id: userId })) {
+    for (const pair of pairs) for (const line of pair.lines.filter(item => that(item.at))) {
+      const folder = `requests/${request.slug}/`;
+      if (line.kind === "answered" && line.value === "yes") lines.push(`- ${time(line.at)} · ${folder}: ${personRef(pair.personId)} said yes.`);
+      else if (line.kind === "decided") lines.push(`- ${time(line.at)} · ${folder}: they decided ${line.value === "meet" ? "to meet" : "not to go ahead with"} ${personRef(pair.personId)}.`);
+    }
+  }
+  return lines.length ? ["## Requests between people that day", ...lines.sort()].join("\n") : "";
+}
+
 /** What happened on the review day, from the records, for the review run's starting input. */
 export async function reviewDayRecord(admin: TalentAdminClient, userId: string, day: string): Promise<string> {
   const bounds = dayBounds(day, JOURNAL_TIME_ZONE);
@@ -151,6 +181,7 @@ export async function reviewDayRecord(admin: TalentAdminClient, userId: string, 
     searchesSection(admin, userId, bounds),
     journalSection(admin, userId, day).catch(() => "Your journal could not be read for this input."),
     defaultRunSection(admin, userId).catch(() => ""),
+    connectionsSection(admin, userId, bounds).catch(() => ""),
   ]);
   return sections.filter(section => section.trim()).join("\n\n");
 }

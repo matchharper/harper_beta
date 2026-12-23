@@ -65,6 +65,7 @@ import {
   watchForPageLeave,
   type MobileOs,
 } from "@/lib/career/inAppBrowser";
+import { isHarperApp } from "@/lib/harperApp";
 import { supabase } from "@/lib/supabase";
 import dynamic from "next/dynamic";
 
@@ -368,6 +369,8 @@ const shouldForceInAppBrowserNotice = (
 };
 
 const isLikelyInAppBrowser = (userAgent: string) => {
+  // Harper's own app signs in through the phone's sign-in browser.
+  if (isHarperApp(userAgent)) return false;
   return /kakaotalk|instagram|threads|barcelona|fbav|fban|fb_iab|line\/|naver\(inapp|naver\(apps|daumapps|kakaostory|linkedinapp|twitter|;\s*wv\)|\bwv\b/i.test(
     userAgent
   );

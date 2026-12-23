@@ -140,6 +140,7 @@ export async function createCareerCapabilityTurn(args: {
   abortSignal?: AbortSignal;
   checkCancellation?: () => Promise<void>;
   deadlineAt?: number;
+  yieldWhen?: () => Promise<boolean>;
   allowLoaders?: boolean;
   resume?: CareerReplyCheckpoint;
   continuation?: CareerReplyCheckpoint["continuation"];
@@ -231,7 +232,7 @@ export async function createCareerCapabilityTurn(args: {
     }),
     replyId, requestId,
     abortSignal: args.abortSignal, checkCancellation: args.checkCancellation,
-    deadlineAt: args.deadlineAt, resume: args.resume, checkpoint: args.checkpoint,
+    deadlineAt: args.deadlineAt, yieldWhen: args.yieldWhen, resume: args.resume, checkpoint: args.checkpoint,
     continuation: args.continuation,
     inputInbox: args.inputInbox,
     observePendingWork: args.observePendingWork,
@@ -270,7 +271,7 @@ export async function createCareerCapabilityTurn(args: {
     preloads: selection?.status === "unavailable" ? args.preloads : [],
     replyId, requestId, handbooks, selection, allowLoaders: args.allowLoaders,
     abortSignal: args.abortSignal, checkCancellation: args.checkCancellation,
-    deadlineAt: args.deadlineAt, resume: args.resume, checkpoint: args.checkpoint,
+    deadlineAt: args.deadlineAt, yieldWhen: args.yieldWhen, resume: args.resume, checkpoint: args.checkpoint,
     continuation: args.continuation,
     inputInbox: args.inputInbox,
     observePendingWork: args.observePendingWork,

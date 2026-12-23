@@ -30,6 +30,8 @@ export async function searchRecentPostings(args: {
   userId: string;
   matchingId: string;
   backgroundRunId: string;
+  /** One of several such searches a run opens with (./categoryCandidates.ts): its own name, and its share of what is scored. */
+  part?: { name: string; scoreLimit: number };
   signal?: AbortSignal;
 }): Promise<RecentPostingSearch | null> {
   const [latest] = await executeSql<{ plan: Record<string, unknown>; locale: string | null }>(args.admin, `
@@ -45,11 +47,11 @@ export async function searchRecentPostings(args: {
   const found = await requestExternalMatchingSearch({
     admin: args.admin as never,
     userId: args.userId,
-    operationId: `${RECENT_POSTING_OPERATION}${args.backgroundRunId}`,
+    operationId: `${RECENT_POSTING_OPERATION}${args.backgroundRunId}${args.part ? `:${args.part.name}` : ""}`,
     matchingId: args.matchingId,
     plan: { ...latest.plan, postingRecency: { maxAgeDays: RECENT_POSTING_DAYS } } as never,
     kinds: ["postings"],
-    scoreLimit: SCORED_AT_RUN_START,
+    scoreLimit: args.part?.scoreLimit ?? SCORED_AT_RUN_START,
     scoreLimitAlways: true,
     locale: latest.locale ?? undefined,
     receiptOnly: true,

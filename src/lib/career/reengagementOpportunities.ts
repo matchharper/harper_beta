@@ -197,24 +197,25 @@ const ROLE_FACT_COLUMNS =
 
 /** The opening search's best results that the candidates do not hold, read as the candidates are: not yet recommended, open, each with its role's facts. */
 async function readRecentPostings(
-  args: { admin: TalentAdminClient; userId: string; blockedCompanies: string[]; findClosed?: (roles: PostingRef[]) => Promise<Set<string>> },
+  args: { admin: TalentAdminClient; userId: string; blockedCompanies: string[]; recentLimit?: number; findClosed?: (roles: PostingRef[]) => Promise<Set<string>> },
   search: RecentPostingSearch,
   listed: Awaited<ReturnType<typeof readExternalEvaluationResults>>["evaluations"],
   standing: Promise<ReadonlyMap<string, CompanyStanding>>,
 ): Promise<NonNullable<ReengagementOpportunitySnapshot["recent"]>> {
   if (!search.finished) return { state: "unfinished", days: search.days };
+  const limit = args.recentLimit ?? RECENT_POSTINGS_SHOWN;
   // A company the candidates above already list is not listed again here.
   const listedCompanies = new Set(listed.map(evaluationEmployerId));
   const read = await readExternalEvaluationResults({
     admin: args.admin, userId: args.userId, runId: search.runId,
     // Enough to fill the list when every candidate above is also among this search's best.
-    limit: RECENT_POSTINGS_SHOWN + listed.length + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
+    limit: limit + listed.length + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
     excludePreviouslyRecommended: true,
     recommendationCandidates: { blockedCompanies: args.blockedCompanies },
     byCompany: { standing },
   });
   let evaluations = read.evaluations.filter((value) => value.role_id && !listedCompanies.has(evaluationEmployerId(value)))
-    .slice(0, RECENT_POSTINGS_SHOWN + (args.findClosed ? CLOSED_POSTING_SPARES : 0));
+    .slice(0, limit + (args.findClosed ? CLOSED_POSTING_SPARES : 0));
   if (!evaluations.length) return { state: "finished", days: search.days, evaluations: [] };
   const { data, error } = await args.admin.from("company_roles").select(ROLE_FACT_COLUMNS)
     .in("role_id", evaluations.map((value) => value.role_id!));
@@ -224,7 +225,7 @@ async function readRecentPostings(
     const closed = await args.findClosed(roleFacts).catch(() => new Set<string>());
     evaluations = evaluations.filter((value) => !closed.has(value.role_id!));
   }
-  evaluations = evaluations.slice(0, RECENT_POSTINGS_SHOWN);
+  evaluations = evaluations.slice(0, limit);
   const shown = new Set(evaluations.map((value) => value.role_id));
   roleFacts = roleFacts.filter((role) => shown.has(role.role_id));
   const carded = new Set(listed.map(evaluationEmployerId));
@@ -238,6 +239,11 @@ export async function readCareerReengagementOpportunities(args: {
   blockedCompanies: string[];
   /** Read this matching's search instead of the most recently searched one. */
   matchingId?: string;
+  /** Matchings that are not read when none is named: the ones a category of their page keeps for itself. */
+  excludeMatchingIds?: readonly string[];
+  /** How many candidates to list, and how many of the opening search's results, when not the usual number. */
+  limit?: number;
+  recentLimit?: number;
   heading?: string;
   /** Harper's own input: see formatCareerMatchingResult's compact option. */
   compact?: boolean;
@@ -254,6 +260,7 @@ export async function readCareerReengagementOpportunities(args: {
    */
   recent?: (matchingId: string) => Promise<RecentPostingSearch | null>;
 }) {
+  const limit = args.limit ?? INITIAL_CANDIDATES;
   const owner = `${sqlLiteral(args.userId)}::uuid`;
   const [snapshot] = await executeSql<ReengagementOpportunitySnapshot>(
     args.admin,
@@ -265,7 +272,8 @@ export async function readCareerReengagementOpportunities(args: {
       LEFT JOIN public.talent_matchings m ON m.id=r.matching_id AND m.talent_id=${owner} AND m.archived_at IS NULL
       WHERE r.talent_id=${owner} AND (r.variant <> 'career_agent' OR m.id IS NOT NULL)
         AND (r.operation_id IS NULL OR r.operation_id NOT LIKE '${RECENT_POSTING_OPERATION}%')
-        ${args.matchingId ? `AND r.matching_id=${sqlLiteral(args.matchingId)}::uuid` : ""}
+        ${args.matchingId ? `AND r.matching_id=${sqlLiteral(args.matchingId)}::uuid`
+          : args.excludeMatchingIds?.length ? `AND (r.matching_id IS NULL OR r.matching_id NOT IN (${args.excludeMatchingIds.map((id) => `${sqlLiteral(id)}::uuid`).join(",")}))` : ""}
     )
     SELECT
       (SELECT matching FROM owned WHERE matching IS NOT NULL ORDER BY created_at DESC,id DESC LIMIT 1) AS matching,
@@ -291,7 +299,7 @@ export async function readCareerReengagementOpportunities(args: {
       readExternalEvaluationResults({
         ...args,
         matchingId: snapshot.matching.id,
-        limit: INITIAL_CANDIDATES + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
+        limit: limit + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
         excludePreviouslyRecommended: true,
         recommendationCandidates: { blockedCompanies: args.blockedCompanies },
         byCompany: { standing },
@@ -319,7 +327,7 @@ export async function readCareerReengagementOpportunities(args: {
       // The employers' cards are read while the job sites answer; a candidate left out leaves its card unused.
       [results, snapshot.companyCards] = await Promise.all([
         args.findClosed(snapshot.roleFacts ?? []).catch(() => new Set<string>())
-          .then(closed => leaveOutClosed(read, closed, INITIAL_CANDIDATES)),
+          .then(closed => leaveOutClosed(read, closed, limit)),
         candidateCards(args, read.evaluations.map(evaluationEmployerId)),
       ]);
       const listed = new Set(results.evaluations.map((value) => value.role_id));
@@ -375,7 +383,7 @@ export async function readCareerReengagementOpportunities(args: {
         cr.role_id
     `,
       // execute_raw_sql appends this LIMIT itself; a LIMIT in the query above would be a syntax error.
-      INITIAL_CANDIDATES
+      limit
     );
     args.onFacts?.({
       remaining: Number(snapshot.legacy[0]?.total ?? 0),

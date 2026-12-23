@@ -5,6 +5,24 @@ import {
   NextScript,
   type DocumentProps,
 } from "next/document";
+import {
+  HARPER_APP_HANDOFF_PARAM,
+  HARPER_APP_SCHEME,
+} from "@/lib/harperApp";
+
+// Runs before any script so a sign-in return keeps its URL (the session in its
+// hash) for the app; see HARPER_APP_HANDOFF_PARAM. Inside the app it does nothing.
+const HARPER_APP_HANDOFF_SCRIPT = `
+(function () {
+  try {
+    var url = new URL(window.location.href);
+    if (url.searchParams.get("${HARPER_APP_HANDOFF_PARAM}") !== "1") return;
+    if (/\\bHarperApp\\//.test(navigator.userAgent)) return;
+    url.searchParams.delete("${HARPER_APP_HANDOFF_PARAM}");
+    window.location.replace("${HARPER_APP_SCHEME}://open?url=" + encodeURIComponent(url.toString()));
+  } catch (error) {}
+})();
+`;
 
 const DOM_MUTATION_GUARD_SCRIPT = `
 (function () {
@@ -60,6 +78,9 @@ export default function Document(props: DocumentProps) {
     >
       <Head>
         <meta name="google" content="notranslate" />
+        <script
+          dangerouslySetInnerHTML={{ __html: HARPER_APP_HANDOFF_SCRIPT }}
+        />
         <script
           dangerouslySetInnerHTML={{ __html: DOM_MUTATION_GUARD_SCRIPT }}
         />

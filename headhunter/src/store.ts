@@ -3,6 +3,7 @@
 // the same tables (supabase/migrations/20261214120500_headhunter.sql).
 import { createHash, randomBytes } from "node:crypto";
 import type { Db, Row } from "./db.js";
+import { normalizeRef, pageOf, pagesOf } from "../../src/lib/headhunter/refs.js";
 import type { Placing } from "../../src/lib/headhunter/scores.js";
 
 export type DeskId = string; // "searches/<id>" | "people/<id>" | "harper/review"
@@ -67,6 +68,9 @@ export type SearchRec = {
   createdAt: string;
   suppressed?: { at: string; reason: string };
   closedAt?: string;
+  // Set when a member of Harper asked for this hire in their own conversation. Everything the company
+  // reads or hears then comes from there (src/lib/connections/hiringDesk.ts), never from this desk.
+  requestId?: string;
 };
 
 export type PersonRec = {
@@ -131,6 +135,7 @@ const toSearch = (r: Row): SearchRec => ({
   id: r.id, company: r.company, contacts: r.contacts ?? [], origin: r.origin, replyToken: r.reply_token, createdAt: iso(r.created_at),
   suppressed: r.suppressed_at ? { at: iso(r.suppressed_at), reason: r.suppressed_reason ?? "" } : undefined,
   closedAt: r.closed_at ? iso(r.closed_at) : undefined,
+  requestId: opt(r.request_id),
 });
 const toPerson = (r: Row): PersonRec => ({
   id: r.id, name: r.name, emails: r.emails ?? [], refs: r.refs ?? [], replyToken: r.reply_token, createdAt: iso(r.created_at),
@@ -739,24 +744,7 @@ export class Store {
   }
 }
 
-// One way to write each address, so that the same page is the same string wherever it came from:
-// kr.linkedin.com, m.linkedin.com and www.linkedin.com are one profile, a Korean handle may come
-// percent-encoded, and a Scholar profile with its language setting or without.
-export function normalizeRef(ref: string) {
-  let r = ref.trim().normalize("NFC").replace(/^https?:\/\//i, "").replace(/^(www\.|[a-z]{1,2}\.(?=linkedin\.com))/i, "");
-  if (/^linkedin\.com\/in\//i.test(r)) {
-    const [page, name] = r.split("#");
-    r = page.replace(/\?.*$/, "").replace(/^(linkedin\.com\/in\/[^/]+).*$/i, "$1") + (name ? `#${name}` : "");
-    try {
-      r = decodeURIComponent(r).normalize("NFC");
-    } catch {}
-  }
-  const scholar = r.match(/^scholar\.google\.[a-z.]+\/citations\?(?:.*&)?user=([\w-]+)/i);
-  return (scholar ? `scholar.google.com/citations?user=${scholar[1]}` : r).toLowerCase().replace(/[/?#]+$/, "");
-}
-
-export const pageOf = (ref: string) => normalizeRef(ref.split("#")[0]);
-const pagesOf = (refs: string[]) => [...new Set(refs.map(pageOf).filter(Boolean))];
+export { normalizeRef, pageOf };
 // Pages that are one person's and nobody else's, Harper's own ids for them included. Others (a
 // lab's members, a paper) can be several people's.
 const ownPage = (ref: string) => /^(linkedin\.com\/in\/|orcid\.org\/|scholar\.google\.com\/citations\?user=|github\.com\/[^/]+$|(candid|talent):)/.test(pageOf(ref));

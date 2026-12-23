@@ -9,6 +9,7 @@ import { CORE_BUDGET } from "./budget";
 import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines } from "./adapters/home";
 import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource, userModel, type ContextItem } from "./adapters/userContext";
 import { readSelfFile } from "./adapters/selfFiles";
+import { readConnectionsCore } from "./adapters/connections";
 import { goalIndexLine, notePath, readActiveGoal, readMatchingRecords, readNoteRecords, searchFolder } from "./adapters/notes";
 import { workspaceDeps } from "./deps";
 import { briefDifference } from "./candidates";
@@ -91,9 +92,20 @@ async function settle<T>(work: () => Promise<T>): Promise<{ ok: true; value: T }
   }
 }
 
-export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string | Promise<string | undefined>; profile?: WorkspaceProfileInputs } = {}): Promise<WorkspaceCoreSnapshot> {
+export async function readWorkspaceCore(scope: WorkspaceScope, options: {
+  activeGoal?: string | Promise<string | undefined>;
+  profile?: WorkspaceProfileInputs;
+  /** Whether the person has connections on, when the caller is still finding out (it reads the flag alongside these parts). */
+  connections?: boolean | Promise<boolean>;
+} = {}): Promise<WorkspaceCoreSnapshot> {
   const contextRead = readCareerPromptValue(scope.userId, "workspace-context-rows", () => readContextRows(scope));
   const matchingRead = readCareerResourceValue(scope.userId, "workspace-matchings", () => readMatchingRecords(scope));
+  // People with connections on (src/lib/connections) also see MATCHING.md and one line for each request, ask and
+  // room. Started here so it is read alongside the parts below.
+  const connectionsRead = (async () => {
+    const on = scope.connections || await Promise.resolve(options.connections).catch(() => false);
+    return on ? settle(() => readConnectionsCore(scope.connections ? scope : { ...scope, connections: true })) : null;
+  })();
   const [rows, harper, preferences, bringUp, goal, actions, profile, notes, matchings, companies, documents, records, schedules, follows, appointments, forms, journal] = await Promise.all([
     settle(() => contextRead),
     settle(() => readSelfFile(scope, "HARPER.md")),
@@ -215,8 +227,23 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
   if (!forms.ok) saved.push("forms/ could not be read for this input.");
   else if (forms.value.length) saved.push([`forms/ · ${plural(forms.value.length, "unanswered form")} in this conversation:`, ...forms.value].join("\n"));
   indexes.push(saved.join("\n"));
+  const connections = await connectionsRead;
+  if (connections) {
+    if (!connections.ok) indexes.push("MATCHING.md, categories/, requests/, asks/, open/ and rooms/ could not be read for this input.");
+    else {
+      const { matching } = connections.value;
+      // Other people's side reads this file, so what belongs in it is said where Harper meets it empty.
+      if (matching.missing) files.push({ path: "MATCHING.md", text: MATCHING_UNWRITTEN, tokens: 60, revision: null, complete: true });
+      else if (!matching.text.trim()) files.push({ path: "MATCHING.md", text: "(empty)", tokens: 1, revision: matching.revision, complete: true });
+      else files.push(fitFile("MATCHING.md", matching.text, CORE_BUDGET.preferences, matching.revision));
+      indexes.push(...connections.value.indexes);
+    }
+  }
   return { files, indexes };
 }
+
+/** MATCHING.md before anything is written in it (src/lib/connections; the file's contract is in skills/asks). */
+const MATCHING_UNWRITTEN = "Not written yet. Other people's side reads this file to see whether a request of theirs would be welcome: it holds which kinds of requests from other people this person would be glad of (a paid hour of advice, side work, a talk, someone to mentor, an introduction) and which they would not, said or inferred, with dates. Their job search, their pay, what they think of their employer, and which requests were brought to them and how they answered are not written here.";
 
 export function renderWorkspaceCore(core: WorkspaceCoreSnapshot): string {
   return [

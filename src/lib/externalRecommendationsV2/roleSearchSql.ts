@@ -98,6 +98,9 @@ export function buildRoleTableSearchSql(args: {
     plan.includeIntern ? "" : "NOT s.is_intern",
     plan.includeParttime ? "" : "NOT s.is_parttime",
     plan.includeContract ? "" : "NOT s.is_contract",
+    // Without full-time postings, only the kinds asked for; a posting that names no kind counts as full-time.
+    plan.includeFulltime === false
+      ? `(${[plan.includeIntern && "s.is_intern", plan.includeParttime && "s.is_parttime", plan.includeContract && "s.is_contract"].filter(Boolean).join(" OR ") || "false"})` : "",
     ...recency.where.map((sql) => sql.replaceAll("cr.posted_at", "s.posted_at")),
     args.companyWorkspaceIds?.length ? companyWorkspaceFilterSql(args.companyWorkspaceIds).replaceAll("cr.", "s.") : "",
     excludedCompanySql.length ? "s.company_workspace_id NOT IN (SELECT company_workspace_id FROM excluded_companies)" : "",

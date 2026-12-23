@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2, LockKeyhole, PhoneCall } from "lucide-react";
+import { ChevronRight, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   useCareerProfileContext,
@@ -10,13 +10,12 @@ import type {
 } from "@/components/career/types";
 import { PhoneCallIcon } from "@/components/animate-ui/icons/hugeicons/phone-call";
 import { Badge } from "@/components/ui/badge";
-import { BareButton, MuteButton } from "@/components/ui/button";
+import { BareButton } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   CareerPageBack,
   CareerPanelActions,
 } from "@/components/career/dots/CareerDotsPanelChrome";
-import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerDate } from "@/lib/career/dateFormat";
@@ -36,7 +35,6 @@ const CareerCallNoteDetail = ({
   onBack,
 }: CareerCallNoteDetailProps) => {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const { locale } = useMessages();
   const { onReadTalentCallNote } = useCareerProfileContext();
   const { callStartPending, onStartCallMode } = useCareerSidebarContext();
@@ -124,7 +122,7 @@ const CareerCallNoteDetail = ({
     void onStartCallMode?.({ resumeCallNoteId: documentId });
   };
 
-  // Theme B's desktop panel shows the way back in its bar; everywhere else the page keeps this trail.
+  // The desktop panel shows the way back in its bar; everywhere else the page keeps this trail.
   const back = (
     <CareerPageBack label={t("career.sky.documents", "자료")} onBack={onBack}>
       <div className="mb-4 flex min-h-8 items-center justify-between gap-3 md:mt-4">
@@ -201,152 +199,71 @@ const CareerCallNoteDetail = ({
     </section>
   ) : null;
 
-  if (dots) {
-    // Theme B: the same page frame as a document (title, one meta line, a sheet); the call button sits with the
-    // page's tools.
-    return (
-      <section className="career-dots-doc">
-        {back}
-        <header className="career-dots-doc-head">
-          <h1>{title}</h1>
-          <p className="career-dots-doc-meta">
-            <span>{t("career.dots.library.kind.call_note", "통화 기록")}</span>
-            {dateLabel ? <span>{dateLabel}</span> : null}
-            {durationLabel ? <span>{durationLabel}</span> : null}
-          </p>
-        </header>
-        {callNote ? (
-          <CareerPanelActions>
-            <div className="career-dots-doc-actions">
-              <DotsButton
-                variant="primary"
-                disabled={!onStartCallMode || callStartPending}
-                aria-busy={callStartPending || undefined}
-                onClick={handleResumeCall}
-              >
-                <PhoneCallIcon size={18} />
-                {t(
-                  "career.profile.documents.call_note_resume",
-                  "콜 이어서 하기"
-                )}
-              </DotsButton>
-            </div>
-          </CareerPanelActions>
-        ) : null}
-        {loading ? (
-          <div className="career-dots-doc-sheet" role="status" aria-busy="true">
-            <span className="sr-only">
-              {t(
-                "career.dots.call_note.loading",
-                "통화 기록을 불러오고 있어요."
-              )}
-            </span>
-            <Skeleton className="h-4 w-1/4" />
-            <Skeleton className="mt-4 h-4 w-full" />
-            <Skeleton className="mt-2 h-4 w-11/12" />
-            <Skeleton className="mt-2 h-4 w-4/5" />
-          </div>
-        ) : error ? (
-          <div role="alert" className="career-dots-doc-notice">
-            <p>
-              {t(
-                "career.dots.call_note.load_failed",
-                "통화 기록을 불러오지 못했어요."
-              )}
-            </p>
+  // The same page frame as a document (title, one meta line, a sheet); the call button sits with the
+  // page's tools.
+  return (
+    <section className="career-dots-doc">
+      {back}
+      <header className="career-dots-doc-head">
+        <h1>{title}</h1>
+        <p className="career-dots-doc-meta">
+          <span>{t("career.dots.library.kind.call_note", "통화 기록")}</span>
+          {dateLabel ? <span>{dateLabel}</span> : null}
+          {durationLabel ? <span>{durationLabel}</span> : null}
+        </p>
+      </header>
+      {callNote ? (
+        <CareerPanelActions>
+          <div className="career-dots-doc-actions">
             <DotsButton
-              size="sm"
-              onClick={handleRetry}
+              variant="primary"
+              disabled={!onStartCallMode || callStartPending}
+              aria-busy={callStartPending || undefined}
+              onClick={handleResumeCall}
             >
-              {t("career.dots.document.retry", "다시 시도")}
+              <PhoneCallIcon size={18} />
+              {t(
+                "career.profile.documents.call_note_resume",
+                "콜 이어서 하기"
+              )}
             </DotsButton>
           </div>
-        ) : callNote ? (
-          <div className="career-dots-doc-sheet" data-call-note="">
-            {summary}
-            {transcript}
-          </div>
-        ) : null}
-      </section>
-    );
-  }
-
-  return (
-    <section className="pb-24 pt-4 md:pt-0">
-      {back}
-
-      <article className="relative min-h-[480px] career-glass career-work-surface px-5 py-6 sm:px-6 sm:py-6 md:min-h-[calc(100svh-180px)]">
-        {loading ? (
-          <div
-            aria-live="polite"
-            className="flex items-center gap-2 text-sm text-neutral-muted"
-          >
-            <Loader2 className="h-4 w-4 animate-spin" />
+        </CareerPanelActions>
+      ) : null}
+      {loading ? (
+        <div className="career-dots-doc-sheet" role="status" aria-busy="true">
+          <span className="sr-only">
             {t(
-              "career.profile.documents.call_note_loading",
-              "통화 기록을 불러오는 중입니다."
+              "career.dots.call_note.loading",
+              "통화 기록을 불러오고 있어요."
             )}
-          </div>
-        ) : error ? (
-          <div className="flex min-h-[240px] flex-col items-center justify-center gap-4 text-center">
-            <p className="text-sm text-critical">{error}</p>
-            <div className="flex items-center gap-2">
-              <MuteButton onClick={handleRetry}>
-                {t("career.profile.documents.call_note_retry", "다시 시도")}
-              </MuteButton>
-              <MuteButton variant="transparent" onClick={onBack}>
-                {t("career.profile.documents.call_note_back", "문서 목록으로")}
-              </MuteButton>
-            </div>
-          </div>
-        ) : callNote ? (
-          <div className="mx-auto w-full max-w-[800px]">
-            <div className="absolute top-3 right-3 flex shrink-0 flex-wrap items-start justify-end gap-2">
-              {/* <Badge
-                size="md"
-                variant="faded"
-                radius="full"
-                icon={<LockKeyhole className="h-3.5 w-3.5" />}
-                className="h-auto min-h-7 w-fit shrink-0 flex-row flex-nowrap gap-1.5 px-2.5 py-1 leading-4 whitespace-nowrap"
-              >
-                {t("career.profile.documents.call_note_read_only", "읽기 전용")}
-              </Badge> */}
-            </div>
-            <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-base font-medium leading-5 text-neutral-primary sm:text-lg">
-                  {title}
-                </h1>
-                <p className="mt-1.5 text-[13px] text-neutral-soft">
-                  {[dateLabel, durationLabel].filter(Boolean).join(" · ")}
-                </p>
-                <MuteButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={!onStartCallMode || callStartPending}
-                  onClick={handleResumeCall}
-                  className="mt-4"
-                >
-                  {callStartPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <PhoneCall className="h-3.5 w-3.5" />
-                  )}
-                  {t(
-                    "career.profile.documents.call_note_resume",
-                    "콜 이어서 하기"
-                  )}
-                </MuteButton>
-              </div>
-            </header>
-
-            {summary}
-
-            {transcript}
-          </div>
-        ) : null}
-      </article>
+          </span>
+          <Skeleton className="h-4 w-1/4" />
+          <Skeleton className="mt-4 h-4 w-full" />
+          <Skeleton className="mt-2 h-4 w-11/12" />
+          <Skeleton className="mt-2 h-4 w-4/5" />
+        </div>
+      ) : error ? (
+        <div role="alert" className="career-dots-doc-notice">
+          <p>
+            {t(
+              "career.dots.call_note.load_failed",
+              "통화 기록을 불러오지 못했어요."
+            )}
+          </p>
+          <DotsButton
+            size="sm"
+            onClick={handleRetry}
+          >
+            {t("career.dots.document.retry", "다시 시도")}
+          </DotsButton>
+        </div>
+      ) : callNote ? (
+        <div className="career-dots-doc-sheet" data-call-note="">
+          {summary}
+          {transcript}
+        </div>
+      ) : null}
     </section>
   );
 };

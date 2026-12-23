@@ -23,7 +23,6 @@ import {
   ActionDropdownItem,
   ActionDropdownSeparator,
 } from "@/components/ui/action-dropdown";
-import { GroupedList } from "@/components/ui/grouped-list";
 import {
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -38,7 +37,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import Image from "next/image";
 
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
-import { useCareerDotsSkin } from "./dots/CareerDotsSkin";
 
 type CareerProfileMenuVariant = "desktop" | "mobile" | "sidebar";
 
@@ -73,11 +71,11 @@ const CareerProfileMenu = ({
   onNavigate?: (tab: CareerWorkspaceTab) => void;
   /** Adds 설정 as the last row of the account group, in place of a separate gear button. */
   onOpenSettings?: () => void;
-  /** The sidebar trigger's own look in another theme (theme B's rail and drawer); merged over this one's. */
+  /** The sidebar trigger's own look (the rail and the phone's drawer), merged over this one's. */
   triggerClassName?: string;
-  /** The sidebar avatar's own look in another theme; merged over this one's. */
+  /** The sidebar avatar's own look, merged over this one's. */
   avatarClassName?: string;
-  /** The sidebar trigger's name and email lines in another theme; merged over this one's. */
+  /** The sidebar trigger's name and email lines, merged over this one's. */
   nameClassName?: string;
   emailClassName?: string;
   /** Opens a full profile screen from the avatar instead of the dropdown. */
@@ -86,8 +84,6 @@ const CareerProfileMenu = ({
   current?: boolean;
 }) => {
   const t = useCareerT();
-  // Theme B calls the person's profile 프로필 everywhere: its card in 자료, its page title and this menu.
-  const dots = useCareerDotsSkin();
 
   const logCareerEvent = useCareerLogEvent();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -178,7 +174,8 @@ const CareerProfileMenu = ({
       className="h-full w-full object-cover"
     />
   ) : (
-    <span className="text-[12px] font-normal text-neutral-00">
+    // A trigger that draws its own avatar sets the initials' size and ink with it.
+    <span className={avatarClassName ? undefined : "text-[12px] font-normal text-neutral-00"}>
       {profileInitial}
     </span>
   );
@@ -304,16 +301,12 @@ const CareerProfileMenu = ({
   }
 
   const menuRowClassName =
-    "min-h-9 gap-2.5 rounded-lg px-2.5 py-0 text-sm font-normal [&>svg]:size-4 [&>svg]:stroke-[1.75]";
-  // Theme A groups rows on tinted cards with lines between them; theme B's menu is one white sheet whose groups
-  // are split by a single hairline, rows evenly spaced.
-  const menuGroup = (children: React.ReactNode) =>
-    dots ? (
-      <div role="group">{children}</div>
-    ) : (
-      <GroupedList className="px-1 py-0.5">{children}</GroupedList>
-    );
-  const groupBreak = dots ? <ActionDropdownSeparator /> : null;
+    "min-h-9 gap-2.5 rounded-lg px-2.5 py-0 text-sm font-normal [&>svg]:size-4 [&>svg]:stroke-[1.6]";
+  // One white sheet whose groups are split by a single hairline, rows evenly spaced.
+  const menuGroup = (children: React.ReactNode) => (
+    <div role="group">{children}</div>
+  );
+  const groupBreak = <ActionDropdownSeparator />;
 
   return (
     <>
@@ -323,10 +316,7 @@ const CareerProfileMenu = ({
         align={isSidebar ? "start" : "end"}
         side={isSidebar ? "top" : "bottom"}
         sideOffset={isMobile ? 8 : 12}
-        contentClassName={cn(
-          "bg-bg-basement bg-none p-1.5",
-          dots ? "w-[300px]" : "w-[354px] space-y-1.5"
-        )}
+        contentClassName="w-[300px] bg-bg-basement bg-none p-1.5"
         trigger={
           isSidebar ? (
             <MuteButton
@@ -381,9 +371,7 @@ const CareerProfileMenu = ({
                 {
                   tab: "profile",
                   icon: User,
-                  label: dots
-                    ? t("career.dots.library.profile", "프로필")
-                    : t("career.workspace.my_information", "내 정보"),
+                  label: t("career.dots.library.profile", "프로필"),
                 },
                 { tab: "documents", icon: FileText, label: t("career.sky.documents", "자료") },
                 { tab: "brief", icon: TextSelect, label: t("career.profile.career_profile_workspace.search_brief_tab", "원하는 조건") },

@@ -71,7 +71,7 @@ export function DotsChatIdentity({
 export const DOTS_CHAT_IDENTITY_CLASS = IDENTITY;
 
 /**
- * The top of theme B's chat, as muse.ai shows who you are talking to: a round avatar in the middle of the top
+ * The top of the chat, as muse.ai shows who you are talking to: a round avatar in the middle of the top
  * edge with the name on a small tag under it. Pressing it opens Harper's own panel beside the chat (what is
  * scheduled, what it did, what it wrote up), and pressing it again puts the panel away.
  */

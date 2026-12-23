@@ -38,7 +38,7 @@ export function useCareerReplyAuthorLabel() {
 const QUOTE_CLAMP = { 1: "line-clamp-1", 2: "line-clamp-2", 3: "line-clamp-3" } as const;
 
 /**
- * Theme B: what the next message answers, inside the composer above the input, as muse.ai draws a reply. A grey
+ * What the next message answers, inside the composer above the input, as muse.ai draws a reply. A grey
  * box says in a quiet line what is being answered, the passage itself sits under it, and a round X at its corner
  * lets it go; the X's hover and its press are the same circle. A long passage can open in place.
  */
@@ -111,7 +111,7 @@ export function CareerComposerQuote({
 }
 
 /**
- * What the next message is about (theme B): the message 답장하기 was chosen on (who wrote it and its words), the
+ * What the next message is about: the message 답장하기 was chosen on (who wrote it and its words), the
  * opportunity (회사 · 직무) or document (its name) 질문하기 was chosen on, or the criteria 수정 was chosen on.
  */
 export function CareerReplyTargetCard({
@@ -149,7 +149,7 @@ export function CareerReplyTargetCard({
 }
 
 /**
- * A card being answered, in theme B's composer: a 할 일 or 둘러보기 item, or what a company asked. Same box as a reply,
+ * A card being answered, in the composer: a 할 일 or 둘러보기 item, or what a company asked. Same box as a reply,
  * its label naming what is answered and the company's ask openable in place.
  */
 export function CareerPendingActionQuote({

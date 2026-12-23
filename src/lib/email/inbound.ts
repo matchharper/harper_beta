@@ -2,6 +2,7 @@ import { companyReplyAddresses } from "./companyAlias";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
 import { networkReplyAddresses } from "@/lib/network/outreach/address";
 import { headhunterReplyAddresses } from "@/lib/headhunter/address";
+import { guestReplyAddresses } from "@/lib/connections/guestAddress";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
 import { normalizeAddressList, normalizeEmailAddress } from "@/lib/email/parse";
 import { createReplyToken, hashReplyToken } from "@/lib/email/security";
@@ -142,6 +143,10 @@ export function classifyInboundEmailJob(args: {
   // Replies to the AI headhunter (hh+<token>@reply domain): handled by src/lib/headhunter/inbound.server.ts, never by Career.
   if (headhunterReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
     return { kind: "reply", metadata: { headhunterEmail: true } };
+  // Replies of someone who is not a member, on a request that reached them (ask+<token>@reply domain): answered by their
+  // own Harper on that mail thread (src/lib/career/harper/guestInbound.ts), never by Career's sign-up.
+  if (guestReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
+    return { kind: "reply", metadata: { guestEmail: true } };
   const orgIntroCaptureAddresses = getMatchedOrgIntroCaptureAddresses(args);
   if (orgIntroCaptureAddresses.length > 0) {
     return {

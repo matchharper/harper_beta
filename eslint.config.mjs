@@ -8,6 +8,8 @@ export default defineConfig([
       ".next-e2e/**",
       ".next-local-slack/**",
       ".vercel/**",
+      // The phone app is its own Expo project with its own lint setup.
+      "mobile/**",
     ],
   },
   ...nextCoreWebVitals,

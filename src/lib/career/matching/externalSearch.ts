@@ -55,6 +55,7 @@ import { CAREER_DECISIONS_MODELS } from "@/lib/career/evaluatorChoice";
 import { PPLX_DECIDER_FLASH_MODEL } from "@/lib/llm/decisions";
 import { chooseToScore, predictFit } from "./predictedFit";
 import { wantedLevelFor } from "./wantedLevel";
+import { besideJob, scoringScope } from "./workBesideJob";
 import { readPeriodicContact } from "../schedules/server";
 
 type EvaluationKey = { role_id?: string | null; company_workspace_id?: string | null; input_fingerprint: string };
@@ -272,13 +273,14 @@ export async function requestExternalMatchingSearch(
       extras: snapshot.talentExtras,
     },
     search_brief: loaded.context.search_brief,
-    matching_scope: typeof criteria.scope === "string" ? criteria.scope : null,
+    matching_scope: scoringScope(plan, typeof criteria.scope === "string" ? criteria.scope : null),
   };
   // Exact roles are explicit choices and are all scored; the limit is for postings a plan retrieves.
   const scoreLimit = plan && !args.roleIds?.length && Number.isInteger(args.scoreLimit) && args.scoreLimit! > 0
     ? args.scoreLimit : undefined;
   // The level they should target orders the postings before any is scored (wantedLevel.ts): estimated once, then reused.
-  const wanted = scoreLimit ? await wantedLevelFor({
+  // It is the level of their next job, so it says nothing about work taken on beside one.
+  const wanted = scoreLimit && !besideJob(plan) ? await wantedLevelFor({
     admin: args.admin, userId: args.userId, profileRevision: profile.revision, signal: args.signal,
     personText: buildScoringInputParts(scoringContextOf(input), []).shared,
   }) : null;

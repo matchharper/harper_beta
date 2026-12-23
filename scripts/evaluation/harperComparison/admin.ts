@@ -88,11 +88,18 @@ function parseList(raw: string) {
   return String(raw).replace(/^\(|\)$/g, "").split(",").map(item => item.trim().replace(/^"|"$/g, ""));
 }
 
+const INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/;
+/** Equal as Postgres compares them: two spellings of one instant ("…Z", "…+00:00") are the same timestamptz. */
+function sameValue(left: unknown, right: unknown) {
+  if (String(left) === String(right)) return true;
+  return typeof left === "string" && typeof right === "string" && INSTANT.test(left) && INSTANT.test(right) && Date.parse(left) === Date.parse(right);
+}
+
 function condition(column: string, op: string, raw: unknown): (row: Row) => boolean {
   const value = raw === "null" ? null : raw;
   switch (op) {
-    case "eq": return row => String(columnValue(row, column)) === String(value);
-    case "neq": return row => String(columnValue(row, column)) !== String(value);
+    case "eq": return row => sameValue(columnValue(row, column), value);
+    case "neq": return row => !sameValue(columnValue(row, column), value);
     case "is": return row => value === null ? columnValue(row, column) == null : String(columnValue(row, column)) === String(value);
     case "like": case "ilike": return row => likeRegex(String(value)).test(String(columnValue(row, column) ?? ""));
     case "match": case "imatch": {

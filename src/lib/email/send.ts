@@ -18,6 +18,8 @@ type SendResendEmailArgs = {
   subject: string;
   text: string;
   to: string;
+  /** Files sent with the mail; `content` is base64 (a calendar invitation, src/lib/connections/meetings.ts). */
+  attachments?: Array<{ filename: string; content: string; contentType?: string }>;
 };
 
 type ResendEmail = {
@@ -117,6 +119,13 @@ function resendPayload(args: SendResendEmailArgs, from: string, marks: MailMarks
     : args.replyTo?.trim();
   if (replyTo && (!Array.isArray(replyTo) || replyTo.length > 0)) {
     payload.reply_to = replyTo;
+  }
+  if (args.attachments?.length) {
+    payload.attachments = args.attachments.map((file) => ({
+      filename: file.filename,
+      content: file.content,
+      ...(file.contentType ? { content_type: file.contentType } : {}),
+    }));
   }
   return payload;
 }

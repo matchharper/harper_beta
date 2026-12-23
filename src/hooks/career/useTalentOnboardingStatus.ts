@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { getRoomFromPath } from "@/components/career/CareerWorkspaceNav";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { SIGNUP_KEPT_QUERY, signupDestination } from "@/lib/career/signupDestination";
 
@@ -82,7 +83,10 @@ export function useTalentOnboardingRedirect({
   // The address, as one value for the effect (the destination reads only what signup carries on).
   const addressQuery = JSON.stringify(
     Object.fromEntries(
-      SIGNUP_KEPT_QUERY.map((key) => [key, getSingleQueryParam(router.query[key])?.trim() || ""] as const)
+      SIGNUP_KEPT_QUERY.map((key) => [
+        key,
+        (key === "room" ? getRoomFromPath(router.asPath)?.room : getSingleQueryParam(router.query[key])?.trim()) || "",
+      ] as const)
         .filter(([, value]) => value)
     )
   );

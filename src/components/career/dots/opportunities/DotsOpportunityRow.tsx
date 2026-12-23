@@ -8,7 +8,7 @@ import { dotsText } from "../DotsText";
 import { DOTS_ITEM_OPEN, DOTS_ITEM_OPEN_COVER, DOTS_ITEM_OPEN_TITLE, PROGRESS_TONE } from "./DotsFeed";
 
 /**
- * The one row of theme B's opportunity lists (진행 상황, 넘긴 기회): who and what on one line, then where
+ * The one row of the opportunity lists (진행 상황, 넘긴 기회): who and what on one line, then where
  * it stands, said with a colored dot, the status in words and one fact beside it. At most one button and the ⋯ menu
  * sit on the right; the rest of the row opens the opportunity. Rows live in a DotsListSection (DotsFeed), whose list
  * animates a row that joins or leaves it.

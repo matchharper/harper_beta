@@ -27,7 +27,9 @@ export type CareerInlineUiReference =
   | { type: "brief" }
   | { type: "meetings"; roleId?: string }
   | { type: "automations" }
-  | { type: "actions" };
+  | { type: "actions" }
+  /** The SHARE.md of a request of theirs or of a room they are in (src/lib/connections): its folder, "requests/<name>/". */
+  | { type: "share"; request: string };
 
 export type CareerInlineUiPart =
   | { kind: "text"; content: string; key: string }
@@ -98,6 +100,11 @@ export function readCareerInlineUiReference(
   if (row.type === "forms" && Array.isArray(row.formIds) && row.formIds.length && row.formIds.every(id => Number.isSafeInteger(id) && Number(id) > 0))
     return { type: "forms", formIds: [...new Set(row.formIds as number[])], grouped: row.grouped === true };
   if (row.type === "brief" || row.type === "automations" || row.type === "actions") return { type: row.type };
+  if (row.type === "share") {
+    // Written as the folder or as the file in it.
+    const folder = cleanText(row.request).replace(/^\/+/, "").replace(/\/(?:SHARE\.md)?$/, "").normalize("NFC");
+    return /^(?:rooms\/[^/]+\/)?requests\/[^/]+$/.test(folder) ? { type: "share", request: `${folder}/` } : null;
+  }
   if (row.type === "meetings") {
     if (row.roleId !== undefined && (typeof row.roleId !== "string" || !isPostingRoleId(row.roleId))) return null;
     return { type: "meetings", ...(typeof row.roleId === "string" ? { roleId: normalizePostingRoleId(row.roleId).toLowerCase() } : {}) };

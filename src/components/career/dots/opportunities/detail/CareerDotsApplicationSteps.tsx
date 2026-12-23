@@ -101,7 +101,7 @@ function lineStepIndex(application: CareerApplicationProgress) {
 }
 
 /**
- * Harper's application for one opportunity as its three fixed steps (theme B): Harper prepares, the person
+ * Harper's application for one opportunity as its three fixed steps: Harper prepares, the person
  * confirms once, Harper submits. The step under way carries the same line the chat panel shows; what happens only
  * on some sites (a login, a mail code) sits quietly under its step.
  */

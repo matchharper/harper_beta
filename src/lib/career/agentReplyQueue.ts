@@ -23,6 +23,11 @@ export type CareerAgentReplyJob = {
   /** Harper runtime: an event turn (harper/turn.ts) and its idempotency key. */
   harperEvent?: import("./harper/types").HarperEvent;
   harperEventKey?: string;
+  /**
+   * Not a member's reply: Harper's turn with someone who is not a member (harper/guestTurn.ts). `userId` and
+   * `conversationId` are both the guest's id; `notice` is what woke Harper.
+   */
+  guestTurn?: { key: string; notice?: string };
 };
 export async function enqueueCareerAgentReply(job: CareerAgentReplyJob, options: { delaySeconds?: number } = {}) {
   job = { ...job, executionEnvironment: job.executionEnvironment ?? careerExecutionEnvironment() };

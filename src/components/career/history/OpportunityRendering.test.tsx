@@ -56,17 +56,12 @@ function fixture(
   };
 }
 
-test("opportunity lists isolate expansion, pending updates and board dragging to the affected card", async () => {
+test("saved opportunities open and apply on their own row, and a board drag renders only the affected card", async () => {
   const require = createRequire(import.meta.url);
   const previousCssLoader = require.extensions[".css"];
   require.extensions[".css"] = (module) => {
     module.exports = {};
   };
-  const { default: NewOpportunityList } = await import("./NewOpportunityList");
-  const { default: OpportunityListCard } =
-    await import("./OpportunityListCard");
-  const { CareerMobileJobsList } =
-    await import("../mobile/jobs/CareerMobileJobsList");
   const { default: SavedOpportunityBoard } =
     await import("./SavedOpportunityBoard");
   const { default: SavedOpportunityList } =
@@ -81,10 +76,6 @@ test("opportunity lists isolate expansion, pending updates and board dragging to
       addEventListener() {},
       removeEventListener() {},
     }) as unknown as MediaQueryList;
-  const scrolled: string[] = [];
-  dom.window.HTMLElement.prototype.scrollIntoView = function () {
-    scrolled.push(this.dataset.opportunityId ?? "");
-  };
   const globals: Record<string, unknown> = {
     window: dom.window,
     document: dom.window.document,
@@ -132,103 +123,6 @@ test("opportunity lists isolate expansion, pending updates and board dragging to
       `${action} must not render the other card`
     );
   try {
-    const newList = (
-      expandedOpportunityId?: string,
-      pendingOpportunityIds = new Set<string>(),
-      listItems = items
-    ) => (
-      <NewOpportunityList
-        items={listItems}
-        expandedOpportunityId={expandedOpportunityId}
-        pendingOpportunityIds={pendingOpportunityIds}
-        onApply={noop}
-        onKeep={noop}
-        onPositive={noop}
-        onNegative={noop}
-        onToggleOpportunity={onOpenDetail}
-      />
-    );
-    await render(newList());
-    let before = reads.get("second")!;
-    assert.ok(before > 0);
-    await render(newList("first"));
-    unchanged(before, "expanding a new opportunity");
-    await render(newList("first", new Set(["first"])));
-    unchanged(before, "marking a new opportunity pending");
-    await render(newList());
-    const newCard = container.querySelector(
-      '[data-opportunity-id="first"] [role="button"]'
-    ) as HTMLElement;
-    assert.ok(newCard);
-    await act(async () => newCard.click());
-    assert.equal(opened.pop(), first);
-
-    scrolled.length = 0;
-    await render(newList("fetched"));
-    await act(async () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => resolve())));
-    assert.deepEqual(scrolled, []);
-    const fetched = fixture("fetched", reads);
-    await render(newList("fetched", new Set(), [...items, fetched]));
-    await act(async () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => resolve())));
-    assert.deepEqual(scrolled, ["fetched"], "a linked opportunity must scroll into view when its data arrives");
-
-    const list = (pending = false, item = first) => (
-      <>
-        <OpportunityListCard
-          item={item}
-          pending={pending}
-          savedStatus="saved"
-          onOpenOpportunityInfo={noop}
-          onOpenDetail={onOpenDetail}
-        />
-        <OpportunityListCard
-          item={second}
-          pending={false}
-          savedStatus="saved"
-          onOpenOpportunityInfo={noop}
-          onOpenDetail={onOpenDetail}
-        />
-      </>
-    );
-    await render(list());
-    before = reads.get("second")!;
-    await render(list(true));
-    unchanged(before, "changing a desktop opportunity's pending state");
-    const updated = { ...first, title: "Updated role" };
-    await render(list(false, updated));
-    unchanged(before, "updating a desktop opportunity");
-    await act(async () =>
-      (container.querySelector('[role="button"]') as HTMLElement).click()
-    );
-    assert.equal(
-      opened.pop(),
-      updated,
-      "detail actions must receive the current item"
-    );
-
-    const mobile = (pendingOpportunityIds = new Set<string>()) => (
-      <CareerMobileJobsList
-        onApply={noop}
-        activeTab="saved"
-        bottomReservePx={120}
-        hasMore={false}
-        isLoading={false}
-        opportunities={items}
-        pendingOpportunityIds={pendingOpportunityIds}
-        onOpenDetail={onOpenDetail}
-        onStatusChange={noop}
-        onInternalDecisionAction={noop}
-      />
-    );
-    await render(mobile());
-    before = reads.get("second")!;
-    await render(mobile(new Set(["first"])));
-    unchanged(before, "changing a mobile opportunity's pending state");
-    await act(async () =>
-      (container.querySelector('[role="button"]') as HTMLElement).click()
-    );
-    assert.equal(opened.pop(), first);
-
     const applied: CareerHistoryOpportunity[] = [];
     const closed = { ...second, status: "deleted" };
     await render(
@@ -305,7 +199,7 @@ test("opportunity lists isolate expansion, pending updates and board dragging to
         }}
       />
     );
-    before = reads.get("second")!;
+    const before = reads.get("second")!;
     const draggable = container.querySelector('[draggable="true"]')!;
     assert.ok(draggable);
     const drag = new dom.window.Event("dragstart", { bubbles: true });

@@ -18,7 +18,7 @@ export interface Db {
   close(): Promise<void>;
 }
 
-const MIGRATIONS = ["20261214120500_headhunter.sql", "20261215160000_headhunter_ledger.sql", "20261216140000_headhunter_docs_calls.sql", "20261216180000_headhunter_message_opened.sql", "20261216200000_headhunter_scores.sql", "20261216220000_headhunter_person_pages.sql"].map((f) => path.resolve(ROOT, "..", "supabase", "migrations", f));
+const MIGRATIONS = ["20261214120500_headhunter.sql", "20261215160000_headhunter_ledger.sql", "20261216140000_headhunter_docs_calls.sql", "20261216180000_headhunter_message_opened.sql", "20261216200000_headhunter_scores.sql", "20261216220000_headhunter_person_pages.sql", "20261222140000_headhunter_requests.sql"].map((f) => path.resolve(ROOT, "..", "supabase", "migrations", f));
 
 // Text arrays and json come back parsed from both drivers; numbers stored as numeric come
 // back as strings from pg, and are read with Number() where they are used.

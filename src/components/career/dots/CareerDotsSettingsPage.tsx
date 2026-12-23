@@ -13,15 +13,17 @@ import { openCustomCrispWidget } from "@/lib/feedback/customCrispEvents";
 import { cn } from "@/lib/utils";
 import { AccountSection, useCareerSettingsAccount } from "../CareerSettingsModal";
 import CareerOpportunitySettingsSection from "../settings/CareerOpportunitySettingsSection";
+import { ConnectionMatching } from "../connections/ConnectionMatching";
+import { useCareerConnections } from "@/hooks/career/useCareerConnections";
 import { DotsIcon, type DotsIconSource } from "./DotsIcon";
 
 /**
- * Theme B's settings, as a page in the right column (the avatar at the foot of the rail opens it): every setting the
- * window had, laid out as white cards on the page, each group under a quiet name, the way Pickle's My Pickle is.
+ * The settings, as a page in the right column (the avatar at the foot of the rail opens it): every setting, laid
+ * out as white cards on the page, each group under a quiet name, the way Pickle's My Pickle is.
  */
 const LOOK = {
   /** A group: a white card with rounded corners on the page's grey, no edge, lines between its rows. */
-  list: "rounded-[20px] bg-white px-4 divide-black/6",
+  list: "rounded-[20px] bg-white px-4 divide-dots-border",
   row: "min-h-[52px] gap-4 py-3.5 text-[16px] leading-6 font-dots-medium text-dots-ink",
   description: "text-[14px] leading-5 font-dots-body text-dots-secondary",
 };
@@ -30,12 +32,18 @@ export function CareerDotsSettingsPage() {
   const t = useCareerT();
   const { account, onLogout, onUpdateAccountProfile } = useCareerSettingsAccount();
   const logCareerEvent = useCareerLogEvent();
+  const { data: connections } = useCareerConnections();
   return (
     <GroupedListLookContext.Provider value={LOOK}>
       <div className="grid gap-7 pb-16">
         <Group title={t("career.settings.career_settings_modal.0tdjt8e", "기회 설정")}>
-          <CareerOpportunitySettingsSection grouped />
+          <CareerOpportunitySettingsSection />
         </Group>
+        {connections ? (
+          <Group title={t("career.connections.matching.title", "다른 분의 부탁")}>
+            <ConnectionMatching matching={connections.matching} />
+          </Group>
+        ) : null}
         <Group title={t("career.settings.help", "도움")}>
           <div className={cn("min-w-0", LOOK.list)}>
             <LinkRow
@@ -68,7 +76,6 @@ export function CareerDotsSettingsPage() {
         </Group>
         <Group title={t("career.settings.career_settings_modal.1lbfn2i", "계정")}>
           <AccountSection
-            grouped
             email={account.email}
             name={account.name}
             onLogout={onLogout}
@@ -112,7 +119,7 @@ function LinkRow({
       <span className="grid size-5 flex-none place-items-center">
         {icon ?? (Icon ? <DotsIcon icon={Icon} variant="control" tone="icon" /> : null)}
       </span>
-      <span className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 border-black/6 py-3.5 [:not(:first-child)>&]:border-t">
+      <span className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 border-dots-border py-3.5 [:not(:first-child)>&]:border-t">
         <span className="min-w-0 flex-1 truncate text-[16px] leading-6 font-dots-medium text-dots-ink">{label}</span>
         <DotsIcon icon={href ? SquareArrowOutUpRight : ArrowRight01} variant="inline" tone="faint" />
       </span>

@@ -96,7 +96,7 @@ function useSeen(enabled: boolean, onSeen: () => void) {
 }
 
 /**
- * One feed item, drawn like a recommendation in theme B's 추천 (muse.ai's feed): no card around it, a mark at the
+ * One feed item, drawn like a recommendation in 추천 (muse.ai's feed): no card around it, a mark at the
  * left, the title, one line of facts, the text, then what the person can do with it. The title opens the source in
  * a new tab; unlike a recommendation, the rest of the item is not part of that link.
  */
@@ -200,15 +200,7 @@ export function CareerFeedPage() {
   return (
     <div className={DOTS_RECOMMENDED_PAGE}>
       {kinds.length > 1 ? (
-        <div
-          className={cn(
-            "pt-1 pb-2",
-            // In the panel (md and up) the kinds stay under its bar while the list scrolls, like 둘러보기's categories
-            // (career-dots.css): the scroller's top padding is taken back, and the band reaches over the scroller's
-            // 28px sides in the page's own colour, so nothing shows behind the tabs.
-            "md:sticky md:top-[calc(-1*var(--career-dots-scroll-top,0px))] md:z-2 md:-mx-7 md:bg-dots-page md:px-7 md:pt-2 md:pb-1"
-          )}
-        >
+        <div className="pt-1 pb-2">
           <DotsPillTabs
             label={t("career.feed.kinds", "소식 종류")}
             value={filter}

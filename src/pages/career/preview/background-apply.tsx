@@ -23,6 +23,7 @@ import { MessagesProvider } from "@/i18n/useMessage";
 import type { CareerBackgroundWork } from "@/lib/career/backgroundWork/types";
 import type { CareerTurnEvent } from "@/lib/career/turnDisplay";
 import { cn } from "@/lib/utils";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 /**
  * 시안 for docs/career-background-apply-and-resume-tailoring-design-ko.md: Harper's background work as a tab after
@@ -441,6 +442,7 @@ function BackgroundApplyPreview() {
 const ClientPreview = dynamic(async () => BackgroundApplyPreview, { ssr: false });
 
 export default function BackgroundApplyPreviewPage() {
+  useCareerDotsRootSkin(true);
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { enabled: false } } }));
   return (
     <>

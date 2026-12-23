@@ -10,6 +10,7 @@ import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "
 import type { CompanyIntroContext } from "@/lib/career/background/companyIntro";
 import { CAREER_REPLY_UNSEEN_TRIGGER, readUnseenReply } from "@/lib/career/background/unseenReply";
 import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms, unansweredFormsSituation } from "@/lib/career/background/unansweredForm";
+import { CONNECTION_RUN_TRIGGER, type ConnectionRunPayload } from "@/lib/connections/types";
 import { formatCareerFormForModel, formatCareerFormValue } from "@/lib/career/forms/format";
 import type { PreparedForPosting } from "@/lib/officialJobs/preparedRoles";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
@@ -44,7 +45,7 @@ export const HARPER_EVENT_SCENARIOS = [
   "voice_end", "voice_end_internal", "voice_end_onboard",
   "email_reply", "email_onboarding", "gmail", "delivery_retry",
   "company_contact", "company_reply", "company_intro", "talent_selection", "daily", "closures", "appointment",
-  "introduction_waiting", "first_recommendations",
+  "introduction_waiting", "first_recommendations", "connection_ask", "connection_request", "connection_hire", "connection_category",
   "prepared_follow", "checkin", "search_engine", "schedule_once", "schedule_repeat",
   "delegate", "resume_work", "memory_review", "application_draft", "join_company",
 ] as const;
@@ -917,6 +918,9 @@ type SourceEvent = Record<string, any>;
 /** The nightly memory review run (migration 20261125150000). */
 export const CAREER_MEMORY_REVIEW_TRIGGER = "career_memory_review";
 
+/** Connection wakes that carry nothing new to tell the person: silence, time that passed, the start of the looking, their own tap. */
+const NO_NEWS_YET = new Set(["request_quiet", "request_started", "turned_down", "still_waiting", "after_connection", "before_meeting", "after_meeting"]);
+
 const DAILY_KIND_SCENARIOS: Record<string, HarperEventScenario> = {
   talent_selection: "talent_selection",
   process_closure: "closures",
@@ -1165,6 +1169,41 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
       observedAt: run.created_at,
       replyExpected: false,
     });
+  }
+
+  // Something crossed from another person on a request (harper/connectionWakes.ts wrote the text when it happened).
+  // Whether they hear of it now, later or not at all is this run's judgment for them.
+  if (run.trigger === CONNECTION_RUN_TRIGGER) {
+    const connection = (payload.connection ?? {}) as Partial<ConnectionRunPayload>;
+    // Their opportunities page is being filled (harper/categoryRuns.ts); what the run adds shows there.
+    if (connection.side === "category") return { ...makeEvent({
+      kind: "connection",
+      scenario: "connection_category",
+      channel: "background",
+      summary: clean(connection.summary) || "Their opportunities page asked for more.",
+      facts: Array.isArray(connection.facts) ? connection.facts.map(fact => String(fact)) : [],
+      refs: Array.isArray(connection.refs) ? connection.refs.map(ref => String(ref)) : [],
+      observedAt: run.created_at,
+      replyExpected: false,
+    }), ...(connection.theirWord ? { theirWord: true } : {}) };
+    return { ...makeEvent({
+      kind: "connection",
+      scenario: connection.side === "ask" ? "connection_ask" : connection.hiring ? "connection_hire" : "connection_request",
+      channel: "background",
+      summary: clean(connection.summary) || "Something changed on a request.",
+      facts: [
+        ...(Array.isArray(connection.facts) ? connection.facts.map(fact => String(fact)) : []),
+        connection.toldRoom
+          ? "You said this in the room's conversation just now; your words are further down. A post there notifies nobody: members see it when they next open the room's page. This person has not been told in their own conversation or by mail."
+          : `${NO_NEWS_YET.has(String(connection.kind)) ? "" : "They have not been told about this. "}The files hold where it stands now, which may have moved since.`,
+        connection.room?.slug ? `The room's page: ${careerLink(`/career/rooms/${encodeURIComponent(connection.room.slug)}/chat`)}` : "",
+        neverWrote,
+        careerLinkFact,
+      ],
+      refs: Array.isArray(connection.refs) ? connection.refs.map(ref => String(ref)) : [],
+      observedAt: run.created_at,
+      replyExpected: false,
+    }), ...(connection.theirWord ? { theirWord: true } : {}) };
   }
 
   if (run.trigger === CAREER_REPLY_UNSEEN_TRIGGER) {

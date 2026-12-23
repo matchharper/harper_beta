@@ -21,6 +21,8 @@ import { PERIODIC_RUN_KEY } from "@/lib/career/schedules/server";
 import { OPPORTUNITY_TOOLS } from "./opportunities";
 import { COMPANY_TOOLS } from "./companies";
 import { PROFILE_TOOLS } from "./profile";
+import { CONNECTION_TOOLS } from "./connections";
+import type { Wake } from "@/lib/connections/requests";
 
 export type HarperToolContext = TalentToolExecutionContext & {
   workspace: WorkspaceSession;
@@ -31,6 +33,22 @@ export type HarperToolContext = TalentToolExecutionContext & {
   delegatedQuick?: boolean;
   /** The skills this reply started with for its work; a run it delegates to starts with them too. */
   workSkills?: readonly string[];
+  /**
+   * A room's conversation (roomTurn.ts): the member whose message this run answers is `userId`, and that message
+   * stands behind the turn as a person's chat message does (authority.ts). Room messages are not talent_messages,
+   * so there is no `userMessageId` to say it.
+   */
+  memberPresent?: boolean;
+  /**
+   * The run of someone who is not a member (guestTurn.ts): `userId` is their guest id, and their words are in the
+   * mail thread with them, not in a conversation or a room.
+   */
+  guestThread?: boolean;
+  /**
+   * A room's conversation: runs this turn leads to that must start after its reply is posted (a request that got its
+   * yes). In a person's own conversation a run waits for the turn by itself, since both claim the conversation.
+   */
+  afterReply?: Wake[];
 };
 
 export type HarperToolDefinition = {
@@ -40,8 +58,13 @@ export type HarperToolDefinition = {
   channels: HarperChannel[];
   /** Existing tool names this tool replaces; analytics and old transcripts map through them. */
   legacy: string[];
-  /** The schema a channel sees when the executor's contract differs there (voice has no forms, email no live cards). */
-  view?(channel: HarperChannel): { description: string; parameters: Record<string, unknown> };
+  /** Offered only to a person who has connections on (src/lib/connections); absent from everyone else's list. */
+  connections?: boolean;
+  /**
+   * The schema a channel sees when the executor's contract differs there (voice has no forms, email no live cards), or
+   * when the person has connections on and the tool can do more for them.
+   */
+  view?(channel: HarperChannel, connections: boolean): { description: string; parameters: Record<string, unknown> };
   execute(input: Record<string, unknown>, context: HarperToolContext): Promise<unknown>;
 };
 
@@ -78,6 +101,8 @@ function orderedTools(): HarperToolDefinition[] {
     ...known.slice(0, 4).flatMap(name => byName.get(name) ?? []),
     ...extra,
     ...known.slice(4).flatMap(name => byName.get(name) ?? []),
+    // After the fixed list, so the list of a person without connections is unchanged.
+    ...CONNECTION_TOOLS,
   ];
 }
 
@@ -92,11 +117,12 @@ function withStatus(name: string, parameters: Record<string, unknown>) {
   return { ...parameters, properties: { ...record(parameters.properties), [STATUS_PARAMETER]: { type: "string" } } };
 }
 
-export function resolveHarperTools(args: { channel: HarperChannel; delegated: boolean }): { tools: TalentChatTool[]; names: string[] } {
+export function resolveHarperTools(args: { channel: HarperChannel; delegated: boolean; connections?: boolean }): { tools: TalentChatTool[]; names: string[] } {
   // A delegated run keeps the same list; message refuses there, so the list and its cache never change mid-run.
   const tools = orderedTools().flatMap((tool): TalentChatTool[] => {
     if (!tool.channels.includes(args.channel)) return [];
-    const view = tool.view?.(args.channel) ?? { description: tool.description, parameters: tool.parameters };
+    if (tool.connections && !args.connections) return [];
+    const view = tool.view?.(args.channel, Boolean(args.connections)) ?? { description: tool.description, parameters: tool.parameters };
     return [{ type: "function", function: { name: tool.name, description: view.description, parameters: withStatus(tool.name, view.parameters) } }];
   });
   return { tools, names: tools.map(tool => tool.function.name) };

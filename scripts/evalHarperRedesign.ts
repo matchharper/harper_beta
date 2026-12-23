@@ -58,12 +58,26 @@ if (arm === "legacy") process.env.HARPER_EVAL_SKIP_MIGRATIONS = REDESIGN_MIGRATI
 
 const task = "docs/evaluation/harper-redesign-comparison";
 const datasetFile = datasetVersion.startsWith("scenarios-") ? `${task}/${datasetVersion}.json` : `${task}/cases-${datasetVersion}.json`;
-const dataset = JSON.parse(readFileSync(datasetFile, "utf8"));
+// The people's addresses are reserved names under .test, which the mailer refuses (lib/email/send.ts). Under example.com,
+// reserved as well, a mail goes the whole way: to the receipt network.ts returns, and into the conversation a later run reads.
+const readDataset = (file: string) => JSON.parse(readFileSync(file, "utf8").replace(/@example\.test\b/g, "@example.com"));
+const dataset = readDataset(datasetFile);
 // A scenario set builds on a case set's people, companies, roles and pages, and adds its own.
 if (dataset.base) {
-  const base = JSON.parse(readFileSync(`${task}/${dataset.base}`, "utf8"));
+  const base = readDataset(`${task}/${dataset.base}`);
   for (const key of ["companies", "roles", "market"]) dataset[key] = [...(base[key] ?? []), ...(dataset[key] ?? [])];
   dataset.personas = { ...base.personas, ...(dataset.personas ?? {}) };
+}
+// A world (evaluation/harperComparison/world.ts) brings its own people, companies, postings and web pages on top of the
+// dataset's, and may share a market with other worlds (`include`). They are added here, before postings and companies
+// are indexed, so that Harper's searches find them like the rest.
+if (option("--world")) {
+  const worldFile = option("--world");
+  const world = readDataset(worldFile);
+  for (const part of [...((world.include ?? []) as string[]).map(file => readDataset(`${worldFile.slice(0, worldFile.lastIndexOf("/") + 1)}${file}`)), world]) {
+    for (const key of ["companies", "roles", "market"]) dataset[key] = [...(dataset[key] ?? []), ...(part[key] ?? [])];
+    dataset.personas = { ...dataset.personas, ...(part.personas ?? {}) };
+  }
 }
 const outDir = `${task}/runs/${runName}/${arm}`;
 mkdirSync(outDir, { recursive: true, mode: 0o700 });
@@ -217,6 +231,13 @@ async function main() {
   for (const company of dataset.companies as any[])
     if (company.homepage && !(dataset.market as any[]).some(page => page.url.replace(/\/$/, "") === company.homepage.replace(/\/$/, "")))
       rolePages.push({ url: company.homepage, title: company.name, company: company.name, text: company.description });
+  // A world (evaluation/harperComparison/world.ts): several people on one clock, served on a local port until stopped.
+  if (option("--world")) {
+    const { serveWorld } = await import("./evaluation/harperComparison/world");
+    return serveWorld({ dataset, arm, outDir, option, terminal, network, embedded, rolePages,
+      inCase: (scope, admin, side, lines, take, work) => network.networkScope.run({ caseId: scope.caseId, arm, market: scope.market, ...(scope.services ?? {}) } as any, () =>
+        sqlScope.run({ admin, side }, () => afterScope.run(task => take(async () => { await task(); }), () => consoleScope.run(lines, work)))) });
+  }
   const cases = (dataset.cases as any[]).filter(item => !only.length || only.includes(item.id));
   const jobs = cases.flatMap(testCase => Array.from({ length: repeat }, (_, iteration) => ({ testCase, iteration: iteration + 1 })));
   terminal.log(`[${arm}] ${jobs.length} job(s) → ${outDir}`);
@@ -246,10 +267,11 @@ async function main() {
       pending.push(Promise.resolve().then(work).catch(cause => lines.push({ level: "after-error", text: String(cause?.stack ?? cause) })));
     };
     const { checkInSchedule } = await import("./evaluation/harperComparison/seed");
-    const { runStep } = await import("./evaluation/harperComparison/steps");
-    const ctx = { admin, userId: seeded.userId, conversationId: seeded.conversationId, persona: seeded.persona, caseId, scheduleAfter,
+    // connectionState comes through the same module as runStep, so both see the same per-case state.
+    const { runStep, connectionState } = await import("./evaluation/harperComparison/steps");
+    const ctx = { admin, userId: seeded.userId, conversationId: seeded.conversationId, persona: seeded.persona, caseId, scheduleAfter, dataset,
       checkIn: () => checkInSchedule(arm as "legacy" | "harper", seeded.userId, seeded.conversationId, 3, (offset: string) => new Date(Date.now() + (offset.startsWith("-") ? -1 : 1) * Number(offset.slice(1, -1)) * 86_400_000).toISOString()) };
-    const began = Date.now();
+    const began = performance.now();
     const steps: any[] = [];
     // Outside services a case has: the person's mailbox and calendar, and application forms at posting addresses.
     const services = { mailbox: Array.isArray(testCase.mailbox) ? testCase.mailbox : undefined,
@@ -259,7 +281,9 @@ async function main() {
       afterScope.run(task => scheduleAfter(async () => { await task(); }), () => consoleScope.run(lines, async () => {
         for (const [index, step] of (testCase.steps as any[]).entries()) {
           const mark = { messages: new Set(admin.tables.talent_messages.map((row: any) => row.id)), exchanges: network.exchanges.length,
-            log: admin.log.length, external: network.externalCalls.length, rpc: admin.rpcCalls.length, lines: lines.length, at: Date.now() };
+            log: admin.log.length, external: network.externalCalls.length, rpc: admin.rpcCalls.length, lines: lines.length,
+            // Elapsed time by a clock a scenario cannot move (connectionSteps.ts time_passes); startedAt is the scenario's own date.
+            at: performance.now(), startedAt: new Date().toISOString() };
           let result: any, error: string | undefined;
           // A step that never settles (a turn has its own 7-minute deadline) is recorded as such and the case goes on.
           let timer: NodeJS.Timeout | undefined;
@@ -272,10 +296,12 @@ async function main() {
           pending = [];
           await new Promise(resolve => setTimeout(resolve, 300));
           steps.push({
-            index, step, error, elapsedMs: Date.now() - mark.at,
+            index, step, error, startedAt: mark.startedAt, elapsedMs: Math.round(performance.now() - mark.at),
             messages: admin.tables.talent_messages.filter((row: any) => !mark.messages.has(row.id))
               .map((row: any) => ({ id: row.id, role: row.role, type: row.message_type, content: row.content, payload: row.payload })),
             resultMessage: result?.assistantMessage?.content ?? null, noMessage: result?.noMessage ?? null,
+            // A connections step (connectionSteps.ts): what the other people did, who it would wake, a room's reply.
+            connection: ["connections_on", "other", "connection_wakes", "room_chat", "time_passes"].includes(step.type) ? result : undefined,
             writes: admin.log.slice(mark.log).filter(entry => !["logs"].includes(entry.table)),
             rpcCalls: admin.rpcCalls.slice(mark.rpc),
             external: network.externalCalls.slice(mark.external).filter(item => item.caseId === caseId && item.arm === arm),
@@ -285,7 +311,7 @@ async function main() {
         }
       }))));
     const record = { caseId: testCase.id, iteration, arm, theme: testCase.theme, title: testCase.title, persona: testCase.persona,
-      elapsedMs: Date.now() - began, steps, sqlErrors: sqlSide.errors, gaps: [...admin.gaps],
+      elapsedMs: Math.round(performance.now() - began), steps, sqlErrors: sqlSide.errors, gaps: [...admin.gaps], connections: await connectionState(ctx),
       finalTables: Object.fromEntries(["talent_opportunity_recommendation", "company_datas", "talent_notes", "talent_matchings", "meeting_schedules",
         "talent_contexts", "talent_agent_schedules", "career_action_items", "agent_contact_messages", "talent_external_operations", "talent_company_follow"]
         .map(table => [table, admin.tables[table] ?? []])) };
@@ -438,7 +464,10 @@ async function main() {
     terminal.log(JSON.stringify(line));
   };
 
-  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, async () => {
+  // The connection store is one per process (setConnectionStore), so scenarios with connection steps run one at a time.
+  const shared = (dataset.cases as any[]).some(item => (item.steps ?? []).some((step: any) => step.type === "connections_on"));
+  if (shared && concurrency > 1) terminal.log("connection scenarios share one store per process: running one at a time");
+  await Promise.all(Array.from({ length: shared ? 1 : Math.max(1, concurrency) }, async () => {
     while (cursor < jobs.length) await runOne(jobs[cursor++]);
   }));
   save("_summary", summary);

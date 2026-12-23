@@ -14,6 +14,7 @@ import { filesOn, handleOf, histories, linksOf, readPeopleData, writePeopleData 
 const PROFILE = "https://treg.to/call/harvestapi.linkedin.user.profile";
 const SEARCH = "https://treg.to/call/harvestapi.linkedin.profile.search";
 export const FRESH_DAYS = 30;
+const TRIAL = Boolean(process.env.HEADHUNTER_WORKSPACE);
 const DAY = 86_400_000;
 
 const token = () => {
@@ -127,7 +128,7 @@ const noMail = (email: unknown) => !email || /^\s*(\[\s*\])?\s*$/.test(String(em
 // details, picture and anything gathered from elsewhere (Scholar papers, other links) stay.
 // The person is looked for by the link that was asked for and by the one LinkedIn gives now, since
 // people change it, so that nobody comes in twice.
-async function keep(p: any, asked: { id?: string; handle: string }, now: Date): Promise<string> {
+async function keep(p: any, asked: { id?: string; handle: string }, now: Date): Promise<string | { text: string }> {
   const link = `https://www.linkedin.com/in/${handleOf(`linkedin.com/in/${str(p.publicIdentifier)}`)}`;
   const name = [str(p.lastName), str(p.firstName)].filter(Boolean).join(" ") || str(p.fullName);
   const headline = str(p.headline);
@@ -143,6 +144,8 @@ async function keep(p: any, asked: { id?: string; handle: string }, now: Date): 
   ].filter((x) => x.title);
   const papers = (p.publications ?? []).map((x: any) => ({ title: str(x.title), link: str(x.link) || null, published_at: str(x.publishedAt) || null })).filter((x: any) => x.title);
 
+  // A trial reads real people and leaves their data as it is.
+  if (TRIAL) return { text: summaryOf({ name, headline, location, bio }, jobs, schools, papers) };
   return writePeopleData(async (q) => {
     const handles = [...new Set([asked.handle, handleOf(link)!].map((h) => h.toLowerCase()))];
     await q("select pg_advisory_xact_lock(hashtext('linkedin:' || h)) from (select h from unnest($1::text[]) h order by h) x", [handles]);
@@ -222,6 +225,7 @@ export async function readLinkedIn(given: string[], now = new Date()): Promise<s
   const known = await readPeopleData((q) => rowsOf(q, ids, wanted.flatMap((g) => linksOf(asLink(g)))));
   const notes: string[] = [];
   const shown: string[] = [];
+  const fresh: string[] = [];
   let spent = 0;
   const seen = new Set<string>();
   const todo = wanted.flatMap((ref) => {
@@ -257,12 +261,17 @@ export async function readLinkedIn(given: string[], now = new Date()): Promise<s
           if (got.status >= 400 || !p?.publicIdentifier) {
             const why = String(got.body?.error ?? got.body?.detail?.message ?? got.body?.detail?.error ?? got.status);
             const gone = got.status < 500 && /not found|404|doesn.t exist|unavailable/i.test(why);
-            if (gone && row) await writePeopleData((q) => q("update public.candid set is_linkedin_deprecated = true, last_updated_at = now() where id = $1", [row.id]));
+            if (gone && row && !TRIAL) await writePeopleData((q) => q("update public.candid set is_linkedin_deprecated = true, last_updated_at = now() where id = $1", [row.id]));
             notes.push(`- ${ref}: ${gone ? "LinkedIn has no such profile now" : `could not be read (${why.slice(0, 160)})`}.${row ? " The stored profile is shown." : ""}`);
             if (row) shown.push(`candid:${row.id}`);
             return;
           }
           const id = await keep(p, { id: row?.id, handle: handle! }, now);
+          if (typeof id !== "string") {
+            notes.push(`- ${ref}: read now, and not kept, since this is a trial.`);
+            fresh.push(`${ref}\n${id.text}`);
+            return;
+          }
           notes.push(`- ${ref}: read now and kept${row ? `, over the reading of ${row.last_updated_at ? new Date(row.last_updated_at).toISOString().slice(0, 10) : "an unknown day"}` : ", new to Harper's data"} (candid:${id}).`);
           shown.push(`candid:${id}`);
         } catch (error) {
@@ -274,7 +283,7 @@ export async function readLinkedIn(given: string[], now = new Date()): Promise<s
   }
   const read = notes.filter((n) => n.includes("read now")).length;
   const head = `${wanted.length} asked: ${read} read from LinkedIn now${spent ? ` ($${spent.toFixed(4)})` : ""}, the rest as below.\n${notes.join("\n")}`;
-  return shown.length ? `${head}\n\n${await histories(shown)}` : head;
+  return [head, ...fresh, ...(shown.length ? [await histories(shown)] : [])].join("\n\n");
 }
 
 // People on LinkedIn by where they work or worked, studied, what their title says, where they

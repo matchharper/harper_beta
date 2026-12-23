@@ -8,6 +8,7 @@ import { processExternalCandidateReply } from "./externalReply";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
 import { networkReplyAddresses } from "@/lib/network/outreach/address";
 import { headhunterReplyAddresses } from "@/lib/headhunter/address";
+import { guestReplyAddresses } from "@/lib/connections/guestAddress";
 import { runCareerChatTurn } from "@/lib/career/chatTurn";
 import { dispatchCareerCheckpoint } from "@/lib/career/agentContinuation";
 import { emailAssistantModel } from "./model";
@@ -144,8 +145,14 @@ export async function processEmailReply(
     (headhunterReplyAddresses(recipients).length > 0 || Boolean(metadata.headhunterEmail)) && !toNetworkThread &&
     !companyReplyAddresses(recipients).length && !metadata.companyEmail &&
     !externalCandidateReplyAddresses(recipients).length && !metadata.externalCandidateEmail;
+  // Someone who is not a member, answering a request that reached them (src/lib/connections/guests.ts). Takes its own
+  // automatic mail too: the mail app's unsubscribe button sends one to this address.
+  const toGuest =
+    (guestReplyAddresses(recipients).length > 0 || Boolean(metadata.guestEmail)) && !toNetworkThread && !toHeadhunter &&
+    !companyReplyAddresses(recipients).length && !metadata.companyEmail &&
+    !externalCandidateReplyAddresses(recipients).length && !metadata.externalCandidateEmail;
   const automated = automaticEmailReason(received, getDefaultResendFromEmail());
-  if (automated && !toNetworkThread && !toHeadhunter) throw new EmailPermanentError(automated);
+  if (automated && !toNetworkThread && !toHeadhunter && !toGuest) throw new EmailPermanentError(automated);
   const special = {
     admin,
     job,
@@ -164,6 +171,10 @@ export async function processEmailReply(
   if (toHeadhunter) {
     const { processHeadhunterEmailReply } = await import("@/lib/headhunter/inbound.server");
     return processHeadhunterEmailReply({ ...special, automated });
+  }
+  if (toGuest) {
+    const { processGuestEmailReply } = await import("@/lib/career/harper/guestInbound");
+    return processGuestEmailReply({ ...special, automated });
   }
   if (toNetworkThread) {
     // Loaded only for a /network reply: its modules are server-only, and the rest of this runtime stays importable without them.

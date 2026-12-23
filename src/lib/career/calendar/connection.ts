@@ -1,4 +1,5 @@
 import { getFreshRequestUser } from "@/lib/supabaseServer";
+import { HARPER_APP_HANDOFF_PARAM, isHarperApp } from "@/lib/harperApp";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/admin";
 import {
   createComposioClient,
@@ -100,11 +101,14 @@ export const careerCalendarHandlers = createGoogleCalendarHandlers({
   cookieName: "harper_career_calendar_oauth",
   cookiePath: "/api/talent/integrations/google-calendar",
   getStateSecret: () => readComposioEnv("COMPOSIO_API_KEY"),
-  buildCallbackUrl(origin, _scope, nonce) {
+  buildCallbackUrl(origin, _scope, nonce, req) {
     const url = new URL("/career/profile", origin);
     url.searchParams.set("profileSection", "links");
     url.searchParams.set("googleCalendar", "callback");
     url.searchParams.set("calendarState", nonce);
+    // The app opens Google in the phone's sign-in browser; this page hands itself back.
+    if (isHarperApp(req.headers.get("user-agent") ?? ""))
+      url.searchParams.set(HARPER_APP_HANDOFF_PARAM, "1");
     return url.toString();
   },
   async getContext(request, scope) {

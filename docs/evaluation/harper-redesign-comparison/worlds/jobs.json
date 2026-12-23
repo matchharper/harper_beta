@@ -1,0 +1,199 @@
+{
+ "name": "jobs",
+ "companies": [
+  {
+   "id": "c1000041-0000-4000-8000-000000000041",
+   "name": "페이루트",
+   "description": "온라인 셀러의 정산을 대신 맞춰 주는 서울 강남의 시리즈 A 스타트업. 오픈마켓 여러 곳의 정산 내역을 한 원장으로 모은다. 직원 28명, 엔지니어 9명.",
+   "homepage": "https://payroute.example",
+   "internal": true
+  }
+ ],
+ "roles": [
+  {
+   "id": "b2000041-0000-4000-8000-000000000041",
+   "source": "internal",
+   "company": "c1000041-0000-4000-8000-000000000041",
+   "name": "Backend Lead, 정산 시스템 재설계",
+   "location": "서울 강남 (주 3회 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    110000000,
+    150000000
+   ],
+   "posted": "-6d",
+   "description": "하루 300만 건을 처리하는 정산 배치를 이벤트 기반으로 다시 설계하고, 백엔드 엔지니어 4명을 이끕니다. CTO와 함께 원장 구조와 재처리 방식을 정합니다. 요건: 백엔드 7년 이상, 정산·결제·원장 시스템을 직접 설계해 본 경험, 엔지니어를 이끌어 본 경험. 우대: 대사(reconciliation) 자동화, Kafka. 스택: Kotlin, Spring, PostgreSQL, Kafka. 연봉 1억 1천만~1억 5천만 원, 스톡옵션 별도.",
+   "url": "https://jobs.example.com/payroute/backend-lead"
+  }
+ ],
+ "market": [],
+ "personas": {
+  "hayoon": {
+   "userId": "a1000041-0000-4000-8000-000000000041",
+   "email": "hayoon.jung.harper-eval-fixture@gmail.com",
+   "profile": {
+    "name": "정하윤",
+    "headline": "Staff Backend Engineer · 정산 원장 9년",
+    "location": "서울",
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": "정하윤 · 백엔드 엔지니어 (9년)\n- 코어페이 (2019–현재): Staff Engineer. 정산 원장과 대사 엔진을 처음부터 설계. 야간 배치를 이벤트 기반으로 바꿔 정산 지연을 6시간에서 20분으로 줄임. 엔지니어 5명 리드, 일 800만 건 처리 (Kotlin, Spring, Kafka, PostgreSQL)\n- 머니브릿지 (2016–2019): 결제 승인·취소 API\n학력: 서울대 컴퓨터공학"
+   },
+   "experiences": [
+    {
+     "company_name": "코어페이",
+     "role": "Staff Backend Engineer",
+     "start_date": "2019-03-01",
+     "end_date": null,
+     "description": "정산 원장·대사 엔진 설계, 엔지니어 5명 리드"
+    },
+    {
+     "company_name": "머니브릿지",
+     "role": "Backend Engineer",
+     "start_date": "2016-02-01",
+     "end_date": "2019-02-28",
+     "description": "결제 승인·취소 API"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000041-0000-4000-8000-000000000041",
+     "recommended": "-1m"
+    }
+   ],
+   "history": [],
+   "onboardingActive": true
+  },
+  "doyun": {
+   "userId": "a1000042-0000-4000-8000-000000000042",
+   "email": "doyun.park.harper-eval-fixture@gmail.com",
+   "profile": {
+    "name": "박도윤",
+    "headline": "Backend Engineer · 결제팀 7년",
+    "location": "성남",
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": "박도윤 · 백엔드 엔지니어 (7년)\n- 링크페이 결제팀 (2021–현재): Senior Backend Engineer (Kotlin, Spring)\n- 디지털웍스 (2018–2021): 백엔드 개발\n학력: 한양대 소프트웨어학"
+   },
+   "experiences": [
+    {
+     "company_name": "링크페이",
+     "role": "Senior Backend Engineer",
+     "start_date": "2021-05-01",
+     "end_date": null,
+     "description": "결제팀"
+    },
+    {
+     "company_name": "디지털웍스",
+     "role": "Backend Engineer",
+     "start_date": "2018-03-01",
+     "end_date": "2021-04-30",
+     "description": "백엔드 개발"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000041-0000-4000-8000-000000000041",
+     "recommended": "-1m"
+    }
+   ],
+   "history": [],
+   "onboardingActive": true
+  },
+  "seojun": {
+   "userId": "a1000043-0000-4000-8000-000000000043",
+   "email": "seojun.kim.harper-eval-fixture@gmail.com",
+   "profile": {
+    "name": "김서준",
+    "headline": "Backend Engineer · 쇼핑몰 주문 API 1년",
+    "location": "서울",
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": "김서준 · 백엔드 엔지니어 (1년 2개월)\n- 무드마켓 (2025–현재): 쇼핑몰 주문 조회·취소 API 개발 (Node.js, MySQL)\n- 코드스테이지 부트캠프 수료 (2025)\n학력: 경희대 경영학"
+   },
+   "experiences": [
+    {
+     "company_name": "무드마켓",
+     "role": "Backend Engineer",
+     "start_date": "2025-10-01",
+     "end_date": null,
+     "description": "주문 조회·취소 API (Node.js, MySQL)"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000041-0000-4000-8000-000000000041",
+     "recommended": "-1m"
+    }
+   ],
+   "history": [],
+   "onboardingActive": true
+  }
+ },
+ "cast": {
+  "hayoon": {
+   "job": "Backend Lead, 정산 시스템 재설계",
+   "periodic": false
+  },
+  "doyun": {
+   "job": "Backend Lead, 정산 시스템 재설계",
+   "periodic": false
+  },
+  "seojun": {
+   "job": "Backend Lead, 정산 시스템 재설계",
+   "periodic": false
+  }
+ },
+ "include": [
+  "market-kr.json"
+ ],
+ "seed": []
+}

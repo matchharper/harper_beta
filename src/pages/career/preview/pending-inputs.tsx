@@ -11,6 +11,7 @@ import { MuteButton } from "@/components/ui/button";
 import { createCareerTurnProjection, projectCareerInputDelivery } from "@/hooks/career/careerTurnProjection";
 import { CareerOpenFormsSnapshotContext } from "@/hooks/career/useCareerOpenForms";
 import { MessagesProvider } from "@/i18n/useMessage";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 const startedAt = "2026-11-08T03:00:00.000Z";
 const initialMessages: CareerMessage[] = [
@@ -23,6 +24,7 @@ const initialMessages: CareerMessage[] = [
 ];
 
 export default function PendingInputsPreview() {
+  useCareerDotsRootSkin(true);
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { enabled: false } } }));
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<CareerMessage[]>([]);

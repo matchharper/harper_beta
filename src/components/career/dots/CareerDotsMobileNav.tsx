@@ -1,5 +1,6 @@
 import { AnimateIcon } from "@animate-ui/react/icons";
 import Image from "next/image";
+import { Fragment } from "react";
 import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
 import { MessageCircle } from "@/components/animate-ui/icons/hugeicons/message-circle";
 import { PanelLeftOpen } from "@/components/animate-ui/icons/hugeicons/panel-left-open";
@@ -23,8 +24,8 @@ import { Menu01 } from "@/components/animate-ui/icons/hugeicons/menu-01";
 import { DotsIcon } from "./DotsIcon";
 
 /** Where a place's dot (DotsMark) sits on the bar's 40px buttons and on the drawer's 24px icons. */
-const MENU_MARK = "[&>[data-dots-mark]]:top-[9px] [&>[data-dots-mark]]:right-[9px]";
-const DRAWER_MARK =
+export const MENU_MARK = "[&>[data-dots-mark]]:top-[9px] [&>[data-dots-mark]]:right-[9px]";
+export const DRAWER_MARK =
   "[&>[data-dots-mark=unread]]:-top-0.5 [&>[data-dots-mark=unread]]:-right-[3px] [&>[data-dots-mark=new]]:-top-px [&>[data-dots-mark=new]]:-right-0.5";
 
 /**
@@ -32,7 +33,7 @@ const DRAWER_MARK =
  * corner (career-dots.css); `data-career-topbar` is what the browser dock measures (useBrowserSessionPlacement).
  * The page's color fades out under the bar, so what scrolls under it shows through as it rises.
  */
-const BAR = cn(
+export const BAR = cn(
   "career-dots-mobile-bar pointer-events-none absolute inset-x-0 top-0 isolate z-30 grid flex-none items-center gap-2",
   "h-(--career-mobile-header-height) min-h-(--career-topbar-height) grid-cols-[44px_minmax(0,1fr)_44px]",
   "px-2 pt-[max(0px,calc(env(safe-area-inset-top)-6px))] pb-3",
@@ -41,16 +42,16 @@ const BAR = cn(
   "before:absolute before:inset-x-0 before:top-0 before:-bottom-6 before:-z-1 before:content-['']",
   "before:bg-[linear-gradient(180deg,var(--career-dots-page)_0%,color-mix(in_srgb,var(--career-dots-page)_85%,transparent)_30%,color-mix(in_srgb,var(--career-dots-page)_45%,transparent)_65%,transparent_100%)]"
 );
-// `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
-const BAR_BUTTON = cn(
+// `!`: the shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+export const BAR_BUTTON = cn(
   "relative grid size-11 place-items-center rounded-full text-dots-ink [&>svg]:size-[22px]",
   "!transition-colors !duration-(--career-dots-fast) !ease-dots active:bg-dots-fill-faint"
 );
-const BAR_MIDDLE = "flex min-w-0 justify-center";
-const BAR_TITLE = "truncate text-base leading-[22px] font-medium text-dots-ink";
+export const BAR_MIDDLE = "flex min-w-0 justify-center";
+export const BAR_TITLE = "truncate text-base leading-[22px] font-medium text-dots-ink";
 
 /** The drawer's look: the Harper logo at the top left, the close button at the right, places in bold black/90. */
-const DRAWER = {
+export const DRAWER = {
   content:
     "bg-dots-page px-3 pt-[max(8px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] text-black/90",
   head: "flex h-12 items-center justify-between pl-3",
@@ -58,17 +59,19 @@ const DRAWER = {
   close: "grid size-11 place-items-center rounded-full text-black/90",
   places: "mt-2 grid gap-0.5",
   foot: "mt-auto grid gap-0.5 border-t border-dots-border pt-3",
-  // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+  // `!`: the shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
   place: cn(
     "flex h-12 items-center gap-3.5 rounded-[14px] px-3 text-left text-base font-semibold text-black/90",
     "!transition-[background-color,color] !duration-(--career-dots-fast) !ease-dots",
     "aria-[current=page]:bg-dots-fill-selected active:bg-dots-fill-faint"
   ),
   icon: "relative grid size-6 place-items-center",
+  /** Before a place set apart from the ones above it (방). */
+  line: "mx-3 my-1.5 h-px bg-dots-border",
 } as const;
 
 /**
- * Theme B on a phone, in place of the top tabs: a menu button at the top left opens the rail's places in a drawer
+ * On a phone, in place of the top tabs: a menu button at the top left opens the rail's places in a drawer
  * that pushes the page aside (as /org does), the middle of the bar names the page, and a chat button at the top
  * right goes straight to the chat. In the chat and Harper's panel the middle is Harper's face, which opens and
  * closes the panel as it does above the desktop chat, and the right is left empty.
@@ -174,7 +177,9 @@ export function CareerDotsMobileNav({
           </div>
           <nav className={DRAWER.places} aria-label="Career">
             {items.map((item) => (
-              <AnimateIcon key={item.place} animateOnHover asChild>
+              <Fragment key={item.place}>
+              {item.apart ? <span aria-hidden className={DRAWER.line} /> : null}
+              <AnimateIcon animateOnHover asChild>
                 <BareButton
                   type="button"
                   className={DRAWER.place}
@@ -189,6 +194,7 @@ export function CareerDotsMobileNav({
                   {item.label}
                 </BareButton>
               </AnimateIcon>
+              </Fragment>
             ))}
           </nav>
           <div className={DRAWER.foot}>

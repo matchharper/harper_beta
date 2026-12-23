@@ -66,6 +66,26 @@
           "path": "/docs/legal/privacy-policy/v1.0.0.ko.md"
         }
       ]
+    },
+    "hiring-terms": {
+      "title": "Harper 채용 수수료 약정",
+      "latest": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "locale": "ko",
+          "status": "draft",
+          "effectiveDate": "2026-12-23",
+          "path": "/docs/legal/hiring-terms/v0.1.0.ko.md"
+        },
+        {
+          "version": "0.1.0",
+          "locale": "en",
+          "status": "draft",
+          "effectiveDate": "2026-12-23",
+          "path": "/docs/legal/hiring-terms/v0.1.0.en.md"
+        }
+      ]
     }
   }
 }

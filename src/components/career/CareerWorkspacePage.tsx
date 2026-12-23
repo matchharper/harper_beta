@@ -9,18 +9,9 @@ import { useGtmInviteClaim } from "@/hooks/career/useGtmInviteClaim";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventCallback } from "@/hooks/useEventCallback";
 import type { ReactNode } from "react";
-import { canUseCareerDevControls } from "@/lib/internalAccess";
-import {
-  CAREER_THEME_AB_EXPOSURE_EVENT,
-  CAREER_THEME_AB_ROUND,
-  careerThemeExperimentArm,
-} from "@/lib/career/themeExperiment";
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { useIsMobile } from "@/hooks/useMediaQuery";
-import { useResolveCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { CareerFlowProvider } from "@/components/career/CareerFlowProvider";
-import CareerSettingsModal from "@/components/career/CareerSettingsModal";
 import CareerReferralModal from "@/components/career/referral/CareerReferralModal";
 import { CareerShareOpportunityDialogHost } from "@/components/career/share/CareerShareOpportunity";
 import { useOpportunityShareArrival } from "@/components/career/share/useOpportunityShareArrival";
@@ -130,16 +121,11 @@ const CareerWorkspacePage = ({
   activeTab: CareerWorkspaceTab;
 }) => {
   const router = useRouter();
-  const isMobile = useIsMobile();
   const logCareerEvent = useCareerLogEvent();
   const { fetchWithAuth } = useCareerApi();
   const { user, authLoading } = useCareerAuth();
-  // Theme B has no settings window: its settings are a page of the workspace, as on a phone.
-  const dotsSkin = useResolveCareerDotsSkin(user);
-  const settingsAsPage = isMobile || dotsSkin;
   const { locale } = useMessages();
   const t = useCareerT();
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isReferralModalOpen, setIsReferralModalOpen] = useState(false);
   const deliveryEmailHistoryLinkLoggedRef = useRef(false);
   const referralCaptureKeyRef = useRef("");
@@ -313,18 +299,6 @@ const CareerWorkspacePage = ({
       userId: user?.id ?? null,
     });
   useCareerVisitLog(!authLoading && isRouterReady && Boolean(user));
-  // Who is in the theme A/B and which half, once the workspace itself shows (sign-up questions are the same in both
-  // halves and open elsewhere): /ops A/B counts from these rows.
-  const themeArm =
-    authLoading || !isOnboardingStatusReady || needsOnboarding || canUseCareerDevControls(user?.email)
-      ? null
-      : careerThemeExperimentArm(user);
-  const themeArmLoggedForRef = useRef("");
-  useEffect(() => {
-    if (!themeArm || !user?.id || themeArmLoggedForRef.current === user.id) return;
-    themeArmLoggedForRef.current = user.id;
-    logCareerEvent(CAREER_THEME_AB_EXPOSURE_EVENT, { arm: themeArm, round: CAREER_THEME_AB_ROUND });
-  }, [logCareerEvent, themeArm, user?.id]);
 
   useStartDailyExternalRecommendations(
     user?.id,
@@ -706,36 +680,23 @@ const CareerWorkspacePage = ({
 
   const handleOpenSettings = useCallback(() => {
     logCareerEvent("click_open_settings");
-    // Mobile and theme B have no settings modal: the profile page holds every setting.
-    if (settingsAsPage) {
-      void router.push("/career/me");
-      return;
-    }
-    setIsSettingsModalOpen(true);
-  }, [settingsAsPage, logCareerEvent, router]);
+    void router.push("/career/me");
+  }, [logCareerEvent, router]);
 
+  // Links written when the settings were a window (?panel=settings) open the settings page.
   const settingsPanelRequested = Boolean(user && requestedPanel === "settings");
   const legacyReferralPanel = settingsPanelRequested && router.query.settingsTab === "referral";
-  const settingsModalOpen =
-    !settingsAsPage &&
-    (isSettingsModalOpen || (settingsPanelRequested && !legacyReferralPanel));
   useEffect(() => {
-    if (!settingsAsPage || !settingsPanelRequested || legacyReferralPanel) return;
+    if (!settingsPanelRequested || legacyReferralPanel) return;
     const query = { ...router.query };
     delete query.tab;
     delete query.panel;
     delete query.settingsTab;
     if (requestedSettingsTab) query.section = requestedSettingsTab;
     void router.replace({ pathname: "/career/me", query });
-  }, [settingsAsPage, legacyReferralPanel, requestedSettingsTab, router, settingsPanelRequested]);
-  useEffect(() => {
-    if (!settingsModalOpen || !user) return;
-    logCareerEvent("view_settings");
-  }, [logCareerEvent, settingsModalOpen, user]);
+  }, [legacyReferralPanel, requestedSettingsTab, router, settingsPanelRequested]);
 
-  const handleCloseSettings = useCallback(() => {
-    setIsSettingsModalOpen(false);
-
+  const closeLegacyReferralPanel = useCallback(() => {
     if (!isRouterReady || requestedPanel !== "settings") return;
     const nextQuery = { ...router.query };
     delete nextQuery.panel;
@@ -844,7 +805,6 @@ const CareerWorkspacePage = ({
         mail={mail}
         onOpenSettings={handleOpenSettings}
         settingsDataEnabled={
-          settingsModalOpen ||
           currentActiveTab === "profile" ||
           currentActiveTab === "documents" ||
           currentActiveTab === "me" ||
@@ -867,18 +827,13 @@ const CareerWorkspacePage = ({
               initialMobileChatOpen={Boolean(chatDraftSeed || oneScreenChatSend || emailChoiceDraftParam || browserSessionFromQuery(router.query.browserSession))}
               onChangeTab={handleChangeTab}
             />
-            <CareerSettingsModal
-              initialTab={settingsPanelRequested ? requestedSettingsTab : null}
-              open={settingsModalOpen}
-              onClose={handleCloseSettings}
-            />
             <CareerShareOpportunityDialogHost />
             {(isReferralModalOpen || legacyReferralPanel) && (
               <CareerReferralModal
                 open
                 onClose={() => {
                   setIsReferralModalOpen(false);
-                  if (legacyReferralPanel) handleCloseSettings();
+                  if (legacyReferralPanel) closeLegacyReferralPanel();
                 }}
               />
             )}

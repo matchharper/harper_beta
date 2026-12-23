@@ -7,7 +7,7 @@ import { getSavedOpportunityManagementStatus } from "../../history/savedOpportun
 import type { CareerHistoryOpportunity, CareerTalentRoleActivity } from "../../types";
 
 /**
- * Theme B's 진행 상황 page, as data. Every opportunity the person kept sits in exactly one section, picked by what it
+ * The 진행 상황 page's data. Every opportunity the person kept sits in exactly one section, picked by what it
  * asks of them now: something only they can do, something Harper is doing, something they only saved, something
  * already sent. The row says no more than a record backs: "Harper가 제출" needs Harper's own submission record, and
  * "직접 지원으로 표시" needs the record that the person moved the stage.

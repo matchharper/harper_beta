@@ -1,4 +1,4 @@
-/* Career theme B (dev controls), opportunities. The lists (추천, 진행 상황, 넘긴 기회, the feed) are Tailwind in
+/* /career's design, opportunities. The lists (추천, 진행 상황, 넘긴 기회, the feed) are Tailwind in
    dots/opportunities/DotsFeed.tsx and the components that use it; an opportunity's own page is below its heading.
    What stays here is what a component cannot say for itself. */
 
@@ -66,7 +66,7 @@
 }
 
 /* ==========================================================================
-   An opportunity's own page in theme B: its look is Tailwind in dots/opportunities/detail/ (DetailParts.tsx and
+   An opportunity's own page: its look is Tailwind in dots/opportunities/detail/ (DetailParts.tsx and
    CareerDotsOpportunityDetail.tsx) and the parts of history/ it draws. One rule stays here, placed on purpose.
    ========================================================================== */
 .career-dots-detail-bar

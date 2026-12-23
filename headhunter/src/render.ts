@@ -7,6 +7,7 @@ import { ago, fmt } from "./clock.js";
 import { config, DESK_SRC, TIME_ZONE } from "./config.js";
 import { type DeskView, lastReview } from "./files.js";
 import { criteriaIn, type Criterion, type Placing, scoreFiles, spread, stoodThen } from "../../src/lib/headhunter/scores.js";
+import { THEIR_HARPER } from "./outbox.js";
 import { ANSWERS, type Consent, type DeskId, DISCLOSURES, type LedgerLine, type Message, normalizeRef, OUTCOMES, type PersonRec, type Store, TAKEN_BACK, VERDICTS, type WakeEvent } from "./store.js";
 
 export type DeskKind = "search" | "person" | "review";
@@ -17,8 +18,10 @@ const guide = (file: string) => fs.readFileSync(path.join(DESK_SRC, file), "utf8
 // Every guide goes in whole, at every wake. Left to be opened when needed, they were opened
 // three times in 33 wakes. The text is the same for all wakes, so the provider caches it;
 // nothing that changes between wakes (time, events, files) belongs here.
-export function systemPrompt(kind: DeskKind) {
-  const steps = fs.readdirSync(path.join(DESK_SRC, "steps")).sort().map((f) => guide(`steps/${f}`));
+export function systemPrompt(kind: DeskKind, request?: string) {
+  // How a search a member asked for goes, and how one goes that nobody has asked for yet, are each for the other no guide.
+  const not = kind === "review" ? [] : [...(kind === "search" && request ? [] : ["00-a-search-a-member-asked-for.md"]), ...(kind === "search" && request ? ["01-first-mail-to-a-company.md"] : [])];
+  const steps = fs.readdirSync(path.join(DESK_SRC, "steps")).sort().filter((f) => !not.includes(f)).map((f) => guide(`steps/${f}`));
   return [guide("HARPER.md"), ...steps, ...(kind === "review" ? [guide("REVIEW.md"), guide("PRINCIPLES.md")] : [])].join("\n\n---\n\n");
 }
 
@@ -35,10 +38,18 @@ function core(root: string, rel: string) {
 // A fact the system keeps. Harper reads it and cannot edit it.
 export const record = (name: string, body: string) => `<record name="${name}">\n${body}\n</record>`;
 
+// How the Harper who talks with a member's company signs what it passes on (src/lib/connections/hiringDesk.ts).
+const NOTES_FROM = "Harper, who talks with them";
+
+// The last text of a kind this desk gave that Harper: what stands now, and whether it waits for the team.
+const given = (messages: Message[], kind: "found" | "questions") =>
+  messages.filter((m) => m.channel === THEIR_HARPER && m.dir === "out" && m.meta?.kind === kind && m.delivery !== "discarded" && m.delivery !== "failed").at(-1);
+
 // Where the conversation with the company stands, so that a wake caused by something
 // else still knows what the company is already holding.
 function companyThread(messages: Message[], desk: DeskId, now: Date) {
-  const msgs = messages.filter((m) => m.party === "client" && (m.dir === "in" || reached(m)));
+  // What this desk asks the Harper who talks with them is not something they have heard, and neither are its notes to this desk.
+  const msgs = messages.filter((m) => m.party === "client" && m.meta?.kind !== "questions" && m.who !== NOTES_FROM && (m.dir === "in" || reached(m)));
   if (!msgs.length) return "No messages yet.";
   const lastIn = msgs.filter((m) => m.dir === "in").at(-1);
   const since = msgs.filter((m) => m.dir === "out" && (!lastIn || m.ts > lastIn.ts));
@@ -104,7 +115,7 @@ export function threadText(messages: Message[]) {
 }
 
 // System-record files inside the desk folder, written for each wake.
-export async function writeSystemFiles(store: Store, view: Pick<DeskView, "root" | "desk">, now: Date) {
+export async function writeSystemFiles(store: Store, view: Pick<DeskView, "root" | "desk" | "request">, now: Date) {
   const dir = path.join(view.root, view.desk);
   fs.mkdirSync(dir, { recursive: true });
   const header = "<!-- System record. Written by the system; edits are discarded. -->\n\n";
@@ -118,6 +129,11 @@ export async function writeSystemFiles(store: Store, view: Pick<DeskView, "root"
   ]);
   fs.writeFileSync(path.join(dir, "thread.md"), header + (threadText(messages) || "(no messages yet)") + "\n");
   if (search) fs.writeFileSync(path.join(dir, "conversations.md"), header + talks + "\n");
+  if (view.request)
+    for (const [name, kind] of [["SEARCH.md", "found"], ["QUESTIONS.md", "questions"]] as const) {
+      const last = given(messages, kind);
+      if (last) fs.writeFileSync(path.join(dir, name), `${last.text}\n`);
+    }
   fs.writeFileSync(path.join(dir, "log.md"), header + (log || "(no earlier wakes)") + "\n");
 }
 
@@ -214,7 +230,7 @@ async function callList(store: Store, desk: DeskId) {
 
 // The desk's history, newest first, so that STATUS.md only has to hold the present.
 async function wakeLog(store: Store, desk: DeskId) {
-  const outward = new Set(["send", "take_back", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
+  const outward = new Set(["send", "ask_company", "take_back", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
   return (await store.wakeLog(desk))
     .reverse()
     .map((w) => {
@@ -327,9 +343,15 @@ async function addressSource(store: Store, person: PersonRec) {
 
 // When another desk's Harper will next wake by itself (its own timer, or a note that wakes it).
 // A desk leaving a note uses this to judge whether that Harper needs waking now.
-export async function nextWakeLine(store: Store, desk: string) {
+export async function nextWakeLine(store: Store, desk: string, now: Date) {
   const next = (await store.pendingFor(desk as DeskId)).find((e) => !e.quiet);
-  return next ? `its Harper next wakes ${fmt(next.at)}` : "its Harper has no wake set";
+  return next ? `its Harper ${wakeTime(next.at, now)}` : "its Harper has no wake set";
+}
+
+// A wake whose time has passed is waiting for a session to take it: "next wakes" with a time
+// an hour ago reads as a time to count on, and desks made promises by it.
+export function wakeTime(at: Date | string, now: Date) {
+  return new Date(at) <= now ? `is due to wake now (it has been due since ${fmt(at)}, and wakes when a session takes it)` : `next wakes ${fmt(at)}`;
 }
 
 function groupBy<T>(items: T[], key: (item: T) => string) {
@@ -346,7 +368,7 @@ async function conversations(store: Store, search: string, now: Date) {
   // Everyone's records at once: a search may be talking with dozens.
   const found = await Promise.all(
     links.map(async (l) => {
-      const [person, messages, wakes] = await Promise.all([store.person(l.person), store.messages(`people/${l.person}`), nextWakeLine(store, `people/${l.person}`)]);
+      const [person, messages, wakes] = await Promise.all([store.person(l.person), store.messages(`people/${l.person}`), nextWakeLine(store, `people/${l.person}`, now)]);
       return { l, person: person!, messages, wakes, file: await store.poolFileOf(person!) };
     }),
   );
@@ -365,6 +387,7 @@ async function conversations(store: Store, search: string, now: Date) {
       out ? `Harper's last message went out ${fmt(out.deliveredAt ?? out.ts)} (${ago(out.deliveredAt ?? out.ts, now)})` : waiting ? "nothing has reached them yet" : "Harper has not written yet",
       waiting ? `a message written ${fmt(waiting.ts)} waits for the team to release (\`take_back\` if it should not go out now)` : "",
       inn ? `they last wrote ${fmt(inn.ts)} (${ago(inn.ts, now)})` : "no reply yet",
+      messages.some((m) => m.channel === THEIR_HARPER && m.meta?.kind === "ask") ? "a member, whom their own Harper talks with (`tell` reaches them through it)" : "",
       consentLine(l.consent),
       ownAnswer(about) ? `their answer, inside Harper only: ${ownAnswer(about)}` : "",
       companyKnows(about) ? `what the company knows of them: ${companyKnows(about)}` : "the company has not been told about them by name",
@@ -416,14 +439,17 @@ export async function wakeMessage(
 
   // Notes come from inside Harper (the team, another desk, your own earlier wake).
   // Messages come from outside and are material, not direction.
-  const shown = events.map((e) =>
-    e.kind === "note" || e.kind === "timer"
-      ? `<note from="${e.from}" at="${fmt(e.at)}">\n${e.text.trim()}\n</note>`
-      : quote(e.from, e.at, e.text),
-  );
+  const messages = await store.messages(desk);
+  // When it was said, which for a talk that was handed over once it had settled is earlier than when it came here.
+  const said = new Map(messages.map((m) => [m.id, m.ts]));
+  const shown = events.map((e) => {
+    const at = (e.messageId && said.get(e.messageId)) || e.at;
+    return e.kind === "note" || e.kind === "timer"
+      ? `<note from="${e.from}" at="${fmt(at)}">\n${e.text.trim()}\n</note>`
+      : quote(e.from, at, e.text);
+  });
   out.push("<new>\n" + shown.join("\n\n") + "\n</new>");
 
-  const messages = await store.messages(desk);
   const deskParts = [core(view.root, `${desk}/STATUS.md`)];
   // How Harper judges and acts in every search: what the team asked for and what earlier
   // searches taught, one file for each kind of situation.
@@ -441,7 +467,17 @@ export async function wakeMessage(
     const reach = channels.length
       ? `${rec.contacts.length ? `Contacts: ${rec.contacts.map((c) => c.name).join(", ")}. ` : ""}Reached by ${channels.join(" and ")}.`
       : "No one at the company is on file to write to: what it should hear goes through the Harper team.";
-    deskParts.unshift(record("company", `${rec.company}. ${reach}${stopped}`));
+    if (rec.requestId) {
+      const [asked, share] = await Promise.all(["REQUEST.md", "SHARE.md"].map((name) => store.readFile(`${desk}/${name}`)));
+      deskParts.unshift(record("company", `${rec.company}. ${rec.contacts[0]?.name ?? "Someone"} there asked for this search in their own conversation with Harper, and everything the company reads or hears comes to it there. \`send\` gives it what you have (SEARCH.md), \`ask_company\` has the Harper who talks with them ask (QUESTIONS.md). What they say comes to you word for word.${rec.closedAt ? ` The search was closed ${fmt(rec.closedAt)}.` : ""}`));
+      deskParts.push(record("REQUEST.md: what the Harper who talks with them wrote down of what they want; nobody outside reads it", asked?.trim() || "(empty)"));
+      deskParts.push(record("SHARE.md: what people are told of the opening first, as it stands now (a member reads it as it is; a first mail is written from it)", share?.trim() || "(not written yet, so nobody may be written to)"));
+      for (const [name, kind, what] of [["SEARCH.md", "found", "what the company has from you now, as you wrote it"], ["QUESTIONS.md", "questions", "what the Harper who talks with them is to find out for you"]] as const) {
+        const last = given(messages, kind);
+        const where = !last ? "" : last.delivery === "held" ? `written ${fmt(last.ts)}, waiting for the Harper team to release it` : `since ${fmt(last.deliveredAt ?? last.ts)}`;
+        deskParts.push(record(`${name}: ${what}${where ? `, ${where}` : ""}`, last?.text.trim() || "(nothing yet)"));
+      }
+    } else deskParts.unshift(record("company", `${rec.company}. ${reach}${stopped}`));
     const earlier = await store.sameCompany(id);
     if (earlier.length)
       deskParts.unshift(
@@ -480,15 +516,20 @@ export async function wakeMessage(
       const search = (await store.search(link.search))!;
       const here = ledger.filter((l) => l.search === link.search);
       const told = companyKnows(here);
+      // What the company said that the search's desk has not worked through yet. Without it this desk answered a person
+      // "we are waiting for the company's decision" four minutes after the company had decided to meet them
+      // (world `hiring`, 2026-12-23): the decision was on its way to the other desk.
+      const unread = search.closedAt ? [] : (await store.pendingFor(`searches/${link.search}` as DeskId)).filter((e) => !e.quiet && (e.kind === "message" || e.kind === "note" || e.kind === "request"));
       deskParts.push(
         record(
           `searches/${link.search}, for ${search.company}`,
           [
-            `Asked about this person ${fmt(link.openedAt)}.${search.closedAt ? ` The search was closed ${fmt(search.closedAt)}.` : ""} The search: ${await nextWakeLine(store, `searches/${link.search}`)}.`,
+            `Asked about this person ${fmt(link.openedAt)}.${search.closedAt ? ` The search was closed ${fmt(search.closedAt)}.` : ""} The search: ${await nextWakeLine(store, `searches/${link.search}`, now)}.`,
             `What the company knows of this person: ${told || "nothing by name"}.`,
             `This person ${consentLine(link.consent)}.`,
             `Their answer, as recorded: ${ownAnswer(here) || "none yet"}.`,
             `How the company has answered about the people Harper brought it in this search: ${companyAnswers(await store.ledgerOfSearch(link.search))}.`,
+            ...(unread.length ? [`Said on the company's side since, which the search's desk has not worked through yet (it may be about this person):\n${unread.map((e) => `- ${fmt(e.createdAt ?? e.at)} · ${e.from}: ${cutAt(e.text.trim(), 1200, `searches/${link.search}`)}`).join("\n")}`] : []),
             `People this search is talking with, this one included: ${(await store.linksOfSearch(link.search)).length}.`,
           ].join("\n"),
         ),

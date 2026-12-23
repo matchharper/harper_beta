@@ -11,6 +11,7 @@ import { callReport, closeCall, confirmDoc, docsOf, enterCall, openDoc, saveDoc,
 import { closeView, openView, saveView } from "../src/files.js";
 import { closeCalls, dueByDesk, ensureReview, ingest, openSearch } from "../src/harness.js";
 import { writableAddress } from "../src/live/contacts.js";
+import { meetingInvite } from "../src/live/mail.js";
 import { flushOutbox } from "../src/outbox.js";
 import { systemPrompt, wakeMessage } from "../src/render.js";
 import { type Message, normalizeRef, REVIEW_DESK, Store } from "../src/store.js";
@@ -146,6 +147,29 @@ const intro = sentTo(-1);
 expect("introduce sent once the name is cleared, to both sides", !r.error && toOutside().length === before + 1 && intro?.introFor === "people/kim" && intro.to?.includes("kim@mail.test") === true && intro.to.includes("f@acme.test"));
 expect("the introduction is on record as how the company learned of them", (await store.ledgerOfPerson((await store.person("kim"))!)).at(-1)?.kind === "recommendation" && (await store.ledgerOfPerson((await store.person("kim"))!)).at(-1)?.forecast === "높음");
 expect("the introduction is in the person's thread too", (await store.messages("people/kim")).some((m) => m.id === intro?.id));
+
+// An introduction that carries a time the two settled
+const timersOf = async (desk: string) => (await store.pendingFor(desk as never)).filter((e) => e.kind === "timer" && /how it went/.test(e.text));
+let mails = toOutside().length;
+r = await call("searches/acme", "introduce", { person: "people/kim", text: "12/29 20시에 뵙겠습니다.", subject: "Intro", for_team: "소개", meeting_at: "2026-12-29 20:00" });
+expect("a meeting time without a place for the link is refused", r.error && /\{meet\}/.test(r.text) && toOutside().length === mails);
+r = await call("searches/acme", "introduce", { person: "people/kim", text: "여기서 뵙겠습니다: {meet}", subject: "Intro", for_team: "소개" });
+expect("a place for the link without a meeting time is refused", r.error && toOutside().length === mails);
+noRooms = true;
+r = await call("searches/acme", "introduce", { person: "people/kim", text: "여기서 뵙겠습니다: {meet}", subject: "Intro", for_team: "소개", meeting_at: "2026-12-29 20:00" });
+expect("when no room can be opened nothing is sent and nobody is woken later", r.error && /reached either/.test(r.text) && toOutside().length === mails && (await timersOf("people/kim")).length === 0);
+noRooms = false;
+r = await call("searches/acme", "introduce", { person: "people/kim", text: "12/29(화) 20시, 40분: {meet}", subject: "Intro", for_team: "소개", meeting_at: "2026-12-29 20:00", meeting_minutes: 40 });
+const withRoom = sentTo(-1);
+expect("an introduction with a settled time carries the room's link", !r.error && toOutside().length === mails + 1 && withRoom?.text === "12/29(화) 20시, 40분: https://meet.google.com/abc-defg-hij" && /abc-defg-hij/.test(r.text));
+// The mail itself carries the calendar entry: Harper's account opens rooms and writes to nobody's calendar.
+const ics = meetingInvite({ id: withRoom!.id, to: withRoom!.to ?? [], subject: withRoom!.subject ?? "", meeting: withRoom!.meta!.meeting }, new Date("2026-12-23T00:00:00Z"));
+expect("the mail of a settled talk has a calendar entry for every recipient, at that time and that room",
+  /DTSTART:20261229T110000Z/.test(ics) && /DTEND:20261229T114000Z/.test(ics) && /LOCATION:https:\/\/meet\.google\.com\/abc-defg-hij/.test(ics)
+  && (withRoom!.to ?? []).length === 2 && (withRoom!.to ?? []).every((email) => ics.includes(`mailto:${email}`)));
+const after = new Date("2026-12-29T21:10:00+09:00").toISOString();
+expect("both desks are woken half an hour after the talk should end", (await timersOf("people/kim")).some((e) => e.at === after) && (await timersOf("searches/acme")).some((e) => e.at === after));
+for (const desk of ["people/kim", "searches/acme"]) await store.finish((await timersOf(desk)).map((e) => e.id), "w0");
 
 // Notes between desks
 r = await call("people/kim", "tell", { desk: "searches/zzz", note: "x", wake: true });

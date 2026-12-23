@@ -19,6 +19,37 @@ ${t("career.workspace.opportunities", "기회")} has ${t("career.workspace.new_o
 Opportunity labels: ${t("career.history.new_opportunity_list.harper_suggestions", "Harper 연결")} means Harper can introduce them; ${t("career.history.new_opportunity_list.open_positions", "직접 지원")} means applying through the company's hiring channel, which Harper can prepare and submit. ${t("career.common.opportunity_type_meta.1qbevng", "먼저 온 관심")} is interest the company itself initiated.`;
 }
 
+/**
+ * The screens of requests between people (src/components/career/connections), for a person who has them: what
+ * they see there and what it is called, so that Harper can say "받는 분이 읽는 글" where its own word is SHARE.md.
+ */
+export function buildConnectionUiNames(outputLanguage: string) {
+  const t = careerUiT(outputLanguage);
+  return `For this person the navigation also has ${t("career.connections.requests.title", "요청")}. It lists the requests they made, each with the people who said yes, answered there with ${t("career.connections.person.meet", "만나 볼게요")} or ${t("career.connections.person.pass", "이번엔 괜찮아요")}, and with the text of its SHARE.md under ${t("career.connections.request.show_share", "받는 분이 읽는 글")}. At the end of the navigation, ${t("career.connections.rooms.nav", "방")} lists the rooms they share with others and makes a new one; a room is a place of its own, with only the room's ${t("career.connections.room.talk", "대화")}, ${t("career.connections.requests.title", "요청")}, ${t("career.connections.room.files", "자료")} and ${t("career.connections.room.settings", "방 설정")} (inviting people is there), and the menu at the top leads back to ${t("career.connections.room.personal", "개인 화면")}. ${t("career.workspace.opportunities", "기회")} shows in one list what you found, the requests that reached them (${t("career.connections.ask.title", "받은 제안")}) and the requests open to everyone (${t("career.connections.open.title", "누구나 손들 수 있는 요청")}); they answer one with a button there or by telling you. The list can be divided into categories (categories/), which stand beside ${t("career.connections.categories.all", "전체")} above it: they add one with +, change what goes into it with the slider, and ask you for a few more with ${t("career.connections.categories.more", "더보기")}. Those screens are all they see of this: the file names you work with (REQUEST.md, SHARE.md, people.md, MATCHING.md) appear nowhere on them.`;
+}
+
+/**
+ * Added to the check before a reply for a person with connections (events/channels.ts renderReplyCheck). Said only
+ * among the screen names above, replies still called the text people read "SHARE" (2026-12-22).
+ */
+export function connectionReplyCheck(outputLanguage: string) {
+  return `- What you wrote for the people you ask is "${careerUiT(outputLanguage)("career.connections.request.show_share", "받는 분이 읽는 글")}" to them. No file name goes to them, SHARE or MATCHING included.`;
+}
+
+/** What the parts of a room's page are called on screen, for Harper's conversation in that room (prompts/connections/room.md). */
+export function roomUiLabels(outputLanguage: string) {
+  const t = careerUiT(outputLanguage);
+  return {
+    label_talk: t("career.connections.room.talk", "대화"),
+    label_requests: t("career.connections.requests.title", "요청"),
+    label_files: t("career.connections.room.files", "자료"),
+    label_settings: t("career.connections.room.settings", "방 설정"),
+    label_share: t("career.connections.request.show_share", "받는 분이 읽는 글"),
+    label_meet: t("career.connections.person.meet", "만나 볼게요"),
+    label_pass: t("career.connections.person.pass", "이번엔 괜찮아요"),
+  };
+}
+
 /** Every screen name and where each setting lives: the product doc and the legacy chat display. */
 export function buildCareerUiVocabulary(outputLanguage: string) {
   const t = careerUiT(outputLanguage);

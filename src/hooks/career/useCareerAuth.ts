@@ -1,6 +1,11 @@
 import { getCurrentOfficialJobsAbtestType } from "@/lib/officialJobs/experiment";
 import { useCallback, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import {
+  isHarperApp,
+  openGoogleAuthorization,
+  withHarperAppHandoff,
+} from "@/lib/harperApp";
 import { useAuthStore } from "@/store/useAuthStore";
 import { CAREER_EMAIL_ONBOARDING_TOKEN_PARAM } from "@/lib/careerEmailOnboarding/constants";
 import {
@@ -314,17 +319,26 @@ export const useCareerAuth = () => {
       setAuthError("");
       setAuthInfo("");
       try {
-        const redirectTo = buildCareerAuthCallbackUrl(
+        const callbackUrl = buildCareerAuthCallbackUrl(
           legalAcceptance,
           options?.nextPath
         );
+        // Google refuses sign-in inside a WebView, so the app opens it in the
+        // phone's sign-in browser and brings the callback back into the app.
+        const inApp = isHarperApp();
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: "google",
-          options: { redirectTo },
+          options: {
+            redirectTo:
+              inApp && callbackUrl
+                ? withHarperAppHandoff(callbackUrl)
+                : callbackUrl,
+            skipBrowserRedirect: inApp,
+          },
         });
         if (error) throw error;
         if (data?.url && typeof window !== "undefined") {
-          window.location.assign(data.url);
+          openGoogleAuthorization(data.url);
         }
       } catch {
         setAuthError(tCareer(H.authGoogleLoginFailed));

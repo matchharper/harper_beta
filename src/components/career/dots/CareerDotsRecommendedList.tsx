@@ -11,6 +11,7 @@ import type { CareerHistoryOpportunity } from "../types";
 import CareerDotsOpportunityCard, {
   type CareerDotsOpportunityActions,
 } from "./CareerDotsOpportunityCard";
+import { inAnswerOrder } from "./answerOrder";
 import { DotsListItem } from "./opportunities/DotsListItem";
 import { DotsButton } from "./CareerDotsControls";
 import { dotsText } from "./DotsText";
@@ -35,18 +36,16 @@ type Props = CareerDotsOpportunityActions & {
   /** Onboarding is not finished: Harper has not started looking. */
   notStarted?: boolean;
   totalCount?: number;
+  /** Other people's requests that stand among the recommendations (connections/ConnectionCategories.tsx). */
+  others?: readonly { key: string; at: string; first: boolean; node: ReactNode }[];
+  /** What the page says when it has nothing, in place of CareerDotsRecommendedEmpty. */
+  empty?: ReactNode;
 };
 
-const isInternalItem = (item: CareerHistoryOpportunity) =>
-  item.isInternal || item.sourceType === "internal";
+const NONE: NonNullable<Props["others"]> = [];
 
-/** Companies waiting on an answer first, then Harper's picks, newest first. */
-const byAnswerOrder = (
-  left: CareerHistoryOpportunity,
-  right: CareerHistoryOpportunity
-) =>
-  Number(isInternalItem(right)) - Number(isInternalItem(left)) ||
-  Date.parse(right.recommendedAt) - Date.parse(left.recommendedAt);
+const isInternalItem = (item: CareerHistoryOpportunity) =>
+  Boolean(item.isInternal || item.sourceType === "internal");
 
 const dayStart = (time: number) => {
   const date = new Date(time);
@@ -76,7 +75,7 @@ function dayHeading(time: number, locale: Locale) {
 const GROUP_HEADING = dotsText("overline", "pt-6 pb-0.5 first:pt-1");
 
 /**
- * Theme B's 새 추천: every recommendation still waiting for an answer, in one list like muse.ai's feed. Companies
+ * 새 추천: every recommendation still waiting for an answer, in one list like muse.ai's feed. Companies
  * waiting on an answer come first, then Harper's picks from the newest; when each came is on the item itself, so
  * older ones are not put away under a fold. On a phone the items drop their time and the list names the day between
  * them instead (the companies waiting on an answer under one name of their own). While Harper is searching, one line
@@ -92,30 +91,47 @@ export default function CareerDotsRecommendedList({
   searching = false,
   notStarted = false,
   totalCount,
+  others = NONE,
+  empty,
   ...actions
 }: Props) {
   const t = useCareerT();
   const { locale } = useMessages();
   const phone = useIsMobile();
-  const sorted = useMemo(() => [...items].sort(byAnswerOrder), [items]);
+  const sorted = useMemo(() => inAnswerOrder(items, isInternalItem), [items]);
   const rows: ReactNode[] = [];
   let group: string | null = null;
+  /** On a phone, the heading of the group an item starts. */
+  const startGroup = (at: string, internal: boolean) => {
+    if (!phone) return;
+    const time = Date.parse(at);
+    const key = internal ? "internal" : String(dayStart(time));
+    if (key === group) return;
+    group = key;
+    rows.push(
+      <li key={`day:${key}`} className={GROUP_HEADING} role="presentation">
+        {internal
+          ? t("career.history.new_opportunity_list.internal_connection_label", "Harper 연결")
+          : dayHeading(time, locale)}
+      </li>
+    );
+  };
+  const pushOther = (other: (typeof others)[number]) => {
+    if (!other.first) startGroup(other.at, false);
+    rows.push(
+      <DotsListItem key={other.key} enter="rise" index={rows.length}>
+        {other.node}
+      </DotsListItem>
+    );
+  };
+  const [first, among] = [others.filter((other) => other.first), others.filter((other) => !other.first)];
+  first.forEach(pushOther);
+  // The rest stand by when they came. One older than everything read so far waits for the page it belongs to.
+  const waiting = among.sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   sorted.forEach((item, index) => {
-    if (phone) {
-      const internal = isInternalItem(item);
-      const time = Date.parse(item.recommendedAt);
-      const key = internal ? "internal" : String(dayStart(time));
-      if (key !== group) {
-        group = key;
-        rows.push(
-          <li key={`day:${key}`} className={GROUP_HEADING} role="presentation">
-            {internal
-              ? t("career.history.new_opportunity_list.internal_connection_label", "Harper 연결")
-              : dayHeading(time, locale)}
-          </li>
-        );
-      }
-    }
+    const internal = isInternalItem(item);
+    while (!internal && waiting.length && Date.parse(waiting[0].at) > Date.parse(item.recommendedAt)) pushOther(waiting.shift()!);
+    startGroup(item.recommendedAt, internal);
     rows.push(
       <DotsListItem key={item.id} enter="rise" index={index} opportunityId={item.id}>
         <CareerDotsOpportunityCard
@@ -127,9 +143,10 @@ export default function CareerDotsRecommendedList({
       </DotsListItem>
     );
   });
+  if (!hasMore) waiting.forEach(pushOther);
 
-  if (!items.length && !(totalCount ?? 0)) {
-    return (
+  if (!items.length && !others.length && !(totalCount ?? 0)) {
+    return empty ?? (
       <CareerDotsRecommendedEmpty
         lastSearchAt={lastSearchAt}
         notStarted={notStarted}

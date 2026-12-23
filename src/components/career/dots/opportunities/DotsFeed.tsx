@@ -12,13 +12,13 @@ import { dotsCount } from "../dotsStyles";
 import type { ProgressTone } from "./progressStatus";
 
 /**
- * Theme B's opportunity lists, drawn like an item of muse.ai's feed: no card around an item, the logo at the left and
+ * The opportunity lists, drawn like an item of muse.ai's feed: no card around an item, the logo at the left and
  * beside it the title with when it came, one line of facts, the text, then a row of answers. 추천
  * (CareerDotsOpportunityCard), 진행 상황 (DotsProgressItem) and 피드 (feed/CareerFeedPage) are all DotsFeedItem;
  * 넘긴 기회's shorter row (DotsOpportunityRow) takes its title's way of opening the item.
  *
  * An item lays itself out by the width of the list it is in, not the window's: the page (DOTS_LIST_PAGE) is a
- * container, and below 440px (`@max-[440px]:`) an item narrows to the density of theme A's list on a phone.
+ * container. The words keep their size on a phone; below 440px (`@max-[440px]:`) only what is pressed grows to 44px.
  *
  * `data-dots-part` names an item's parts for tests and for the list that puts focus back on an item when its page
  * closes (CareerHistoryPanel); it carries no style.
@@ -41,8 +41,8 @@ export const DOTS_RECOMMENDED_PAGE = cn(
 /** What is not an item of 추천's list keeps to the page's own edge when the logos hang outside it. */
 export const DOTS_RECOMMENDED_UNHUNG = "@min-[880px]/career-dots-panel:ml-14";
 
-/** 진행 상황 and the lists opened from it: the parts of the page stacked with room between them. */
-export const DOTS_PROGRESS_PAGE = cn(DOTS_LIST_PAGE, "flex flex-col gap-6");
+/** 진행 상황 and the lists opened from it: the parts of the page, 52px apart with an item's own room under it. */
+export const DOTS_PROGRESS_PAGE = cn(DOTS_LIST_PAGE, "flex flex-col gap-[29px]");
 
 /** A list of items; an item's spacing lives inside it (DotsListItem). */
 export const DOTS_LIST = "m-0 list-none p-0";
@@ -52,8 +52,8 @@ export const DOTS_QUIET_LINE = dotsText("description", "py-5 break-keep");
 
 /** An item of the feed: the logo, then everything else in one column. */
 export const DOTS_FEED_ITEM = cn(
-  "relative flex items-start gap-3.5 pt-[17px] pb-[25px]",
-  "@max-[440px]:gap-3 @max-[440px]:pt-[15px] @max-[440px]:pb-[19px]"
+  // 40px between items.
+  "relative flex items-start gap-3.5 pt-[17px] pb-[23px]"
 );
 
 /**
@@ -68,10 +68,10 @@ export const DOTS_ITEM_OPEN_COVER = "after:absolute after:inset-0 after:content-
 export const DOTS_ITEM_OPEN_TITLE =
   "underline-offset-3 group-hover/open:underline group-hover/open:decoration-1 group-focus-visible/open:underline";
 
-const FEED_TITLE = cn(DOTS_TEXT.title, "line-clamp-2 break-keep wrap-anywhere @max-[440px]:text-dots-body");
+const FEED_TITLE = cn(DOTS_TEXT.title, "line-clamp-2 break-keep wrap-anywhere");
 
 /** Not opened yet: a blue dot right after the title. */
-const UNREAD_DOT = "ml-2 inline-block size-2 rounded-full bg-dots-blue align-[0.1em]";
+const UNREAD_DOT = "ml-2.5 inline-block size-2 rounded-full bg-dots-blue align-[0.1em]";
 
 type ItemOpen =
   /** A button: the whole item opens it. */
@@ -111,7 +111,7 @@ export const DotsFeedItem = forwardRef<HTMLElement, DotsFeedItemProps>(function 
     time || menu ? (
       <div className="-mr-2 flex h-6 flex-none items-center gap-0.5 *:relative *:z-1">
         {time ? (
-          <span className={dotsText("caption", "text-dots-xs font-dots-medium whitespace-nowrap")}>{time}</span>
+          <span className={dotsText("meta", "font-dots-medium whitespace-nowrap")}>{time}</span>
         ) : null}
         {menu}
       </div>
@@ -173,9 +173,9 @@ export function DotsFacts({ className, children }: { className?: string; childre
       data-dots-part="facts"
       className={cn(
         DOTS_TEXT.description,
-        // A step above the description's weight, so the facts read apart from the text under them.
-        "font-dots-medium",
-        "mt-0.5 line-clamp-2 break-keep wrap-anywhere @max-[440px]:text-dots-xs",
+        // The facts are in ink and who it is from in grey, both a step heavier than the text under them.
+        "font-dots-medium text-dots-ink",
+        "mt-[3px] line-clamp-2 break-keep wrap-anywhere",
         "[&>*+*]:before:font-dots-body [&>*+*]:before:whitespace-pre-wrap [&>*+*]:before:text-dots-tertiary",
         "[&>*+*]:before:content-['_·_']",
         className
@@ -189,12 +189,14 @@ export function DotsFacts({ className, children }: { className?: string; childre
 const FACT_TONE = {
   /** A deadline far enough away to be only a fact. */
   plain: "",
+  /** What kind it is or who it is from, beside the company's name. */
+  who: "text-dots-secondary",
   /** It needs looking at now: a posting that closed, or closes in a day. */
   critical: "font-dots-medium text-critical",
   /** Soon: a deadline this week. */
   attention: "font-dots-medium text-dots-attention-text",
   /** It comes through Harper (a company asked, or Harper introduces), apart from a posting anyone can open. */
-  harper: "font-dots-medium text-dots-focus",
+  harper: "font-dots-medium text-dots-link",
 } as const;
 
 /** One fact on the facts line; a tone only when it matters. */
@@ -208,7 +210,7 @@ export function DotsFact({ tone, children }: { tone?: keyof typeof FACT_TONE | n
 
 /** The company's name, first on the facts line; it opens the company when it can. */
 export function DotsCompanyName({ onOpen, children }: { onOpen?: () => void; children: ReactNode }) {
-  const look = "inline text-left font-dots-medium text-dots-ink";
+  const look = "inline text-left font-dots-medium text-dots-secondary";
   return onOpen ? (
     <BareButton
       type="button"
@@ -227,7 +229,7 @@ export function DotsCompanyName({ onOpen, children }: { onOpen?: () => void; chi
 }
 
 /** The body of an item, as plain text: Harper's reason, what is happening, a feed item's text. */
-export const DOTS_FEED_TEXT = cn(DOTS_TEXT["body-line"], "mt-2 break-keep wrap-anywhere @max-[440px]:text-dots-sm");
+export const DOTS_FEED_TEXT = cn(DOTS_TEXT["body-line"], "mt-1.5 break-keep wrap-anywhere");
 
 /**
  * A smaller line of reading text in ink (진행 상황's reason and memo). DotsText has no 14px role in ink: description is
@@ -242,8 +244,8 @@ export function DotsFeedActions({ children }: { children: ReactNode }) {
       data-dots-part="actions"
       // `*:relative *:z-1`: the answers sit above the title's cover.
       className={cn(
-        "mt-4 flex flex-wrap items-center gap-x-[18px] gap-y-1 *:relative *:z-1",
-        "@max-[440px]:mt-3 @max-[440px]:gap-x-3 @max-[440px]:gap-y-0.5"
+        "mt-3.5 flex flex-wrap items-center gap-x-[18px] gap-y-1 *:relative *:z-1",
+        "@max-[440px]:gap-x-3"
       )}
     >
       {children}
@@ -252,18 +254,18 @@ export function DotsFeedActions({ children }: { children: ReactNode }) {
 }
 
 /**
- * A quiet answer on an item: an icon and a word in the secondary ink, full ink on hover. `iconOnly` is a 32px square
- * named by its aria-label and a tooltip (저장 and 넘기기 on 추천). `!` on the transition: theme A's rule for every
- * button (career-floating-sky.css) sets transition outside Tailwind's layer.
+ * A quiet answer on an item: an icon and a word in the secondary ink, full ink on hover. `iconOnly` is a 32px disc
+ * named by its aria-label and a tooltip (저장 and 넘기기 on 추천). `!` on the transition: the rule for every button
+ * in career-floating-sky.css sets transition outside Tailwind's layer.
  */
 export const dotsFeedAction = cva(
   cn(
-    "inline-flex h-8 items-center gap-1.5 rounded-lg whitespace-nowrap",
+    "inline-flex h-8 items-center gap-1.5 rounded-full whitespace-nowrap tracking-[-0.1px] @max-[440px]:h-11",
     "text-dots-sm font-dots-medium text-dots-secondary not-disabled:hover:text-dots-ink disabled:opacity-40",
     "!transition-colors !duration-(--career-dots-fast) !ease-dots",
-    "[&>svg]:flex-none @max-[440px]:gap-1 @max-[440px]:text-dots-xs @max-[440px]:[&>svg]:size-4"
+    "[&>svg]:flex-none"
   ),
-  { variants: { iconOnly: { true: "w-8 justify-center", false: "" } }, defaultVariants: { iconOnly: false } }
+  { variants: { iconOnly: { true: "w-8 justify-center not-disabled:hover:bg-dots-fill @max-[440px]:w-11", false: "" } }, defaultVariants: { iconOnly: false } }
 );
 
 /** A list of items under an optional small heading with its count. */
@@ -281,7 +283,7 @@ export function DotsListSection({
   return (
     <section data-dots-part="section" className="min-w-0" aria-labelledby={title ? id : undefined}>
       {title ? (
-        <h2 id={id} className={dotsText("overline", "mb-0.5 flex items-baseline")}>
+        <h2 id={id} className={dotsText("list-heading", "mb-0.5 flex items-baseline")}>
           {title}
           {count !== undefined ? <span className={cn(dotsCount, "ml-1.5")}>{count.toLocaleString()}</span> : null}
         </h2>

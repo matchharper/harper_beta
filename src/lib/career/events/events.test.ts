@@ -147,13 +147,13 @@ test("renderEvent: what woke you, facts, references, and Now as the last line", 
     "  Harper: 반가워요",
     "References:",
     "- schedule s-1@2",
-    "Now: 2026-11-24 21:05 (Asia/Seoul)",
+    "Now: Tuesday 2026-11-24 21:05 (Asia/Seoul)",
   ]);
   // In chat a turn may end silently; a background run's channel rules already say its reply isn't delivered.
   assert.match(renderEvent({ ...event, channel: "web_chat" }, NOW, "Asia/Seoul"), /\n- No reply is required\.\n/);
   const plain = renderEvent({ ...event, facts: [], refs: [], observedAt: undefined, replyExpected: true }, NOW, "America/New_York");
-  assert.equal(plain, "What woke you: A run came due.\nNow: 2026-11-24 07:05 (America/New_York)");
-  assert.match(renderEvent(event, NOW, "Not/AZone").split("\n").at(-1)!, /^Now: 2026-11-24 21:05 \(Asia\/Seoul\)$/);
+  assert.equal(plain, "What woke you: A run came due.\nNow: Tuesday 2026-11-24 07:05 (America/New_York)");
+  assert.match(renderEvent(event, NOW, "Not/AZone").split("\n").at(-1)!, /^Now: Tuesday 2026-11-24 21:05 \(Asia\/Seoul\)$/);
 });
 
 test("every builder's scenario is a redesign.json scenario key", () => {
@@ -161,7 +161,7 @@ test("every builder's scenario is a redesign.json scenario key", () => {
   for (const event of sampleEvents()) {
     assert.ok(event.scenario in redesign.scenarios, `${event.kind}: ${event.scenario}`);
     assert.ok(event.summary.trim() && !event.summary.includes("\n"), event.summary);
-    assert.ok(renderEvent(event, NOW, "Asia/Seoul").endsWith("Now: 2026-11-24 21:05 (Asia/Seoul)"));
+    assert.ok(renderEvent(event, NOW, "Asia/Seoul").endsWith("Now: Tuesday 2026-11-24 21:05 (Asia/Seoul)"));
   }
 });
 

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { OnboardingFooter } from "@/components/common/onboarding/Onboarding";
+import { getRoomHref } from "@/components/career/CareerWorkspaceNav";
 import { JOIN_COPY } from "@/components/career/join/copy";
 import { JoinCodeInput } from "@/components/career/join/JoinCodeInput";
 import {
@@ -77,6 +78,7 @@ type Step = "email" | "code" | "name" | "materials" | "loading";
 const JOIN_KEPT_QUERY = [
   "gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign",
   "job", "job_company", "job_slug", "job_role_id", "start", "emailReply", "emailReplySig", "email_onboarding", "mail",
+  "room",
 ] as const;
 const FLOW_STEPS: Step[] = ["email", "code", "name", "materials"];
 type SessionPayload = {
@@ -267,14 +269,16 @@ export default function CareerJoinPage() {
     setInAppBrowser(IN_APP_BROWSER.test(window.navigator.userAgent));
   }, [router.isReady, router.query.lid, router.query.source]);
 
-  const careerQuery = useCallback(
+  const careerAddress = useCallback(
     (extra?: Record<string, string>) => {
       const query: Record<string, string> = { ...extra };
       for (const key of JOIN_KEPT_QUERY) {
         const value = single(router.query[key]);
         if (value) query[key] = value;
       }
-      return query;
+      const { room, ...rest } = query;
+      // Invited to a room: that is what they came for, so it opens instead of their own chat.
+      return room ? { pathname: getRoomHref(room) } : { pathname: "/career", query: rest };
     },
     [router.query]
   );
@@ -305,7 +309,7 @@ export default function CareerJoinPage() {
         const session = (await sessionRes.json().catch(() => ({}))) as SessionPayload;
         if (!sessionRes.ok) throw new Error(errorMessage(session, copy.verifyFailed));
         if (session.conversation?.stage !== "profile" && session.needsOnboarding !== true) {
-          void router.replace({ pathname: "/career", query: careerQuery() });
+          void router.replace(careerAddress());
           return;
         }
         const id = String(session.conversation?.id ?? "");
@@ -336,7 +340,7 @@ export default function CareerJoinPage() {
         setPending(false);
       }
     },
-    [careerQuery, copy.verifyFailed, fetchWithAuth, go, lang, queryClient, router]
+    [careerAddress, copy.verifyFailed, fetchWithAuth, go, lang, queryClient, router]
   );
 
   // The first screen: Welcome back for a browser that signed in before (or ?mode=login), the email question otherwise
@@ -564,8 +568,8 @@ export default function CareerJoinPage() {
   }, [copy.readFailed.links, finishOnboarding, go, loadLoadingList, resumingRead, waitForProfile]);
 
   const startCareer = useCallback(() => {
-    void router.push({ pathname: "/career", query: careerQuery({ start: "chat" }) });
-  }, [careerQuery, router]);
+    void router.push(careerAddress({ start: "chat" }));
+  }, [careerAddress, router]);
 
   const submitMaterials = async (event?: FormEvent) => {
     event?.preventDefault();

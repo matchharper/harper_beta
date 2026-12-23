@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
@@ -7,14 +7,6 @@ import {
   GroupedListRow,
   GroupedListText,
 } from "@/components/ui/grouped-list";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useIsMobile } from "@/hooks/useMediaQuery";
 import { AppleSwitch } from "@/components/ui/switch";
 import {
   useCareerContactSettings,
@@ -23,7 +15,6 @@ import {
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerProfileContext } from "../CareerSidebarContext";
-import { CareerSettingRow as SettingRow } from "./CareerSettingRow";
 
 const CADENCE_DAYS = [1, 3, 7, 14];
 
@@ -31,14 +22,8 @@ const CADENCE_DAYS = [1, 3, 7, 14];
  * Contact controls: whether new opportunities come (Harper's periodic run, with profile sharing stopped and restarted
  * alongside it) and how often the run comes. Profile sharing and blocked companies are in My info > Profile.
  */
-export default function CareerOpportunitySettingsSection({
-  grouped: groupedProp = false,
-}: {
-  /** Rows on a grouped list, as on a phone (theme B's settings page asks for this on a desktop too). */
-  grouped?: boolean;
-} = {}) {
+export default function CareerOpportunitySettingsSection() {
   const t = useCareerT();
-  const grouped = useIsMobile() || groupedProp;
   const logCareerEvent = useCareerLogEvent();
   const { settingsLoading, settingsSaving, onReloadTalentSettings } =
     useCareerProfileContext();
@@ -128,102 +113,49 @@ export default function CareerOpportunitySettingsSection({
       onChange: handleAllChange,
     },
   ];
-  const List = grouped ? GroupedList : "div";
-  const row = (key: string, title: string, description: string, action: ReactNode) =>
-    grouped ? (
-      <GroupedListRow key={key} className="items-start py-4">
-        <GroupedListText title={title} description={description} />
-        {action}
-      </GroupedListRow>
-    ) : (
-      <SettingRow
-        key={key}
-        mobileActionPlacement="trailing"
-        title={title}
-        desc={description}
-        action={
-          <div className="flex min-h-9 items-center sm:justify-end">
-            {action}
-          </div>
-        }
-      />
-    );
 
   return (
     <>
-      <List
-        className={grouped ? undefined : "divide-y divide-neutral-1000-a05"}
-      >
-        {switches.map(({ title, description, checked, onChange }) =>
-          row(
-            title,
-            title,
-            description,
+      <GroupedList>
+        {switches.map(({ title, description, checked, onChange }) => (
+          <GroupedListRow key={title} className="items-start py-4">
+            <GroupedListText title={title} description={description} />
             <AppleSwitch
               checked={checked}
               disabled={disabled}
               onCheckedChange={onChange}
               aria-label={title}
             />
-          )
-        )}
-        {grouped ? (
-          <GroupedListRow
-            asChild
-            className="focus-within:ring-2 focus-within:ring-focus-ring"
-          >
-            <label>
-              <GroupedListText title={cadenceTitle} />
-              <span
-                aria-hidden="true"
-                className="flex items-center gap-2 text-neutral-muted"
-              >
-                {currentDays != null ? cadenceLabel(currentDays) : ""}
-                <ChevronRight className="size-4 text-neutral-soft" />
-              </span>
-              <select
-                aria-label={cadenceTitle}
-                disabled={cadenceDisabled}
-                value={currentDays != null ? String(currentDays) : ""}
-                onChange={(event) => handleCadenceChange(event.target.value)}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              >
-                {cadenceOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
           </GroupedListRow>
-        ) : (
-          <SettingRow
-            title={cadenceTitle}
-            action={
-              <div className="w-full sm:w-44">
-                <Select
-                  value={currentDays != null ? String(currentDays) : null}
-                  items={cadenceOptions}
-                  disabled={cadenceDisabled}
-                  onValueChange={(value) => {
-                    if (value) handleCadenceChange(String(value));
-                  }}
-                >
-                  <SelectTrigger aria-label={cadenceTitle}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false} align="end">
-                    {cadenceOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            }
-          />
-        )}
+        ))}
+        <GroupedListRow
+          asChild
+          className="focus-within:ring-2 focus-within:ring-focus-ring"
+        >
+          <label>
+            <GroupedListText title={cadenceTitle} />
+            <span
+              aria-hidden="true"
+              className="flex items-center gap-2 text-neutral-muted"
+            >
+              {currentDays != null ? cadenceLabel(currentDays) : ""}
+              <ChevronRight className="size-4 text-neutral-soft" />
+            </span>
+            <select
+              aria-label={cadenceTitle}
+              disabled={cadenceDisabled}
+              value={currentDays != null ? String(currentDays) : ""}
+              onChange={(event) => handleCadenceChange(event.target.value)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              {cadenceOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </GroupedListRow>
         {error && !pauseConfirmOpen ? (
           <div className="py-4 sm:ml-auto sm:w-[360px]">
             <p className="rounded-lg border border-critical/30 bg-critical-faded px-3 py-2 text-sm text-critical">
@@ -231,7 +163,7 @@ export default function CareerOpportunitySettingsSection({
             </p>
           </div>
         ) : null}
-      </List>
+      </GroupedList>
       <TalentCareerModal
         open={pauseConfirmOpen}
         onClose={() => {

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
 import { Loader2 } from "lucide-react";
 import { MuteButton } from "@/components/ui/button";
-import { TabBoxes } from "@/components/ui/tab-boxes";
 import {
   useCareerProfileContext,
   useCareerSidebarContext,
@@ -19,7 +18,6 @@ import CareerCallNoteDetail from "./CareerCallNoteDetail";
 import CareerResumeLinksSettingsSection from "../settings/CareerResumeLinksSettingsSection";
 import React from "react";
 import { useCareerT } from "@/i18n/useCareerT";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 const CareerProfileWorkspace = ({
   onDetailOpen,
@@ -32,8 +30,6 @@ const CareerProfileWorkspace = ({
 }) => {
   const t = useCareerT();
   const router = useRouter();
-  // Theme B names one page 자료 and opens the profile from its first card, so there is no 프로필 · 내 자료 switch.
-  const dots = useCareerDotsSkin();
   const { workspaceDataLoading } = useCareerSidebarContext();
   const {
     loadTalentMemories,
@@ -182,11 +178,9 @@ const CareerProfileWorkspace = ({
           mutate={mutateTalentContexts}
           pending={talentContextsSavePending}
         />
-        {dots ? (
-          <div className="mt-8 md:px-1">
-            <CareerFollowedCompanies />
-          </div>
-        ) : null}
+        <div className="mt-8 md:px-1">
+          <CareerFollowedCompanies />
+        </div>
         <div className="mt-8 md:px-1">
           <CareerPreferencesSettingsSection />
         </div>
@@ -326,25 +320,7 @@ const CareerProfileWorkspace = ({
   }
 
   return (
-    <div className={dots && view === "documents" ? "flex flex-col gap-4" : "my-4 flex flex-col gap-4"}>
-      {view !== "brief" && !dots ? (
-        <TabBoxes
-          activeValue={view}
-          onValueChange={onChangeView}
-          variant="neutral"
-          size="lg"
-          items={[
-            {
-              value: "profile",
-              label: t("career.common.career_workspace_screen.0b0v9cr", "프로필"),
-            },
-            {
-              value: "documents",
-              label: t("career.profile.career_profile_workspace.14bifvm", "내 자료"),
-            },
-          ]}
-        />
-      ) : null}
+    <div className={view === "documents" ? "flex flex-col gap-4" : "my-4 flex flex-col gap-4"}>
       <div className="w-full">{content}</div>
     </div>
   );

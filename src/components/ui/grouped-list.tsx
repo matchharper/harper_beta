@@ -3,7 +3,7 @@ import { createContext, useContext, type ComponentPropsWithoutRef, type ReactNod
 import { cn } from "@/lib/cn";
 
 /**
- * A page that draws grouped lists its own way (theme B's settings page) gives the look here, so the lists inside
+ * A page that draws grouped lists its own way (/career's settings page) gives the look here, so the lists inside
  * the settings sections it shows take it without each section knowing the page.
  */
 export const GroupedListLookContext = createContext<{

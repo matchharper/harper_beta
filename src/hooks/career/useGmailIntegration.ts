@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
+import {
+  isHarperApp,
+  openGoogleAuthorization,
+  withHarperAppHandoff,
+} from "@/lib/harperApp";
+
+/** In the app, Google runs in the phone's sign-in browser, so the return page hands itself back. */
+function gmailReturnTo() {
+  const here = window.location.pathname + window.location.search;
+  if (!isHarperApp()) return here;
+  const url = new URL(withHarperAppHandoff(here));
+  return url.pathname + url.search;
+}
 
 export const GMAIL_INTEGRATION_CHANGED_EVENT =
   "harper:gmail-integration-changed";
@@ -111,7 +124,7 @@ export function useGmailIntegration(
               ...(options?.capability ? { capability: options.capability } : {}),
               ...(options?.conversationId ? { conversationId: options.conversationId } : {}),
               ...(options?.source ? { source: options.source } : {}),
-              returnTo: window.location.pathname + window.location.search,
+              returnTo: gmailReturnTo(),
             }),
           }
         );
@@ -129,7 +142,7 @@ export function useGmailIntegration(
         if (!payload.redirectUrl) {
           throw new Error("Gmail connect URL was not returned");
         }
-        window.location.assign(payload.redirectUrl);
+        openGoogleAuthorization(payload.redirectUrl);
         return payload;
       } finally {
         setPendingAction(null);

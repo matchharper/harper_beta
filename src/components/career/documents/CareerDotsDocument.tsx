@@ -18,7 +18,7 @@ import { useMessages, type Locale } from "@/i18n/useMessage";
 import { careerPanelScroller, careerScrollerTop } from "../careerPanelScroller";
 import { DotsSegment, DotsButton } from "../dots/CareerDotsControls";
 import { CareerPanelActions } from "../dots/CareerDotsPanelChrome";
-import { useDocumentEditQueue } from "./documentEditing";
+import { useDocumentEditQueue, type SaveDocumentText } from "./documentEditing";
 import { EditableMarkdown } from "./EditableMarkdown";
 import {
   ResumeOutline,
@@ -111,7 +111,7 @@ function DocumentMarkdown({
 }
 
 /**
- * Theme B's document page. A resume or a document Harper wrote opens as an outline in the app's own type; the
+ * The document page. A resume or a document Harper wrote opens as an outline in the app's own type; the
  * PDF preview and the download sit in the panel bar. While Harper rewrites the open document, the new content
  * replaces the old in place, what changed lights up briefly, and the title line says it was just changed.
  * The person edits a resume or a document Harper wrote right there: each change saves as they type
@@ -131,6 +131,7 @@ export function CareerDotsDocument({
   onCopy,
   onExportMarkdown,
   onReload,
+  onSaveText,
 }: {
   back: ReactNode;
   title: string;
@@ -147,6 +148,8 @@ export function CareerDotsDocument({
   onExportMarkdown: () => void;
   /** Reads the document again; resolves with what it read. */
   onReload: () => Promise<CareerDocumentContent | undefined>;
+  /** Makes a plain text document (no `format`) editable in place, saved here: a room's 자료. */
+  onSaveText?: SaveDocumentText;
 }) {
   const t = useCareerT();
   const { locale } = useMessages();
@@ -157,10 +160,11 @@ export function CareerDotsDocument({
   const format = content?.format;
   const edits = useDocumentEditQueue({
     documentId: content?.documentId ?? "",
-    kind: format === "resume" ? "resume" : format === "authored" ? "markdown" : null,
+    kind: format === "resume" ? "resume" : format === "authored" || onSaveText ? "markdown" : null,
     revision: content?.revision,
     markdown: content?.content,
     reload: onReload,
+    save: onSaveText,
   });
   const ownRevision =
     content?.revision !== undefined && edits.own.has(content.revision);
@@ -305,7 +309,7 @@ export function CareerDotsDocument({
     )
   ) : (
     <div ref={sheet} className="career-dots-doc-sheet">
-      {format === "authored" ? (
+      {format === "authored" || onSaveText ? (
         <EditableMarkdown
           content={content.content ?? ""}
           referenceLinks={content.originType === "company_research"}
@@ -332,7 +336,6 @@ export function CareerDotsDocument({
     <>
       {hasPdfView ? (
         <DotsSegment<View>
-          size="sm"
           label={t("career.dots.document.view", "보기")}
           items={[
             {

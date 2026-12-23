@@ -33,6 +33,7 @@ import {
   DotsShareItem,
 } from "./opportunities/DotsOpportunityMenu";
 import {
+  DOTS_CONNECTED_BUTTON,
   getDotsForwardLabel,
   getDotsOpportunityName,
 } from "./opportunities/labels";
@@ -77,7 +78,7 @@ export type CareerDotsOpportunityActions = {
 };
 
 /**
- * One recommendation in theme B's 추천, drawn like an item of muse.ai's feed: no card around it, the company's logo
+ * One recommendation in 추천, drawn like an item of muse.ai's feed: no card around it, the company's logo
  * at the left and everything else in one column beside it. The title with when it came, one line of who and the
  * facts that rule it in or out, why Harper picked it as plain text, then the answers in a row: the one that moves
  * it forward (apply, reach out, or accept what came through Harper) and 저장 · 넘기기 beside it as icons named on hover, 질문 at the far right.
@@ -191,7 +192,7 @@ export default memo(function CareerDotsOpportunityCard({
       {(!companyOpportunity && !byline) || typeLabel || description || deadline || facts.length ? (
         <DotsFacts>
           {companyOpportunity || byline ? null : companyName}
-          {typeLabel ? <DotsFact tone={isInternal ? "harper" : null}>{typeLabel}</DotsFact> : null}
+          {typeLabel ? <DotsFact tone={isInternal ? "harper" : "who"}>{typeLabel}</DotsFact> : null}
           {description ? <DotsFact>{description}</DotsFact> : null}
           {deadline ? <DotsFact tone={deadline.tone}>{deadline.label}</DotsFact> : null}
           {facts.map((fact, index) => (
@@ -231,6 +232,7 @@ export default memo(function CareerDotsOpportunityCard({
         <DotsButton
           variant="primary"
           size="sm"
+          className={isInternal ? DOTS_CONNECTED_BUTTON : undefined}
           disabled={pending || (!isInternal && expired)}
           onClick={() => {
             setPressed(null);
@@ -261,7 +263,7 @@ export default memo(function CareerDotsOpportunityCard({
         <Tooltips text={passLabel}>
           <BareButton
             type="button"
-            className={cn(dotsFeedAction({ iconOnly: true }), "-ml-3.5")}
+            className={cn(dotsFeedAction({ iconOnly: true }), "-ml-3 @max-[440px]:-ml-1.5")}
             aria-label={passLabel}
             disabled={pending}
             pending={pending && pressed === "pass"}

@@ -39,7 +39,7 @@ const ASIDE =
 const DETAIL = "career-dots-harper-row-detail text-[13px] leading-[19px] [overflow-wrap:anywhere] text-dots-secondary";
 
 /**
- * The rows every tab of Harper's panel is made of (theme B): a 3D emoji on a tile, then what happened with its time
+ * The rows every tab of Harper's panel is made of: a 3D emoji on a tile, then what happened with its time
  * at the right end of the same line, and under them one quiet line that runs the full width (a schedule's cadence
  * leads it). A row that leads somewhere is a button or a link; one that does not is plain text. A control of its
  * own (a schedule's on/off switch) sits outside the row's button, at its right edge.

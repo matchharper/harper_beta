@@ -19,7 +19,7 @@ import { useMessages } from "@/i18n/useMessage";
 const PAGE_SIZE = 10;
 
 /**
- * 관심 회사 on 내 선호 (theme B): the companies the person follows, ten at a time with 더 불러오기. A company opens
+ * 관심 회사 on 내 선호: the companies the person follows, ten at a time with 더 불러오기. A company opens
  * its company page. Under the ["career-company-watchlist"] key, so following or unfollowing anywhere refreshes it.
  */
 export function CareerFollowedCompanies() {

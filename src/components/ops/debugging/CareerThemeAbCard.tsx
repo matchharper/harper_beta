@@ -85,18 +85,19 @@ function MetricRow({ metric, primary }: { metric: CareerThemeAbMetric; primary: 
   );
 }
 
-/** One card per round of the test (CAREER_THEME_AB_ROUND), newest first; round 1 counts everyone since it began. */
+/** One card per round of the ended test, newest first; round 1 counts everyone since it began. */
 const ROUNDS = [
   {
     fromRound: 2,
     title: "Career 테마 A/B · B 첫 화면을 고친 뒤",
     description:
-      "PC에서 공고로 가입하면 B에서도 채팅이 추천 옆에 함께 열리게 고쳤습니다. 그 뒤에 가입한 사람만 셉니다.",
+      "끝난 시험입니다. 이제 모두 B를 봅니다. PC에서 공고로 가입하면 B에서도 채팅이 추천 옆에 함께 열리게 고친 뒤 가입한 사람만 셉니다.",
   },
   {
     fromRound: 1,
     title: "Career 테마 A/B · 기존 vs B. Muse",
-    description: "새로 가입한 사람의 절반이 B를 봅니다. 가입 질문을 마치고 Career 화면을 연 사람부터 셉니다.",
+    description:
+      "끝난 시험입니다. 이제 모두 B를 봅니다. 새로 가입한 사람의 절반에게 B를 보여 줬고, 가입 질문을 마치고 Career 화면을 연 사람부터 셉니다.",
   },
 ] as const;
 
@@ -106,7 +107,7 @@ export function CareerThemeAbCards(props: CardProps) {
   return ROUNDS.map((round) => <CareerThemeAbCard key={round.fromRound} {...props} {...round} />);
 }
 
-/** The Career theme test (new sign-ups, half on theme B): the few numbers that say which theme keeps people. */
+/** What the Career theme test (new sign-ups, half on theme B) recorded: the few numbers that said which kept people. */
 function CareerThemeAbCard({
   canFetch,
   excludedEmails,
@@ -180,8 +181,9 @@ function CareerThemeAbCard({
             ))}
           </div>
           <Text className="mt-3" tone="subtle" variant="subtle">
-            {data.startedAt ? `시작 ${formatAbsoluteKst(data.startedAt)} · ` : "아직 시험에 들어온 사람이 없습니다 · "}
+            {data.startedAt ? `시작 ${formatAbsoluteKst(data.startedAt)} · ` : "시험에 들어온 사람이 없습니다 · "}
             {formatAbsoluteKst(data.generatedAt)} 기준. “확실”은 두 비율 차이의 95% 구간이 0을 넘지 않을 때입니다.
+            시험이 끝난 뒤에는 A였던 사람도 B를 쓰므로, 그 뒤의 행동이 A 숫자에 섞입니다.
           </Text>
         </>
       ) : null}

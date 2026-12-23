@@ -30,7 +30,7 @@ export async function unlinkUnavailableCareerRoles(args: {
   markdown: string; admin: TalentAdminClient; userId: string; baseUrl?: string;
 }): Promise<string> {
   const baseUrl = args.baseUrl ?? getConfiguredPublicSiteUrl();
-  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkStringify);
+  const processor = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkCjkFriendly).use(remarkStringify);
   const tree = processor.parse(args.markdown);
   const definitions = new Map<string, string>();
   const links: Array<{ node: MarkdownNode; id: string }> = [];

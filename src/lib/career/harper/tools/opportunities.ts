@@ -5,6 +5,8 @@ import {
   legacy, list, modelText, objectItems, oneOf, owner, params, printedRef, readRows, record, resolveGoal, roleRef, rolesForPostingUrl,
   str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
+import { categoryOf, categorySearch, isCategoryPath, isRequestPath, place, placeRequest, publishView, publishedRef, searchView, workConditions } from "./categories";
+import type { Category } from "@/lib/connections/categories";
 import { runDetached } from "@/lib/server/runDetached";
 import { describeHarperPosting } from "@/lib/career/harperPostings";
 import { HARPER_CONNECTED_NOTE } from "@/lib/career/matching/companyNames";
@@ -29,7 +31,21 @@ export async function executeRoleContext(input: Record<string, unknown>, context
     } else notes.push(`"${value}": not a role ID, option number or posting URL.`);
   }
   if (!ids.length) return { ok: false, modelOutput: notes.join("\n") };
-  const result = await legacy("get_role_context", { roleIds: [...new Set(ids)], jd: input.full === true ? "full" : "summary" }, context);
+  const read = (roleIds: Array<string | number>) =>
+    legacy("get_role_context", { roleIds: [...new Set(roleIds)], jd: input.full === true ? "full" : "summary" }, context);
+  let result = await read(ids);
+  // A recommendation's ID names the role it recommends, as upsert_opportunities takes it: read that role. Looked up only
+  // for IDs no role answered, so an ordinary read waits on nothing more.
+  const missing = strings(result.missingRoleIds).filter(id => UUID.test(id));
+  if (missing.length) {
+    const recommended = await readRows(table(context, "talent_opportunity_recommendation").select("id,role_id")
+      .eq("talent_id", owner(context).userId).in("id", missing));
+    const roleOf = new Map(recommended.flatMap(row => text(row.role_id) ? [[String(row.id), String(row.role_id)] as const] : []));
+    if (roleOf.size) {
+      result = await read(ids.map(id => roleOf.get(String(id)) ?? id));
+      notes.push(...[...roleOf].map(([id, roleId]) => `${id} is a recommendation; its role is role:${roleId}.`));
+    }
+  }
   return notes.length ? { ...result, modelOutput: [notes.join("\n"), modelText(result)].filter(Boolean).join("\n\n") } : result;
 }
 
@@ -72,6 +88,7 @@ export async function searchInput(input: Record<string, unknown>, context: Harpe
   if (narrowers && !titles.length && !(companies || named.length))
     throw new HarperToolInputError("titles is needed for a posting search; keywords, countries and at narrow it.");
   const postings = titles.length > 0;
+  const work = workConditions(strings(input.work));
   if (postings && !countries.length) throw new HarperToolInputError("countries is needed for a posting search: ISO codes such as KR or US.");
   return withoutUndefined({
     action: "search",
@@ -82,6 +99,7 @@ export async function searchInput(input: Record<string, unknown>, context: Harpe
       ftsKeywords: keywords.length
         ? keywords.map(entry => ({ terms: entry.split("|").map(term => term.trim()).filter(Boolean), weight: 1 })) : undefined,
       at: at.length ? at : undefined,
+      ...work,
     }) : undefined,
     companies: companies ? withoutUndefined({ about, like: like.length ? like : undefined }) : undefined,
     named: named.length ? named : undefined,
@@ -100,7 +118,7 @@ export async function runSearch(input: Record<string, unknown>, context: HarperT
     .replace(/ Read it again with action=read when it has finished\./g, " Its options will be in the search's candidates.md.")
     .replace(/ Read it again with action=read; nothing is evaluated again\./g, " The search's candidates.md lists them; nothing is evaluated again.")
     .replace(/ Next: cursor \S+?\./g, " The rest are in the search's candidates.md.");
-  const unused = strings(input.titles).length ? [] : (["keywords", "countries", "at"] as const)
+  const unused = strings(input.titles).length ? [] : (["keywords", "countries", "at", "work"] as const)
     .filter(name => strings(input[name]).length);
   const note = unused.length ? `${unused.join(", ")} narrow posting searches (titles) and were not used here.` : "";
   return { ...result, modelOutput: [output, note].filter(Boolean).join("\n\n") };
@@ -122,6 +140,17 @@ export function tidyOpportunityReceipt(text: string) {
   return [...kept, ...(work ? [work] : [])].join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** Puts a written item in its category. What was written stands whether or not this works, so a failure is a line of the receipt. */
+async function placeWritten(plan: ItemPlan, context: HarperToolContext): Promise<string> {
+  if (!plan.category || !plan.target) return "";
+  try {
+    return await place(context, plan.category, await publishedRef(context, plan.target));
+  } catch (error) {
+    stopOn(error, context);
+    return `Not put in categories/${plan.category.name}.md: ${errorText(error)}`;
+  }
+}
+
 /** One item: its calls run in order and their receipts are the result; a failure is thrown. */
 async function runOpportunityItem(plan: ItemPlan, context: HarperToolContext) {
   const parts = [];
@@ -129,8 +158,9 @@ async function runOpportunityItem(plan: ItemPlan, context: HarperToolContext) {
     const row = plan[kind.key];
     if (row !== undefined) parts.push({ label: kind.label, result: await legacy(kind.name, callInput(kind, [row]), context) });
   }
-  const result = combine(parts.length === 1 ? [{ result: parts[0].result }] : parts);
-  return plan.note ? { ...result, modelOutput: [plan.note, modelText(result)].filter(Boolean).join("\n") } : result;
+  const result = parts.length ? combine(parts.length === 1 ? [{ result: parts[0].result }] : parts) : { ok: true };
+  const placed = result.ok === false ? "" : await placeWritten(plan, context);
+  return plan.note || placed ? { ...result, modelOutput: [plan.note, modelText(result), placed].filter(Boolean).join("\n") } : result;
 }
 
 /**
@@ -170,6 +200,11 @@ async function runOpportunityBatch(items: Row[], plans: Array<PromiseSettledResu
     // Saving a Harper-connected role takes one role per call.
     if (kind.key === "apply") for (const member of group) await write(kind, [member]);
     else await write(kind, group);
+  }
+  // One after another: several items often go into the same category.
+  for (const [index, plan] of plans.entries()) {
+    if (plan.status !== "fulfilled" || !plan.value.category || entries[index].error || entries[index].parts.some(part => part.result.ok === false)) continue;
+    entries[index].parts.push({ label: "Category", result: { ok: true, modelOutput: await placeWritten(plan.value, context) } });
   }
   const published = entries.filter(entry => !entry.error && entry.parts.length && entry.parts.every(part => part.result.ok !== false));
   entries.forEach((entry, index) => { if (published.includes(entry)) done?.(index); });
@@ -367,8 +402,11 @@ type Kind = (typeof KINDS)[number];
 const callInput = (kind: Kind, rows: unknown[]): Record<string, unknown> =>
   kind.key === "apply" ? { roleId: rows[0] } : "action" in kind ? { action: kind.action, items: rows } : { items: rows };
 
-/** One item's row for each kind of change it asks for, and what resolving its target did. */
-type ItemPlan = { apply?: string; add?: Row; archive?: Row; stage?: Row; decision?: Row; note?: string };
+/**
+ * One item's row for each kind of change it asks for, and what resolving its target did. `category` is where it goes on
+ * their opportunities page once the rest is done, `target` what is put there.
+ */
+type ItemPlan = { apply?: string; add?: Row; archive?: Row; stage?: Row; decision?: Row; note?: string; category?: Category; target?: Target };
 
 /** Resolves each distinct target once, so two items naming one new site or posting add it once. */
 function targetResolver(context: HarperToolContext) {
@@ -383,6 +421,8 @@ function targetResolver(context: HarperToolContext) {
 async function planItem(context: HarperToolContext, item: Row, resolve: (raw: unknown, kind?: TargetKind) => Promise<Resolved>, registered: Set<string>): Promise<ItemPlan> {
   const kind = text(item.kind);
   if (kind !== undefined && !(TARGET_KINDS as readonly string[]).includes(kind)) throw new HarperToolInputError("kind is company or posting.");
+  // Named before anything is written: an item whose category does not exist is not published into the open list.
+  const category = text(item.category) ? await categoryOf(context, text(item.category)!) : undefined;
   const { note, registered: added, ...resolved } = await resolve(item.target, kind as TargetKind | undefined);
   let target: Target = resolved;
   if (added) registered.add(added);
@@ -400,7 +440,13 @@ async function planItem(context: HarperToolContext, item: Row, resolve: (raw: un
     if (!plan.apply || decision === "keep")
       plan.decision = withoutUndefined({ ...(await decisionRef(context, target)), feedback: decision, feedbackReason: text(item.reason) });
   }
-  if (!KINDS.some(kind => plan[kind.key] !== undefined)) throw new HarperToolInputError("Each item needs explanation, rank, visible, stage or decision.");
+  if (category) {
+    plan.category = category;
+    plan.target = await withoutNumber(context, target);
+    // With nothing else to do, it must be among their opportunities already.
+    if (!KINDS.some(kind => plan[kind.key] !== undefined)) await publishedRef(context, plan.target);
+  }
+  if (!category && !KINDS.some(kind => plan[kind.key] !== undefined)) throw new HarperToolInputError("Each item needs explanation, rank, visible, stage or decision.");
   return plan;
 }
 
@@ -478,6 +524,17 @@ async function onePerCompany(context: HarperToolContext, plans: Array<PromiseSet
   };
 }
 
+/** What an items call publishes and records, one receipt per item. */
+async function publishItems(items: Row[], context: HarperToolContext) {
+  const { plans, done } = await onePerCompany(context, await planItems(context, items));
+  // Several items get one receipt each: one closed role or wrong target doesn't stop the others.
+  if (items.length > 1) return runOpportunityBatch(items, plans, context, done);
+  if (plans[0].status === "rejected") throw plans[0].reason;
+  const result = record(await runOpportunityItem(plans[0].value, context));
+  if (result.ok !== false) done(0);
+  return typeof result.modelOutput === "string" ? { ...result, modelOutput: tidyOpportunityReceipt(result.modelOutput) } : result;
+}
+
 // --- save_job_posting -----------------------------------------------------------------
 export function postingInput(raw: unknown) {
   const item = record(raw);
@@ -502,6 +559,18 @@ export function postingInput(raw: unknown) {
     }) : undefined,
   });
 }
+
+const SEARCH_PARAMETERS = params({
+  goal: str("A goals/ or searches/ path or ID."),
+  titles: list("A posting search needs titles and countries."),
+  keywords: list(),
+  countries: list("ISO codes such as KR or US. Needed with titles."),
+  at: list(),
+  about: str(),
+  like: list(),
+  named: list(),
+  limit: int("Options a route evaluates (default 300 postings, 150 companies; max 1200)."),
+});
 
 const UPSERT_OPPORTUNITIES_PARAMETERS = params({
   items: list(undefined, objectItems({
@@ -528,20 +597,21 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
   {
     name: "search_opportunities",
     description: D.search_opportunities,
-    parameters: params({
-      goal: str("A goals/ or searches/ path or ID."),
-      titles: list("A posting search needs titles and countries."),
-      keywords: list(),
-      countries: list("ISO codes such as KR or US. Needed with titles."),
-      at: list(),
-      about: str(),
-      like: list(),
-      named: list(),
-      limit: int("Options a route evaluates (default 300 postings, 150 companies; max 1200)."),
-    }),
+    parameters: SEARCH_PARAMETERS,
+    view: (_channel, connections) => {
+      const view = { description: D.search_opportunities, parameters: SEARCH_PARAMETERS };
+      return connections ? searchView(view) : view;
+    },
     channels: ALL_CHANNELS,
     legacy: ["search_opportunities"],
     execute: async (input, context) => {
+      if (isCategoryPath(text(input.goal))) {
+        // Its conditions are the person's own, not the category's text: an option scored for one category then keeps its
+        // score for the others. The text is for Harper, who chooses what goes in.
+        const { matchingId, started: first } = await categorySearch(context, text(input.goal)!, title => createSearch(context, title, ""));
+        const found = await runSearch(input, context, { matchingId });
+        return { ...found, modelOutput: [modelText(found), first].filter(Boolean).join("\n\n") };
+      }
       let goal = await resolveGoal(context, text(input.goal));
       let started = "";
       if (goal.goalId && !goal.matchingId) {
@@ -572,20 +642,27 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
     name: "upsert_opportunities",
     description: D.upsert_opportunities,
     // Only a live web chat ends its reply on text beside a publish (harper/runtime.ts closesReply).
-    view: channel => ({ description: channel === "web_chat" ? `${D.upsert_opportunities}\n${N.upsert_opportunities_chat}` : D.upsert_opportunities, parameters: UPSERT_OPPORTUNITIES_PARAMETERS }),
+    view: (channel, connections) => {
+      const view = { description: channel === "web_chat" ? `${D.upsert_opportunities}\n${N.upsert_opportunities_chat}` : D.upsert_opportunities, parameters: UPSERT_OPPORTUNITIES_PARAMETERS };
+      return connections ? publishView(view) : view;
+    },
     parameters: UPSERT_OPPORTUNITIES_PARAMETERS,
     channels: ALL_CHANNELS,
     legacy: ["upsert_opportunities", "update_recommended_opportunity_feedback", "apply_to_internal_role"],
     async execute(input, context) {
-      const items = Array.isArray(input.items) ? input.items.map(record) : [];
-      if (!items.length) throw new HarperToolInputError("items is needed.");
-      const { plans, done } = await onePerCompany(context, await planItems(context, items));
-      // Several items get one receipt each: one closed role or wrong target doesn't stop the others.
-      if (items.length > 1) return runOpportunityBatch(items, plans, context, done);
-      if (plans[0].status === "rejected") throw plans[0].reason;
-      const result = record(await runOpportunityItem(plans[0].value, context));
-      if (result.ok !== false) done(0);
-      return typeof result.modelOutput === "string" ? { ...result, modelOutput: tidyOpportunityReceipt(result.modelOutput) } : result;
+      const given = Array.isArray(input.items) ? input.items.map(record) : [];
+      if (!given.length) throw new HarperToolInputError("items is needed.");
+      const requests = given.filter(item => isRequestPath(item.target));
+      const items = given.filter(item => !isRequestPath(item.target));
+      if (requests.length) {
+        // Requests go into categories on their own; what is published runs as it always does.
+        const receipts: Array<{ label?: string; result: Row }> = [];
+        for (const item of requests) receipts.push({ label: String(item.target), result: await placeRequest(context, item)
+          .then(modelOutput => ({ ok: true, modelOutput }), error => { stopOn(error, context); return { ok: false, modelOutput: `Not done: ${errorText(error)}` }; }) });
+        if (items.length) receipts.push({ result: record(await publishItems(items, context)) });
+        return combine(receipts);
+      }
+      return publishItems(items, context);
     },
   },
   {

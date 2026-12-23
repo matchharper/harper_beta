@@ -16,6 +16,8 @@ import { OFFICIAL_JOBS_LANDING_SOURCE } from "@/lib/officialJobs/landingLogs";
 export const SIGNUP_KEPT_QUERY = [
   "gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign",
   "job", "job_company", "job_slug", "job_role_id", "start", "emailReply", "emailReplySig", "email_onboarding", "mail",
+  // The room (/career/rooms/<room>) an invite link opened, which is where they go once signed up.
+  "room",
 ] as const;
 
 /** What the posting page keeps for its card (attribution only: the card knows its posting). */
@@ -53,7 +55,7 @@ export function signupDestination(args: {
   // onboarding link, an invite) goes to join, which carries it on to /career, even for someone who once came from
   // /jobs: the posting card would drop it.
   const carriesAction = Boolean(
-    kept.gtm || kept.emailReply || kept.emailReplySig || kept.start || kept.email_onboarding || kept.mail || kept.invite
+    kept.gtm || kept.emailReply || kept.emailReplySig || kept.start || kept.email_onboarding || kept.mail || kept.invite || kept.room
   );
   if (fromJobs && !carriesAction) {
     const slug = kept.job_slug || args.signupJobSlug?.trim() || "";

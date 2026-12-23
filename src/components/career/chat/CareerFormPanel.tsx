@@ -7,7 +7,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerForm } from "@/lib/career/forms/schema";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { CareerPanelPageHost } from "../CareerPanelPage";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { dotsText } from "../dots/DotsText";
 import { cn } from "@/lib/utils";
 import { CareerFormReferenceProvider } from "./CareerFormReferenceProvider";
@@ -106,7 +105,7 @@ export function CareerFormPanelView() {
 }
 
 /**
- * Theme B holds the heading at the top over a hairline, flush with the column's edges and in the panel's own colour, so
+ * The heading stays at the top over a hairline, flush with the column's edges and in the panel's own colour, so
  * it does not read as a band of its own. The column's top padding (--career-dots-scroll-top) is taken back so it
  * sticks at the very top.
  */
@@ -117,7 +116,6 @@ const DOTS_FORM_HEADING = cn(
 
 function OpenedFormView({ opened, close }: { opened: CareerOpenedForm; close: () => void }) {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const forms = useCloseWhenAnswered(opened, close);
   const title = useCareerFormTitle(forms, opened.formIds.length);
   // Escape closes it, as a sheet would, unless a dialog over it or a page in it (a resume) is the one being closed.
@@ -131,9 +129,8 @@ function OpenedFormView({ opened, close }: { opened: CareerOpenedForm; close: ()
   }, [close]);
   return (
     <section aria-label={title} className="flex min-h-full flex-col" data-career-wide-page>
-      {/* Theme A lets the heading scroll with the form, as its other pages do. Escape closes it either way. */}
-      <header className={dots ? DOTS_FORM_HEADING : "career-panel-heading"}>
-        <h1 className={dots ? dotsText("subtitle", "me-auto truncate") : "me-auto truncate"}>{title}</h1>
+      <header className={DOTS_FORM_HEADING}>
+        <h1 className={dotsText("subtitle", "me-auto truncate")}>{title}</h1>
         <button
           type="button"
           onClick={close}
@@ -159,7 +156,6 @@ export function CareerFormSheet() {
 }
 
 function OpenedFormSheet({ opened, close }: { opened: CareerOpenedForm; close: () => void }) {
-  const dots = useCareerDotsSkin();
   const forms = useCloseWhenAnswered(opened, close);
   const title = useCareerFormTitle(forms, opened.formIds.length);
   return (
@@ -172,11 +168,8 @@ function OpenedFormSheet({ opened, close }: { opened: CareerOpenedForm; close: (
       panelClassName="h-[calc(100dvh-env(safe-area-inset-top)-24px)]"
       // What scrolls up fades out under the title instead of being cut at the edge. The top padding is the fade's
       // height, so nothing is faded until the person scrolls.
-      // Theme B: a column, so a short form's buttons sit on the sheet's bottom edge (CareerInlineForms' DOTS_FORM).
-      bodyClassName={cn(
-        "career-form-sheet-body flex-1 pt-6 [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)]",
-        dots && "flex flex-col"
-      )}
+      // A column, so a short form's buttons sit on the sheet's bottom edge (CareerInlineForms' DOTS_FORM).
+      bodyClassName="career-form-sheet-body flex flex-1 flex-col pt-6 [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)]"
     >
       <CareerPanelPageHost>
         <CareerFormReferenceProvider>

@@ -216,12 +216,9 @@ export default function CareerHomeDevControls({
     (state) => state.setFirstSearchPreview
   );
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
-  const designTheme = useCareerWorkspaceUiStore((state) => state.designTheme);
-  const setDesignTheme = useCareerWorkspaceUiStore((state) => state.setDesignTheme);
   const ballAvatar = useCareerWorkspaceUiStore((state) => state.ballAvatar);
   const setBallAvatar = useCareerWorkspaceUiStore((state) => state.setBallAvatar);
   const setDotsPanelRatio = useCareerWorkspaceUiStore((state) => state.setDotsPanelRatio);
-  const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
   const setDecisionsModel = useCareerWorkspaceUiStore((state) => state.setDecisionsModel);
   const setRecommendationPace = useCareerWorkspaceUiStore(
     (state) => state.setRecommendationPace
@@ -815,49 +812,25 @@ export default function CareerHomeDevControls({
       </fieldset>
       <fieldset className="mt-4 min-w-0 space-y-2">
         <legend className="text-[13px] font-medium text-neutral-primary">
-          디자인 테마
+          화면
         </legend>
         <div className="flex flex-wrap gap-2">
-          <MuteButton
-            aria-pressed={designTheme === "current"}
-            variant={designTheme === "current" ? "dark" : "default"}
-            onClick={() => setDesignTheme("current")}
-          >
-            A. 지금 (Floating Sky)
-          </MuteButton>
-          <MuteButton
-            aria-pressed={designTheme === "dots"}
-            variant={designTheme === "dots" ? "dark" : "default"}
-            onClick={() => setDesignTheme("dots")}
-          >
-            B. Muse 기반
-          </MuteButton>
-          <MuteButton
-            onClick={() => {
-              if (designTheme === "dots") return setDotsPanelRatio(null);
-              setPanelWidth("small", null);
-              setPanelWidth("large", null);
-            }}
-          >
+          <MuteButton onClick={() => setDotsPanelRatio(null)}>
             패널 너비 처음대로
           </MuteButton>
-          {designTheme === "dots" ? (
-            <>
-              <MuteButton onClick={() => setHarperBallOpen(true)}>
-                구체 아바타 미리보기
-              </MuteButton>
-              <MuteButton
-                aria-pressed={ballAvatar}
-                variant={ballAvatar ? "dark" : "default"}
-                onClick={() => setBallAvatar(!ballAvatar)}
-              >
-                구체 아바타 적용 {ballAvatar ? "On" : "Off"}
-              </MuteButton>
-            </>
-          ) : null}
+          <MuteButton onClick={() => setHarperBallOpen(true)}>
+            구체 아바타 미리보기
+          </MuteButton>
+          <MuteButton
+            aria-pressed={ballAvatar}
+            variant={ballAvatar ? "dark" : "default"}
+            onClick={() => setBallAvatar(!ballAvatar)}
+          >
+            구체 아바타 적용 {ballAvatar ? "On" : "Off"}
+          </MuteButton>
         </div>
         <p className="text-[12px] leading-5 text-neutral-muted">
-          이 브라우저에서만 바뀌어요. B는 왼쪽 탭, 채팅과 패널을 나란히 여닫는 구조에 muse.ai에서 잰 색·간격·말풍선을 씁니다. 패널 가장자리를 끌면 너비가 바뀌어요.
+          이 브라우저에서만 바뀌어요. 패널 가장자리를 끌면 너비가 바뀌어요.
         </p>
       </fieldset>
       <fieldset className="mt-4 min-w-0 space-y-2">

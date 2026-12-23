@@ -4,7 +4,7 @@
  * skill columns of src/lib/ops/careerLlmMap/redesign.json; preload.test.ts keeps them equal.
  */
 import type { HarperEvent } from "@/lib/career/harper/types";
-import { SKILL_NAMES, type SkillName } from "./registry";
+import { CONNECTION_SKILL_NAMES, SKILL_NAMES, type SkillName } from "./registry";
 
 /** redesign.json `scenarios[].skills`: the event's scenario names the work. */
 export const SCENARIO_SKILLS: Readonly<Record<string, readonly SkillName[]>> = {
@@ -38,6 +38,11 @@ export const SCENARIO_SKILLS: Readonly<Record<string, readonly SkillName[]>> = {
   join_company: ["opportunity-access", "application", "outreach"],
   application_browser: ["application"],
   delivery_retry: ["proactive-contact"],
+  // News from another person about a request (src/lib/connections; only people who have connections on).
+  connection_ask: ["asks"],
+  connection_request: ["people-request"],
+  connection_hire: ["hiring", "hiring-people"],
+  connection_category: ["categories", "opportunity-search", "recommendation-writing"],
   memory_review: ["memory-review", "action-items"],
   return: ["action-items"],
 };
@@ -94,6 +99,9 @@ export type SkillPreloadContext = {
   signupUnfinished?: boolean;
 };
 
+/** Index order: the ordinary skills, then the ones only people with connections have. */
+const ORDERED: readonly SkillName[] = [...SKILL_NAMES, ...CONNECTION_SKILL_NAMES];
+
 function own<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
   return Object.hasOwn(table, key) ? table[key] : undefined;
 }
@@ -110,10 +118,10 @@ export function skillsForEvent(
   const wanted = new Set<SkillName>();
   for (const key of [event.scenario, ...(context.extras ?? [])]) {
     // A skill named directly (the skills a delegated run inherits from the reply that handed it the work).
-    if ((SKILL_NAMES as readonly string[]).includes(key)) wanted.add(key as SkillName);
+    if ((ORDERED as readonly string[]).includes(key)) wanted.add(key as SkillName);
     for (const name of own(SCENARIO_SKILLS, key) ?? []) wanted.add(name);
     for (const name of [own(EXTRA_SKILLS, key), own(AUX_SKILLS, key)]) if (name) wanted.add(name);
   }
   if (context.firstContact || context.earlyConversation || context.signupUnfinished) wanted.add("first-conversation");
-  return SKILL_NAMES.filter(name => wanted.has(name));
+  return ORDERED.filter(name => wanted.has(name));
 }

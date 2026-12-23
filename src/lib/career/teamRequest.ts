@@ -60,7 +60,14 @@ export const CAREER_TEAM_REQUEST_TOOLS: Record<string, TalentToolDefinition> = {
       ];
 
       // The team sees it in Slack; if that fails, nothing is recorded and Harper says it was not passed on.
-      await postCareerInquirySlack({ userId, title: TITLE, fields, content: message });
+      // What Harper reads on failure starts with what did not happen: a bare technical reason
+      // ("SLACK_BOT_TOKEN is required") was read as a detail, and the user was told it had been passed on.
+      try {
+        await postCareerInquirySlack({ userId, title: TITLE, fields, content: message });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Nothing was passed to the Harper team: the message could not be delivered to them (${reason}). The user's question has reached nobody.`);
+      }
       try {
         await saveCareerInquiry({
           db: admin as never,

@@ -117,7 +117,8 @@ test("return text renders before completion, commits once, and clears on silent/
       )
     );
     const stream = begin();
-    await stream.send("text_delta", { delta: "다시 오셨네요." });
+    // The bubble shows once Harper has finished its words.
+    await stream.send("text_delta", { delta: "다시 오셨네요.[[bubble]]" });
     assert.equal(state.streamMessage?.typingMode, "stream");
     assert.match(dom.window.document.body.textContent!, /다시 오셨네요/);
     await stream.send("text_delta", { delta: " 포지션을 확인할게요." });

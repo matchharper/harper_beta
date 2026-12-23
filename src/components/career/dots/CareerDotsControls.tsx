@@ -18,8 +18,8 @@ export type DotsSegmentItem<T extends string> = {
 };
 
 /**
- * Theme B's tabs, drawn here with Tailwind (no stylesheet): a light track with the selected tab in white, flat (no
- * shadow), its ink carrying the choice. Change the look in SEGMENT below; every segment in theme B follows.
+ * The tabs, drawn here with Tailwind (no stylesheet): a light track with the selected tab in white, flat (no
+ * shadow), its ink carrying the choice. Change the look in SEGMENT below; every segment follows.
  *
  *   size   md: 40px track, 14px words (a page's own tabs) · sm: 36px track, 13px words (the panel bar)
  *   fill   the track spans its container and the tabs share it equally (Harper's panel)
@@ -29,19 +29,18 @@ export type DotsSegmentItem<T extends string> = {
  * track (ResumeReview's floating bar); they carry no style of their own.
  */
 const SEGMENT = {
-  track: "career-dots-segment inline-flex flex-none gap-0.5 rounded-full bg-dots-wash p-[3px]",
-  trackSize: { md: "h-10", sm: "h-9" },
+  track: "career-dots-segment inline-flex flex-none gap-0.5 rounded-full bg-dots-wash p-[3px] h-9",
   trackFill: "flex w-full",
   item: cn(
     "career-dots-segment-item inline-flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap",
     "font-semibold tracking-[-0.1px]",
-    // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    // `!`: the shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
     "!transition-[background-color,color] !duration-(--career-dots-base) !ease-dots",
     "hover:text-dots-ink not-aria-selected:hover:bg-dots-fill",
     "aria-selected:bg-white aria-selected:text-dots-ink",
     "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dots-focus"
   ),
-  itemSize: { md: "h-[34px] px-3.5 text-sm", sm: "h-[30px] px-3 text-[14px]" },
+  itemSize: "h-[30px] px-3 text-sm",
   itemIconOnly: "w-22 px-0 text-dots-icon",
   itemFill: "w-auto min-w-0 flex-1",
 } as const;
@@ -52,7 +51,6 @@ export function DotsSegment<T extends string>({
   onChange,
   label,
   className,
-  size = "md",
   fill = false,
   iconOnly = false,
 }: {
@@ -62,7 +60,6 @@ export function DotsSegment<T extends string>({
   label: string;
   /** Where the track sits (margins, a marker class); its look is SEGMENT's. */
   className?: string;
-  size?: "md" | "sm";
   /** Span the container, the tabs sharing it equally. */
   fill?: boolean;
   /** Each tab shows its icon alone. */
@@ -84,7 +81,7 @@ export function DotsSegment<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className={cn(SEGMENT.track, SEGMENT.trackSize[size], fill && SEGMENT.trackFill, className)}
+      className={cn(SEGMENT.track, fill && SEGMENT.trackFill, className)}
       onKeyDown={handleKeyDown}
     >
       {items.map((item) => {
@@ -101,7 +98,7 @@ export function DotsSegment<T extends string>({
             tabIndex={selected || (value === null && item === items[0]) ? 0 : -1}
             className={cn(
               SEGMENT.item,
-              SEGMENT.itemSize[size],
+              SEGMENT.itemSize,
               iconOnly && SEGMENT.itemIconOnly,
               fill && SEGMENT.itemFill
             )}
@@ -160,20 +157,13 @@ export function DotsChip({
 }
 
 /**
- * Dots' library tabs: plain text, the selected one on a 5% gray pill. They pick what a list shows, where the
- * segmented control switches between pages. Change the look in PILL_TABS; 자료 and the feed follow.
+ * The kinds a list is filtered by: a row of chips (dotsStyles.ts dotsChip), black for the one chosen. They pick what
+ * a list shows, where the segmented control switches between pages. 기회, 자료 and the feed use them.
  */
 const PILL_TABS = {
-  list: "flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-  tab: cn(
-    "h-9 flex-none rounded-full px-3.5 text-sm font-dots-medium text-dots-secondary",
-    // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
-    "!transition-[background-color,color] !duration-(--career-dots-base) !ease-dots",
-    "aria-selected:bg-dots-fill aria-selected:text-dots-ink",
-    "not-aria-selected:hover:bg-dots-fill not-aria-selected:hover:text-dots-ink",
-    // In a narrow container (자료 on a phone or in a narrow panel) the tabs close up.
-    "@max-[560px]:px-3"
-  ),
+  // The 1px around the row keeps the chips' edges from being cut where it scrolls.
+  list: "-m-px flex gap-2 overflow-x-auto p-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  tab: cn(dotsChip, "flex-none"),
 } as const;
 
 export function DotsPillTabs<T extends string>({
@@ -304,7 +294,7 @@ export function DotsSearchField({
 }
 
 /**
- * Theme B's text button. Its look is dotsButton (dotsStyles.ts): variant default · primary · ghost · white, size xs · sm · md · lg.
+ * The text button. Its look is dotsButton (dotsStyles.ts): variant default · primary · ghost · white, size xs · sm · md · lg.
  * `data-dots-button` names the variant for the few places that place buttons by kind (career-dots-opportunities.css);
  * it carries no style.
  */

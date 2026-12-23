@@ -15,6 +15,8 @@ This is a memory. **Nobody is written to, shown or dropped because of a number, 
 
 A criterion everyone is a 7 on tells you nothing; sharpen it or let it go.
 
+**Stand the company's own people on it before anyone else**: the team now, the ones it hired last, the ones it met and turned down, the ones it wanted and lost. They are the marks that show whom this company chooses, whatever the posting says, and with them there you can say of anyone you find where they would stand beside these. When the people it hired and the people it turned down stand in the same place on everything, the criteria miss what this company goes by.
+
 > Scale that drifts: "실행력이 뛰어난가. 8은 매우 뛰어남."
 >
 > Scale that holds: "로봇을 실물에서 돌려 본 정도. 2는 시뮬레이션까지, 5는 연구실 실물에서 반복 실험, 8은 남의 현장에서 몇 달 돌리며 고장을 고쳐 봄."

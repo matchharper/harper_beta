@@ -88,6 +88,7 @@ export function buildFilterFirstRoleSql(args: {
     excludeIntern: !plan.includeIntern,
     excludeParttime: !plan.includeParttime,
     excludeContract: !plan.includeContract,
+    excludeFulltime: plan.includeFulltime === false,
     remoteMode: plan.remoteOnly
       ? "only"
       : plan.includeRemote

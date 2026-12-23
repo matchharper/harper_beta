@@ -21,15 +21,6 @@ type CareerTLike = (key: string, koSource: string) => string;
 
 const fallbackCareerT: CareerTLike = (_key, koSource) => koSource;
 
-export const getMyOpportunityTab = (
-  status: SavedOpportunityManagementStatus
-) => {
-  if (status === "applied" || status === "connected" || status === "offer")
-    return "applied";
-  if (status === "closed" || status === "hidden") return "hidden";
-  return "saved";
-};
-
 // 내 기회 holds what is still going; what has left it is under the trash icon (getEndedOpportunityTabs).
 export const getMyOpportunityActiveTabs = (t: CareerTLike) => [
   {
@@ -42,15 +33,6 @@ export const getMyOpportunityActiveTabs = (t: CareerTLike) => [
   {
     id: "applied" as const,
     label: t("career.common.career_history_panel.0y27adb", "진행중"),
-  },
-];
-
-// The mobile jobs view still shows 종료/보관 as one tab.
-export const getMyOpportunityTabs = (t: CareerTLike) => [
-  ...getMyOpportunityActiveTabs(t),
-  {
-    id: "hidden" as const,
-    label: t("career.common.career_history_panel.hidden_tab", "종료/보관"),
   },
 ];
 
@@ -69,25 +51,6 @@ export const getEndedOpportunityTabs = (t: CareerTLike) => [
     label: t("career.history.ended_tabs.disliked", "싫어요"),
   },
 ];
-
-/** The list a saved status shows in: 저장함 or 진행중 under 내 기회, 종료 or 보관 under the trash icon. */
-export const getOpportunityListTab = (
-  status: SavedOpportunityManagementStatus
-) => {
-  if (status === "closed") return "closed" as const;
-  if (status === "hidden") return "kept" as const;
-  if (status === "applied" || status === "connected" || status === "offer")
-    return "applied" as const;
-  return "saved" as const;
-};
-
-/** The savedStage URL value that opens the list of getOpportunityListTab. */
-export const getOpportunityListStage = (
-  status: SavedOpportunityManagementStatus
-) => {
-  const tab = getOpportunityListTab(status);
-  return tab === "kept" ? ("hidden" as const) : tab;
-};
 
 type SavedOpportunityStatusOptionsConfig = {
   hiddenLabel?: string;

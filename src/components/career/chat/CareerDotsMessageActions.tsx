@@ -93,7 +93,7 @@ const MENU = cn(
 
 /**
  * One emoji to react with (or the "+" that opens the grid): a 36px disc that fills and grows under the pointer and
- * stays filled while it is the message's reaction. `!` on the transition: theme A's rule for every button sits
+ * stays filled while it is the message's reaction. `!` on the transition: the shared rule for every button sits
  * outside Tailwind's layer.
  */
 const EMOJI_BUTTON = cn(
@@ -128,7 +128,7 @@ type MenuState = {
 };
 
 /**
- * Theme B, desktop: what a person can do with one message. Three quiet buttons beside its last bubble on hover
+ * On a desktop, what a person can do with one message. Three quiet buttons beside its last bubble on hover
  * (react, reply, more), and the same menu on right-click at the cursor: the time, six emoji and "+", then 답장하기,
  * 복사, 삭제. One emoji per message: the same one again takes it off, another replaces it.
  */

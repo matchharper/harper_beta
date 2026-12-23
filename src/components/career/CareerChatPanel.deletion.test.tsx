@@ -19,6 +19,11 @@ test("confirmed deletion removes Harper and Worked immediately, survives stale p
     window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
     HTMLElement: dom.window.HTMLElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
     Node: dom.window.Node, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
+    Element: dom.window.Element, NodeFilter: dom.window.NodeFilter, DOMRect: dom.window.DOMRect,
+    MutationObserver: dom.window.MutationObserver, HTMLInputElement: dom.window.HTMLInputElement,
+    SVGElement: dom.window.SVGElement,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -71,17 +76,23 @@ test("confirmed deletion removes Harper and Worked immediately, survives stale p
       </RouterContext.Provider>
     </QueryClientProvider>
   ));
-  const deleteButton = () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="메시지 삭제"]')!;
-  const confirmButton = () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="메시지 삭제를 확정하려면 다시 누르세요."]')!;
+  const button = (label: string) => dom.window.document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  // 삭제 is in the message's 더 보기 menu; the first press asks for a second one.
+  const openMenu = async () => { if (!button("메시지 삭제")) await act(async () => button("더 보기").click()); };
+  const confirmButton = () => button("메시지 삭제를 확정하려면 다시 누르세요.");
   try {
     await render();
     assert.match(dom.window.document.body.textContent!, /Worked for 9s/);
-    await act(async () => deleteButton().click());
+    await openMenu();
+    await act(async () => button("메시지 삭제").click());
     await act(async () => confirmButton().click());
     assert.equal(calls, 1);
     await act(async () => finishDelete(false));
     assert.match(dom.window.document.body.textContent!, /지원서를 확인했어요/);
-    if (deleteButton()) await act(async () => deleteButton().click());
+    if (!confirmButton()) {
+      await openMenu();
+      await act(async () => button("메시지 삭제").click());
+    }
     await act(async () => confirmButton().click());
     await act(async () => finishDelete(true));
     assert.equal(calls, 2);

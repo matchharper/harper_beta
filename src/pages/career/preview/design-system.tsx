@@ -36,6 +36,7 @@ import { exportDesignHandoff } from "@/components/career/preview/exportDesignHan
 import type { CareerActionItem } from "@/lib/career/actionItems";
 import type { CareerSchedule } from "@/lib/career/schedules/server";
 import type { TalentMeetingSchedule } from "@/lib/career/meetings/types";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 const actions: CareerActionItem[] = [
   {
@@ -302,6 +303,7 @@ export default function CareerDesignSystemPage({
 }: {
   snapshots?: HandoffSnapshots | null;
 }) {
+  useCareerDotsRootSkin(true);
   const root = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false),
     [feedback, setFeedback] = useState("");
@@ -732,7 +734,7 @@ export default function CareerDesignSystemPage({
             </p>
             <Screen
               title="설정 모달 · 같은 글라스 토큰"
-              src="/career/preview?tab=chat&panel=settings"
+              src="/career/preview?tab=me"
             />
             <Screen
               title="프로필 메뉴와 오른쪽 내 정보 패널"

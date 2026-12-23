@@ -17,12 +17,26 @@ export type WorkspaceScope = {
   locale: string;
   timeZone: string;
   runKind: HarperRunKind;
+  /** The person's own written words started this background run (HarperEvent.theirWord). */
+  theirWord?: boolean;
   /** Set once the run read web pages or mail; rows written afterwards carry that source. */
   provenance: { externalRead: boolean; sourceRefs: TalentContextSourceRef[]; /** Brief/Memory refs this run wrote itself. */ writtenRefs?: number[] };
   /** Which text of the recommendation skills `skills/` shows (dev controls); unset is the default. */
   recommendationPace?: CareerRecommendationPace;
   /** Replaces the readers and executors the workspace calls (tests, scripts). Production leaves it unset. */
   deps?: Partial<WorkspaceDeps>;
+  /**
+   * The person has connections on (src/lib/connections): MATCHING.md, requests/, asks/, open/ and rooms/ exist for
+   * them. Unset, those paths do not exist and the root does not list them.
+   */
+  connections?: boolean;
+  /** This run's reply is read in web chat or in a room, where a `[[career_ui:{...}]]` line shows (career/inlineUi.ts). */
+  inlineViews?: boolean;
+  /**
+   * A run kept to one folder, such as `rooms/<room>/` for a room's conversation: every path outside it reads as
+   * not there, so nothing of a member's own files can show up in front of the other members.
+   */
+  within?: string;
 };
 
 export type WorkspaceListing = {
@@ -84,6 +98,8 @@ export interface WorkspaceAdapter {
   prefix: string;
   /** One line for the listing of the folder that holds this file or folder. */
   description?: string;
+  /** True when this scope has no such file or folder: the root does not list it. */
+  hidden?(scope: WorkspaceScope): boolean;
   list?(scope: WorkspaceScope, folder: string, cursor?: string): Promise<WorkspaceListPage>;
   read(scope: WorkspaceScope, path: string, options?: WorkspaceCallOptions): Promise<WorkspaceFile>;
   write?(scope: WorkspaceScope, path: string, content: string, revision: string | null, options?: WorkspaceCallOptions): Promise<WriteReceipt>;

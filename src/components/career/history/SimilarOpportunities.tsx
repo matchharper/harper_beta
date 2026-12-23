@@ -5,7 +5,6 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import type { SimilarOpportunity } from "@/lib/career/similarOpportunities.server";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { DetailHeading } from "../dots/opportunities/detail/DetailParts";
 import type { CareerHistoryOpportunity } from "../types";
 import CareerOpportunityPreviewCard from "./CareerOpportunityPreviewCard";
@@ -51,8 +50,6 @@ export default function SimilarOpportunities({
   const { user } = useCareerCompanyFollowContext();
   const logCareerEvent = useCareerLogEvent();
   const queryClient = useQueryClient();
-  // Theme B's opportunity page draws it as its last section: the same heading as the others, no rule above.
-  const dots = useCareerDotsSkin();
   const query = useSimilarOpportunities(item);
   const items = query.data ?? [];
   if (!query.isPending && !query.isError && items.length === 0) return null;
@@ -60,18 +57,10 @@ export default function SimilarOpportunities({
 
   return (
     <section
-      className={
-        dots
-          ? "mt-9 motion-safe:animate-dots-rise"
-          : "mt-10 border-t border-neutral-1000-a05 pt-6"
-      }
+      className="mt-9 motion-safe:animate-dots-rise"
     >
-      {dots ? (
-        // The cards under it have an edge of their own: 6px further than a section's text would be.
-        <DetailHeading className="mb-4">{title}</DetailHeading>
-      ) : (
-        <h2 className="mb-4 text-[16px] font-medium">{title}</h2>
-      )}
+      {/* The cards under it have an edge of their own: 6px further than a section's text would be. */}
+      <DetailHeading className="mb-4">{title}</DetailHeading>
       {query.isPending ? (
         <OpportunityCardsSkeleton />
       ) : query.isError ? (

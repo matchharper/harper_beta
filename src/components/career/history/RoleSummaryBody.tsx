@@ -15,7 +15,7 @@ export default function RoleSummaryBody({
   text,
 }: {
   className?: string;
-  /** A section's label, merged over the default look (theme B's opportunity page sets its own). */
+  /** A section's label, merged over the default look (the opportunity page sets its own). */
   labelClassName?: string;
   /** A section's text, merged over the default look. */
   textClassName?: string;

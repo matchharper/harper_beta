@@ -40,12 +40,13 @@ export type Case = {
   applications?: Record<string, ApplicationFixture>;
 };
 
-/** A scenario's persona: the base one with the scenario's fields replaced and its lists extended. */
+/** A scenario's persona: the base one with the scenario's fields replaced and its lists extended ({ replace: [...] } replaces one). */
 export function scenarioPersona(base: Persona, patch: Partial<Persona> | undefined): Persona {
   if (!patch) return base;
   const merged: Row = { ...base };
   for (const [key, value] of Object.entries(patch))
-    merged[key] = Array.isArray(value) && Array.isArray(merged[key]) ? [...merged[key], ...value]
+    merged[key] = Array.isArray(merged[key]) && value && typeof value === "object" && "replace" in value ? value.replace
+      : Array.isArray(value) && Array.isArray(merged[key]) ? [...merged[key], ...value]
       : value && typeof value === "object" && !Array.isArray(value) && merged[key] && typeof merged[key] === "object" ? { ...merged[key], ...value } : value;
   return merged as Persona;
 }
@@ -124,7 +125,7 @@ export function seedTables(dataset: Dataset, testCase: Case, now: Date, runtime:
     salary_period: role.salary ? "year" : null, salary_is_predicted: false,
     // The display text production keeps beside the numbers (company_roles.salary_range); role context reads only this.
     salary_range: role.salary ? `${role.salary[0]} ~ ${role.salary[1]} KRW / year` : null,
-    status: "active", is_expired: false, expires_at: null, expired_at: null, type: ["full_time"], source_type: role.source ?? "external",
+    status: "active", is_expired: false, expires_at: null, expired_at: null, type: role.type ?? ["full_time"], source_type: role.source ?? "external",
     source_provider: role.source === "internal" ? null : "linkedin", source_job_id: role.source === "internal" ? null : role.id,
     external_jd_url: role.url ?? null, information: {}, request: null, priority: null, seniority_level: requiredYears(role.description),
     posted_at: iso(role.posted), created_at: iso(role.posted), updated_at: iso(role.posted),

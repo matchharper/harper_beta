@@ -145,7 +145,7 @@
 | `known_people` | 전에 읽거나 이야기한 사람 검색. 사람 파일(`pool/`)과 `library/`에서 낱말이 나온 줄, 그 사람이 듣고 싶다고 한 것(`MATCHING.md`), 지금 이야기 중인지와 연락하지 말라고 했는지를 함께 찾는다. 사람 파일은 건 책상의 폴더에도 그대로 있어 grep으로 읽고 고칠 수 있다 | 건 |
 | `can_reach` | 다가가기로 마음먹은 사람에게 쓸 주소가 있는지 먼저 본다. 주소는 보여 주지 않는다. 긴 글을 쓰거나 회사에 몇 명이라고 말하기 전에 쓴다 | 건 |
 | `open_conversation` | 한 사람에게 다가가게 한다. 연락처는 시스템이 찾는다 | 건 |
-| `introduce` | 회사와 후보에게 함께 가는 소개 메일 | 건 |
+| `introduce` | 회사와 후보에게 함께 가는 소개 메일. 화상으로 만날 시각이 정해졌으면 `meeting_at`으로 Meet 방을 열어 링크를 넣고, 메일에 캘린더 초대(`invite.ics`)를 붙이고, 끝나고 30분 뒤 두 책상을 깨운다 | 건 |
 | `close_search` | 건을 닫는다 | 건 |
 | `record_answer` | 후보의 답(만나고 싶다, 안 하겠다)과, 후보는 원했지만 Harper가 잇지 않기로 한 것. 회사에 알려지지 않는다 | 사람 |
 | `record_consent`, `stop_contact` | 후보가 동의한 내용, 다시 연락하지 말라는 요청 | 사람 |
@@ -291,7 +291,7 @@ Career 하네스([`career-agent-harness-ko.md`](career-agent-harness-ko.md))의 
 
 ### 메일
 
-보내기는 실행기만 한다([`live/mail.ts`](../headhunter/src/live/mail.ts)). Resend로 `Harper <hello@matchharper.com>`에서 보내고, 답장 주소는 책상마다 다른 `hh+<토큰>@reply.matchharper.com`이다. 같은 상대에게 보내는 글은 `In-Reply-To`·`References`로 한 스레드에 묶인다. 소개 메일은 답장 주소에 회사·후보·Harper를 함께 넣어 두 사람이 서로 바로 답할 수 있게 한다. Harper가 먼저 연락한 메일(후보 전부, 팀이 연 건의 회사)에는 수신거부 헤더와 한 번 누르기 주소가 붙는다. 메일 종류는 `gtm-headhunter`, `gtm-headhunter-company`, `reply-headhunter`, `service-headhunter-intro`, `auth-headhunter-intake`([`feedbackId.ts`](../src/lib/email/feedbackId.ts))다.
+보내기는 실행기만 한다([`live/mail.ts`](../headhunter/src/live/mail.ts)). Resend로 `Harper <hello@matchharper.com>`에서 보내고, 답장 주소는 책상마다 다른 `hh+<토큰>@reply.matchharper.com`이다. 같은 상대에게 보내는 글은 `In-Reply-To`·`References`로 한 스레드에 묶인다. 소개 메일은 답장 주소에 회사·후보·Harper를 함께 넣어 두 사람이 서로 바로 답할 수 있게 한다. 만남이 잡힌 소개 메일에는 받는 사람 모두가 참석자인 캘린더 초대가 붙는다(`meetingInvite`, 2026-12-23). 전에는 시간과 링크만 글로 갔고, 회사 쪽 Harper가 대표에게 "메일 안의 캘린더 초대"를 수락하라고 말한 일이 있었다. 실제 Resend 발송으로는 아직 확인하지 않았다. Harper가 먼저 연락한 메일(후보 전부, 팀이 연 건의 회사)에는 수신거부 헤더와 한 번 누르기 주소가 붙는다. 메일 종류는 `gtm-headhunter`, `gtm-headhunter-company`, `reply-headhunter`, `service-headhunter-intro`, `auth-headhunter-intake`([`feedbackId.ts`](../src/lib/email/feedbackId.ts))다.
 
 받기는 기존 메일 수신 경로를 그대로 쓴다. `hh+` 주소로 온 메일은 분류 단계에서 헤드헌터 몫으로 표시되고, [`inbound.server.ts`](../src/lib/headhunter/inbound.server.ts)가 토큰으로 책상을 찾아 메시지와 깨울 사건을 넣는다. 사람의 스레드에 모르는 주소로 답이 오면(전달받은 동료 등) 그 사람이 쓴 것으로 적지 않고 보낸 주소를 그대로 적으며, 주소록에도 더하지 않는다. 전에는 그 주소를 더해 다음 메일이 동료에게 갔다. 건으로 온 메일의 보낸 사람이나 참조에 같은 회사 도메인의 동료가 있으면 그 건의 연락처에 더한다. 소개 메일에 후보가 답하면 회사 쪽 스레드에 후보의 답이라고 표시된다. 자동 응답은 받지 않는다. Resend 배달 이벤트는 [`delivery.server.ts`](../src/lib/headhunter/delivery.server.ts)가 받는다.
 
@@ -433,6 +433,14 @@ cd headhunter && npm install
 가상 세계는 [`sim/worlds/tidepool/`](../headhunter/sim/worlds/tidepool)에 있다. `public/`은 조사자가 볼 수 있는 전부이고, `private/`은 대표와 후보가 무엇을 알고 어떻게 반응하는지다. Harper는 `private/`을 못 본다. 새 상황을 시험하려면 세계를 하나 더 만든다. Harper의 `.md`에 그 상황용 문장을 더하지 않는다.
 
 ## 확인한 것
+
+### Harper2.0에서 넘어온 건을 하루 돌려 본 것 (2026-12-23, 세계 `hiring`)
+
+지어낸 회사의 대표가 Harper2.0 채팅에서 시니어 백엔드를 맡기고, 데스크는 깨우기마다 Claude Code 하위 에이전트 하나가 `next`/`do`/`done`으로 일했다(모델 API 없음, 내장 DB, 메일은 기록만). 깨우기 열다섯 건. 전체 과정은 `docs/evaluation/harper-redesign-comparison/worlds/hiring.md`, 돌리는 법은 같은 폴더 `README.md`.
+
+- 잘 된 것: 추천 전에 방향을 맞출 공개 프로필 둘을 먼저 보냈고 대표의 답이 눈금을 바꿨다. 후보가 물은 것을 `ask_company`로 물어 답을 받았고 그 답으로 자리가 넓어졌다. 통화를 청한 사람을 당일에 추천했고, 추천 글에 맞는 이유·약한 점·아직 듣지 못한 것·통화 전에 생각할 것이 사실로 들어갔다. 대화 쪽 Harper가 틀리게 말한 것(연락 여부, 스톡옵션 범위가 이미 나간 것)을 데스크가 `SEARCH.md`에서 바로잡았다.
+- 고친 것: `tell`의 결과와 책상 기록이 때가 지난 깨우기를 "next wakes 15:33"이라고 말했다. 지났으면 지금 깨어날 차례라고 말한다(`render.ts`의 `wakeTime`). 대표가 "구글 밋 링크 만들어서 둘 다 초대해 달라"고 했을 때 데스크는 만들 길이 없어 팀에 부탁하고 소개 메일에 "팀이 보낸다"고 약속했다. `introduce`에 정해진 시각(`meeting_at`)을 주면 Meet 방을 열어 메일의 `{meet}` 자리에 링크를 넣고, 끝나고 30분 뒤 건 책상과 사람 책상을 깨운다. 방을 열 수 없으면 메일도 나가지 않는다. 도구 점검으로 확인했고 실제 건에서 쓰이는 것은 아직 보지 못했다.
+- 남은 것은 `research_notes/Linkedin v2.0/handoff-fulltime-hiring.md` 14절에 있다. 큰 것만 적으면: 회사가 한 말 가운데 후보에게 말해도 되는 것의 표시, 거둔 숫자가 사람 책상 파일에 남는 것, 나중에 보내는 길이 없는 것, `tell`로 깨운 검색 책상이 다른 책상들 뒤에서 기다리는 것, 사람 책상이 받는 guides의 3분의 2가 검색 책상용인 것.
 
 ### 첫 메일이 모두 무응답일 때, Sierra 복사본에서 (2026-12-18)
 

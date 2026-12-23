@@ -20,7 +20,6 @@ import CareerMessageBubble from "./CareerMessageBubble";
 import { choiceRepliesByMessageId } from "@/lib/career/latestChoiceMessage";
 import { extractPostingRoleIdsFromText } from "@/lib/career/postingLinks";
 import { CareerChatPanelProvider, type CareerChatPanelContextValue } from "../CareerChatPanelContext";
-import { CareerDotsSkinContext } from "../dots/CareerDotsSkin";
 
 const router: NextRouter = {
   query: {},
@@ -375,7 +374,7 @@ test("renders completed markdown spans while an assistant message is streaming",
           message={{
             id: "streaming-assistant",
             role: "assistant",
-            content: "**굵게** ~~취소선~~ `코드`",
+            content: "**굵게** ~~취소선~~ `코드`[[bubble]]아직 쓰는 중",
             messageType: "chat",
             createdAt: "2026-09-22T00:00:00.000Z",
             typing: true,
@@ -390,9 +389,10 @@ test("renders completed markdown spans while an assistant message is streaming",
   assert.match(html, /<del>취소선<\/del>/);
   assert.match(html, /<code[^>]*>코드<\/code>/);
   assert.doesNotMatch(html, /\*\*굵게\*\*|~~취소선~~/);
+  assert.doesNotMatch(html, /아직 쓰는 중/, "a bubble shows once its words are complete");
 });
 
-test("Career user and assistant bubbles cap at 700px and assistant Markdown uses the Career variant", () => {
+test("Career user and assistant bubbles share one width cap and assistant Markdown uses the Career variant", () => {
   for (const isUser of [true, false]) {
     const html = renderToStaticMarkup(
       <RouterContext.Provider value={router}>
@@ -411,8 +411,9 @@ test("Career user and assistant bubbles cap at 700px and assistant Markdown uses
         </MessagesProvider>
       </RouterContext.Provider>
     );
-    assert.match(html, /max-w-\[min\(700px,/);
-    assert.doesNotMatch(html, /max-w-\[min\((?:820|920)px,/);
+    const bubble = new JSDOM(html).window.document.querySelector("[data-chat-message-bubble]")!;
+    assert.ok(bubble.classList.contains("max-w-[90%]"));
+    assert.ok(bubble.classList.contains("md:max-w-[min(85%,calc(100%-104px))]"));
     if (!isUser) {
       assert.match(html, /<h1[^>]*text-xl font-medium/);
       assert.match(html, /data-rich-text-reference="true"/);
@@ -422,7 +423,7 @@ test("Career user and assistant bubbles cap at 700px and assistant Markdown uses
 });
 
 
-test("friendly stream reveals complete bubbles and keeps choice identity across settlement and version switches", async () => {
+test("a stream reveals complete bubbles and keeps choice identity across settlement and version switches", async () => {
   const dom = new JSDOM("<div id='root'></div>", { url: "https://matchharper.com/career" });
   const previous = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
@@ -457,7 +458,7 @@ test("friendly stream reveals complete bubbles and keeps choice identity across 
     await act(async () => choice.click());
     assert.equal((selected[0] as { assistantMessageId: string }).assistantMessageId, "original-message");
     await act(async () => useCareerWorkspaceUiStore.setState({ conversationVersion: "professional" }));
-    assert.equal(dom.window.document.querySelectorAll("article").length, 1);
+    assert.equal(dom.window.document.querySelectorAll("article").length, 2, "every version splits a reply into its bubbles");
     assert.ok(!dom.window.document.body.textContent?.includes("[[bubble]]"));
     await render("사용자 원문 [[bubble]]", false, true);
     assert.ok(dom.window.document.body.textContent?.includes("[[bubble]]"));
@@ -550,7 +551,7 @@ test("a Role's name linked as role:<id> opens its page, and a role: posting line
   }
 });
 
-test("theme B: a reply shows what it answers, a question about an opportunity names it, and a reaction sits on the last bubble", async () => {
+test("a reply shows what it answers, a question about an opportunity names it, and a reaction sits on the last bubble", async () => {
   const mention = { label: "Acme · Product Engineer", roleId: "role-1" };
   const replyTo = { messageId: 8, role: "assistant" as const, excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" };
   const restored = toUiMessage(toTalentMessageResponse({
@@ -568,17 +569,15 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
   assert.equal(restored.reaction, "👍");
   assert.equal(restored.content, "연봉은 어느 정도인가요?");
 
-  const page = (dots: boolean, message: CareerMessage) => new JSDOM(renderToStaticMarkup(
+  const page = (message: CareerMessage) => new JSDOM(renderToStaticMarkup(
     <RouterContext.Provider value={router}>
       <MessagesProvider locale="ko">
-        <CareerDotsSkinContext.Provider value={dots}>
-          <CareerMessageBubble isUser={message.role === "user"} message={message} />
-        </CareerDotsSkinContext.Provider>
+        <CareerMessageBubble isUser={message.role === "user"} message={message} />
       </MessagesProvider>
     </RouterContext.Provider>
   )).window.document;
 
-  const sent = page(true, restored);
+  const sent = page(restored);
   const quotes = [...sent.querySelectorAll("[data-career-reply-quote]")];
   assert.deepEqual(
     quotes.map((quote) => [quote.getAttribute("data-career-reply-quote"), quote.textContent]),
@@ -591,15 +590,10 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
   assert.equal(sentBubble?.querySelector("[data-career-reaction-pill]")?.textContent, "👍");
   // An opportunity the text already names is not named twice.
   assert.equal(
-    page(true, { ...restored, content: `${mention.label} 연봉은 어느 정도인가요?` })
+    page({ ...restored, content: `${mention.label} 연봉은 어느 정도인가요?` })
       .querySelectorAll('[data-career-reply-quote="opportunity"]').length,
     0
   );
-  // Theme A draws none of it.
-  const plain = page(false, restored);
-  assert.equal(plain.querySelector("[data-career-reply-quote]"), null);
-  assert.equal(plain.querySelector("[data-career-message-reaction]"), null);
-  assert.equal(plain.querySelector("[data-chat-message-bubble]")?.textContent, "연봉은 어느 정도인가요?");
 
   const reply: CareerMessage = {
     id: 9,
@@ -609,9 +603,7 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
     reaction: "❤️",
     content: '화요일로 잡을게요.[[bubble]]시간은 어떻게 할까요?[[CAREER_CHOICE_BUTTONS]]{"choices":["오후 2시","오후 4시"]}[[/CAREER_CHOICE_BUTTONS]]',
   };
-  // Suggested answers take theme B's dashed look; theme A keeps its own.
-  assert.equal(page(true, reply).querySelectorAll('[data-career-choices="dots"] > button').length, 2);
-  assert.equal(page(false, reply).querySelector("[data-career-choices]"), null);
+  assert.equal(page(reply).querySelectorAll('[data-career-choices="dots"] > button').length, 2);
 
   const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/career" });
   const previous = new Map<string, PropertyDescriptor | undefined>();
@@ -627,10 +619,8 @@ test("theme B: a reply shows what it answers, a question about an opportunity na
     // One reaction per message: of several bubbles, the last one carries it, at Harper's right.
     useCareerWorkspaceUiStore.setState({ conversationVersion: "friendly" });
     await act(async () => root.render(<RouterContext.Provider value={router}><MessagesProvider locale="ko">
-      <CareerDotsSkinContext.Provider value={true}>
-        <CareerMessageBubble isUser={false} message={reply}
-          onReactToMessage={(id, emoji) => { removed.push([id, emoji]); }} />
-      </CareerDotsSkinContext.Provider>
+      <CareerMessageBubble isUser={false} message={reply}
+        onReactToMessage={(id, emoji) => { removed.push([id, emoji]); }} />
     </MessagesProvider></RouterContext.Provider>));
     const bubbles = [...dom.window.document.querySelectorAll("[data-chat-message-bubble]")];
     assert.equal(bubbles.length, 2);

@@ -7,7 +7,6 @@ import {
   CareerComposerReplyContext,
   useCareerComposerReply,
 } from "@/components/career/CareerComposerReplyContext";
-import { CareerDotsSkinContext } from "@/components/career/dots/CareerDotsSkin";
 import type {
   CareerComposerReplyTarget,
   CareerMessage,
@@ -15,7 +14,7 @@ import type {
 import { MessagesProvider } from "@/i18n/useMessage";
 import { useToastStore } from "@/store/useToastStore";
 
-test("theme B: react, reply and more beside the bubble, the same menu on right-click, one emoji per message", async () => {
+test("react, reply and more beside the bubble, the same menu on right-click, one emoji per message", async () => {
   const previousSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const previousSupabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://localhost:54321";
@@ -113,24 +112,22 @@ test("theme B: react, reply and more beside the bubble, the same menu on right-c
     act(async () => {
       root.render(
         <MessagesProvider locale="ko" persistPreference={false}>
-          <CareerDotsSkinContext.Provider value={true}>
-            <ReplyTargetHolder>
-              <ReplyProbe />
-              <div data-career-message-container="true" data-career-message-role={message.role}>
-                <span data-chat-message-bubble="true">메시지</span>
-                <CareerMessageActions
-                  message={message}
-                  onDeleteMessage={() => {
-                    deleteCallCount += 1;
-                    return false;
-                  }}
-                  onReactToMessage={(id, emoji) => {
-                    reactions.push([id, emoji]);
-                  }}
-                />
-              </div>
-            </ReplyTargetHolder>
-          </CareerDotsSkinContext.Provider>
+          <ReplyTargetHolder>
+            <ReplyProbe />
+            <div data-career-message-container="true" data-career-message-role={message.role}>
+              <span data-chat-message-bubble="true">메시지</span>
+              <CareerMessageActions
+                message={message}
+                onDeleteMessage={() => {
+                  deleteCallCount += 1;
+                  return false;
+                }}
+                onReactToMessage={(id, emoji) => {
+                  reactions.push([id, emoji]);
+                }}
+              />
+            </div>
+          </ReplyTargetHolder>
         </MessagesProvider>
       );
     });

@@ -75,7 +75,7 @@ function useNow(ticking: boolean) {
 }
 
 /**
- * Theme B's 진행 상황: every opportunity the person kept, as a pipeline and a feed. At the top, how many sit at each
+ * 진행 상황: every opportunity the person kept, as a pipeline and a feed. At the top, how many sit at each
  * stage (저장함 › 지원함 › 진행 중, then 완료 without a count), each stage a filter. 완료 holds what is over, in two
  * tabs: 종료 (an offer, and what ended or was put away) and 만료된 공고 (saved postings that closed). Below, the
  * opportunities as items of the same feed as 추천: what asks something of the person now first (확인이 필요해요:
@@ -401,7 +401,6 @@ export default function CareerDotsProgressBoard({
       </nav>
       {stage === "offer" ? (
         <DotsSegment<"ended" | "expired">
-          size="sm"
           // 완료's two tabs (종료 | 만료된 공고), as wide as their names.
           className="self-start"
           label={getDotsStageLabel("offer", t)}
@@ -540,7 +539,7 @@ const STAGES = {
   ),
   tile: cn(
     "group/stage flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-dots-card bg-dots-wash px-4 py-3.5 text-left",
-    // `!`: theme A's rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    // `!`: the shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
     "!transition-[background-color,box-shadow] !duration-(--career-dots-fast) !ease-dots motion-reduce:!transition-none",
     "not-aria-pressed:hover:bg-dots-fill-strong",
     "aria-pressed:bg-white aria-pressed:shadow-[inset_0_0_0_1.5px_var(--career-dots-ink)]",

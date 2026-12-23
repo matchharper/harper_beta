@@ -10,7 +10,6 @@ import {
   HelpCircle,
   Landmark,
   Loader2,
-  LogOut,
   ScrollText,
   SlidersHorizontal,
   TextSelect,
@@ -20,10 +19,9 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { createPortal } from "react-dom";
-import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { useFloatingPortalContainer } from "@/components/ui/floating-portal";
 import { useIsMobile } from "@/hooks/useMediaQuery";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
@@ -35,12 +33,9 @@ import {
 import CareerOpportunitySettingsSection from "./settings/CareerOpportunitySettingsSection";
 import CareerLanguageSetting from "./settings/CareerLanguageSetting";
 import CareerCrmBroadcastSetting from "./settings/CareerCrmBroadcastSetting";
-import { CareerSettingRow as SettingRow } from "./settings/CareerSettingRow";
 import { GroupedList, GroupedListRow } from "@/components/ui/grouped-list";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
-import { cn } from "@/lib/utils";
-import { useResolveCareerDotsSkin } from "./dots/CareerDotsSkin";
 import CareerEmailChangeModal from "./account/CareerEmailChangeModal";
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
 import {
@@ -69,37 +64,6 @@ type SettingsTabDefinition = {
   label: string;
   Icon: React.ComponentType<{ className?: string }>;
 };
-
-const SettingsTabPanel = ({
-  children,
-  title,
-}: {
-  children: React.ReactNode;
-  title: React.ReactNode;
-}) => (
-  <div className="career-settings-panel relative min-h-full px-4 pb-6 pt-4 md:px-8 md:py-7">
-    <h2 className="hidden text-base font-medium text-neutral-primary md:block">
-      {title}
-    </h2>
-    <div className="md:mt-5">{children}</div>
-  </div>
-);
-
-/** Rows that belong together, under a small name, with hairlines between them. */
-const SettingsGroup = ({
-  children,
-  title,
-}: {
-  children: React.ReactNode;
-  title?: React.ReactNode;
-}) => (
-  <section className="career-settings-group">
-    {title ? (
-      <h3 className="mb-1 text-[13px] font-normal text-neutral-muted">{title}</h3>
-    ) : null}
-    <div className="divide-y divide-neutral-1000-a05">{children}</div>
-  </section>
-);
 
 const getSettingsTabs = (t: ReturnType<typeof useCareerT>): SettingsTabDefinition[] => [
   {
@@ -406,15 +370,12 @@ const AccountDeleteConfirmDialog = ({
 
 export const AccountSection = ({
   email,
-  grouped,
   name,
   onLogout,
   onProfileSaved,
   userId,
 }: {
   email: string;
-  /** Rows on a grouped list, as on a phone (theme B's settings page asks for this on a desktop too). */
-  grouped?: boolean;
   name: string;
   onLogout: () => void | Promise<void>;
   onProfileSaved: (profile: {
@@ -429,7 +390,6 @@ export const AccountSection = ({
       name
     )}`}
     email={email}
-    grouped={grouped}
     name={name}
     onLogout={onLogout}
     onProfileSaved={onProfileSaved}
@@ -439,14 +399,12 @@ export const AccountSection = ({
 
 const AccountSectionContent = ({
   email,
-  grouped: groupedProp,
   name,
   onLogout,
   onProfileSaved,
   userId,
 }: {
   email: string;
-  grouped?: boolean;
   name: string;
   onLogout: () => void | Promise<void>;
   onProfileSaved: (profile: {
@@ -458,7 +416,6 @@ const AccountSectionContent = ({
 }) => {
   const t = useCareerT();
   const isMobile = useIsMobile();
-  const grouped = groupedProp || isMobile;
   const portalContainer = useFloatingPortalContainer();
   const accountNameLabel = t(
     "career.settings.career_settings_modal.account_name",
@@ -659,9 +616,9 @@ const AccountSectionContent = ({
   const saveButton = hasAccountChanges ? (
     <div
       className={
-        grouped && !isMobile
-          ? "flex justify-end pt-3"
-          : "absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-10 md:bottom-4 md:left-auto md:z-auto"
+        isMobile
+          ? "absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-10"
+          : "flex justify-end pt-3"
       }
     >
       <BareButton
@@ -683,167 +640,82 @@ const AccountSectionContent = ({
       <form
         id="career-settings-account-form"
         className={
-          grouped && !isMobile
-            ? "space-y-3"
-            : ["space-y-4 md:space-y-8", hasAccountChanges ? "pb-14" : ""].join(" ")
+          isMobile
+            ? ["space-y-4", hasAccountChanges ? "pb-14" : ""].join(" ")
+            : "space-y-3"
         }
         onSubmit={handleSaveAccount}
       >
-        {grouped ? (
+        <GroupedList>
+          <GroupedListRow asChild className="gap-3">
+            <label htmlFor="career-settings-account-name">
+              <span className="shrink-0">{accountNameLabel}</span>
+              <input
+                id="career-settings-account-name"
+                aria-label={accountNameLabel}
+                autoComplete="name"
+                value={draftName}
+                onChange={handleNameChange}
+                className="min-w-0 flex-1 bg-transparent text-right text-base text-neutral-muted outline-none focus:text-neutral-primary focus-visible:underline"
+              />
+            </label>
+          </GroupedListRow>
+          <GroupedListRow asChild className="gap-3">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setEmailChangeModalOpen(true)}
+            >
+              <span className="shrink-0">{accountEmailLabel}</span>
+              <span className="min-w-0 flex-1 truncate text-right text-neutral-muted">
+                {savedProfile.email}
+              </span>
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 text-neutral-soft"
+              />
+            </button>
+          </GroupedListRow>
+          <CareerLanguageSetting />
+          <CareerCrmBroadcastSetting />
+        </GroupedList>
+        {saveFeedback}
+        {isMobile ? (
+          <div className="flex flex-col items-start px-5">
+            <BareButton
+              type="button"
+              onClick={handleOpenDeleteConfirm}
+              className="min-h-11 text-sm text-critical"
+            >
+              {deleteLabel}
+            </BareButton>
+          </div>
+        ) : (
+          // A phone signs out from its menu; a desktop page has no menu, so its sign-out is here.
           <>
+            {saveButton}
             <GroupedList>
-              <GroupedListRow asChild className="gap-3">
-                <label htmlFor="career-settings-account-name">
-                  <span className="shrink-0">{accountNameLabel}</span>
-                  <input
-                    id="career-settings-account-name"
-                    aria-label={accountNameLabel}
-                    autoComplete="name"
-                    value={draftName}
-                    onChange={handleNameChange}
-                    className="min-w-0 flex-1 bg-transparent text-right text-base text-neutral-muted outline-none focus:text-neutral-primary focus-visible:underline"
-                  />
-                </label>
-              </GroupedListRow>
-              <GroupedListRow asChild className="gap-3">
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => setEmailChangeModalOpen(true)}
-                >
-                  <span className="shrink-0">{accountEmailLabel}</span>
-                  <span className="min-w-0 flex-1 truncate text-right text-neutral-muted">
-                    {savedProfile.email}
-                  </span>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-neutral-soft"
-                  />
+              <GroupedListRow asChild>
+                <button type="button" onClick={handleLogout}>
+                  {logoutLabel}
                 </button>
               </GroupedListRow>
-              <CareerLanguageSetting grouped />
-              <CareerCrmBroadcastSetting grouped />
-            </GroupedList>
-            {saveFeedback}
-            {isMobile ? (
-              <div className="flex flex-col items-start px-5">
-                <BareButton
-                  type="button"
-                  onClick={handleOpenDeleteConfirm}
-                  className="min-h-11 text-sm text-critical"
-                >
+              <GroupedListRow asChild className="text-critical">
+                <button type="button" onClick={handleOpenDeleteConfirm}>
                   {deleteLabel}
-                </BareButton>
-              </div>
-            ) : (
-              // A phone signs out from its menu; a desktop page has no menu, so its sign-out is here.
-              <>
-                {saveButton}
-                <GroupedList>
-                  <GroupedListRow asChild>
-                    <button type="button" onClick={handleLogout}>
-                      {logoutLabel}
-                    </button>
-                  </GroupedListRow>
-                  <GroupedListRow asChild className="text-critical">
-                    <button type="button" onClick={handleOpenDeleteConfirm}>
-                      {deleteLabel}
-                    </button>
-                  </GroupedListRow>
-                </GroupedList>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <SettingsGroup title={t("career.settings.group.profile", "프로필")}>
-            <SettingRow
-              title={accountNameLabel}
-              action={
-                <input
-                  id="career-settings-account-name"
-                  aria-label={accountNameLabel}
-                  type="text"
-                  value={draftName}
-                  onChange={handleNameChange}
-                  className="h-9 w-full rounded-control border border-stroke bg-control bg-control-image px-3 text-[13px] text-neutral-primary outline-none transition-colors placeholder:text-neutral-placeholder focus:border-stroke-focus focus:ring-2 focus:ring-focus-ring"
-                  autoComplete="name"
-                />
-              }
-            />
-
-            <SettingRow
-              title={accountEmailLabel}
-              action={
-                <input
-                  id="career-settings-account-email"
-                  aria-label={accountEmailLabel}
-                  aria-haspopup="dialog"
-                  type="email"
-                  readOnly
-                  value={savedProfile.email}
-                  onClick={() => setEmailChangeModalOpen(true)}
-                  className="h-9 w-full cursor-pointer rounded-control border border-stroke bg-control bg-control-image px-3 text-[13px] text-neutral-primary outline-none transition-colors placeholder:text-neutral-placeholder hover:border-neutral-400 focus:border-stroke-focus focus:ring-2 focus:ring-focus-ring"
-                  autoComplete="email"
-                />
-              }
-            />
-
-            </SettingsGroup>
-            {saveFeedback}
-            <SettingsGroup title={t("career.settings.group.preferences", "언어와 메일")}>
-              <CareerLanguageSetting />
-              <CareerCrmBroadcastSetting />
-            </SettingsGroup>
-
-            <SettingsGroup>
-            <SettingRow
-              title={logoutLabel}
-              action={
-                <div className="flex sm:justify-end">
-                  <MuteButton
-                    type="button"
-                    onClick={handleLogout}
-                    className="gap-2 text-sm"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    {logoutLabel}
-                  </MuteButton>
-                </div>
-              }
-            />
-
-            <SettingRow
-              title={deleteLabel}
-              desc={t(
-                "career.settings.career_settings_modal.0858bd9",
-                "탈퇴하면 계정과 커리어 프로필, 이력서, 대화/추천 데이터가 삭제됩니다. 다시 되돌릴 수 없습니다."
-              )}
-              variant="critical"
-              action={
-                <div className="flex sm:justify-end">
-                  <MuteButton
-                    type="button"
-                    variant="warn"
-                    onClick={handleOpenDeleteConfirm}
-                    className="gap-2 text-sm font-medium"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    {deleteLabel}
-                  </MuteButton>
-                </div>
-              }
-            />
-            </SettingsGroup>
+                </button>
+              </GroupedListRow>
+            </GroupedList>
           </>
         )}
       </form>
 
-      {grouped && !isMobile
-        ? null
-        : isMobile && saveButton && portalContainer
+      {/* On a phone the button sits over the bottom of the screen; a desktop page has it under the fields. */}
+      {isMobile && saveButton
+        ? portalContainer
           ? createPortal(saveButton, portalContainer)
-          : saveButton}
+          : saveButton
+        : null}
 
       <AccountDeleteConfirmDialog
         detail={deleteReasonDetail}
@@ -1267,127 +1139,3 @@ export const CareerMePanel = ({
     </div>
   );
 };
-
-const CareerSettingsModal = ({
-  initialTab,
-  open,
-  onClose,
-}: {
-  initialTab?: CareerSettingsTab | null;
-  open: boolean;
-  onClose: () => void;
-}) => {
-  const t = useCareerT();
-  const logCareerEvent = useCareerLogEvent();
-  const { account, onLogout, onUpdateAccountProfile, user } =
-    useCareerSettingsAccount();
-  const settingsTabs = getSettingsTabs(t);
-  // The window opens outside the workspace, so it reads the theme the way the workspace does.
-  const dots = useResolveCareerDotsSkin(user);
-  const [activeTab, setActiveTab] = useState<CareerSettingsTab>("profile");
-
-  const handleClose = useCallback(() => {
-    logCareerEvent("click_settings_close");
-    onClose();
-    setActiveTab("profile");
-  }, [logCareerEvent, onClose]);
-
-  useEffect(() => {
-    if (!open || user) return;
-    onClose();
-  }, [onClose, open, user]);
-
-  useEffect(() => {
-    if (!open || !initialTab) return;
-    const timer = window.setTimeout(() => setActiveTab(initialTab), 0);
-    return () => window.clearTimeout(timer);
-  }, [initialTab, open]);
-
-  const renderTabPanel = (tab: CareerSettingsTab) => {
-    const title =
-      settingsTabs.find((settingsTab) => settingsTab.key === tab)?.label ?? "";
-
-    return (
-      <SettingsTabPanel title={title}>
-        {renderSection(tab, account, onLogout, onUpdateAccountProfile)}
-      </SettingsTabPanel>
-    );
-  };
-
-  if (!open) return null;
-
-  return (
-    <TalentCareerModal
-      open={open}
-      onClose={handleClose}
-      ariaLabel={"커리어 설정"}
-      overlayClassName="items-start pt-14"
-      panelClassName={
-        dots
-          ? "max-w-none h-[min(600px,85svh)] px-0 w-[min(780px,92vw)]"
-          : "max-w-none h-[80svh] max-h-[860px] px-0 w-[min(1040px,90vw)]"
-      }
-      bodyClassName="h-full rounded-[inherit] p-0"
-      closeButtonAriaLabel={t("career.common.career.16x7oad", "설정 닫기")}
-    >
-      <section className="h-full">
-        <div
-          className={cn(
-            "grid h-full",
-            dots
-              ? "grid-cols-[208px_minmax(0,1fr)]"
-              : "grid-cols-[260px_minmax(0,1fr)]"
-          )}
-        >
-          <aside className="border-r border-neutral-1000-a05 bg-bg-basement p-2">
-            {dots ? (
-              <p className="career-settings-nav-title">
-                {t("career.common.career.1338q8i", "설정")}
-              </p>
-            ) : null}
-            <nav className={cn("space-y-1", !dots && "mt-2")}>
-              <MuteButton
-                type="button"
-                variant="transparent"
-                onClick={handleClose}
-                className="career-settings-back gap-1 text-[13px]"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                {t("career.settings.career_settings_modal.0poe6eq", "뒤로")}
-              </MuteButton>
-              {settingsTabs.map((tab) => {
-                const isActive = tab.key === activeTab;
-                return (
-                  <BareButton
-                    key={tab.key}
-                    type="button"
-                    onClick={() => {
-                      logCareerEvent(`click_settings_tab_${tab.key}`);
-                      setActiveTab(tab.key);
-                    }}
-                    className={[
-                      "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-sm transition-colors",
-                      isActive
-                        ? "bg-interaction-selected text-neutral-primary shadow-(--shadow-tab-selected)"
-                        : "text-neutral-primary hover:bg-bg-weak",
-                    ].join(" ")}
-                  >
-                    <tab.Icon className="h-4 w-4" />
-                    <span className="min-w-0 flex-1">{tab.label}</span>
-
-                  </BareButton>
-                );
-              })}
-            </nav>
-          </aside>
-
-          <div className="h-full overflow-y-auto bg-bg-floating">
-            {renderTabPanel(activeTab)}
-          </div>
-        </div>
-      </section>
-    </TalentCareerModal>
-  );
-};
-
-export default React.memo(CareerSettingsModal);

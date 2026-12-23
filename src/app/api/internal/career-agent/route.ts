@@ -12,6 +12,7 @@ import { admitUnseenCareerReplies } from "@/lib/career/background/unseenReply";
 import { admitUnansweredCareerForms } from "@/lib/career/background/unansweredForm";
 import { startPendingGmailReviews } from "@/lib/career/background/gmailReview";
 import { recoverCareerCompletionEmails } from "@/lib/career/background/replyCompletionEmail";
+import { tickConnections } from "@/lib/career/harper/connectionWakes";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -51,6 +52,11 @@ export async function POST(request: NextRequest) {
           console.warn("[career-agent] completion email scan deferred", String(error?.message ?? error));
           return { due: 0, deferred: 0, error: "deferred" };
         }),
+        // Requests between people (src/lib/connections): nothing where connections are not available.
+        connections: () => tickConnections(admin).catch((error) => {
+          console.warn("[career-agent] connections scan deferred", String(error?.message ?? error));
+          return { scanned: false, released: 0, connected: 0, quiet: 0, meetings: 0, error: "deferred" };
+        }),
       };
       const results = await Promise.allSettled(Object.entries(scans).map(async ([name, scan]) => {
         const startedAt = Date.now();
@@ -62,10 +68,10 @@ export async function POST(request: NextRequest) {
       }));
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
-      const [work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails] = results.map((result) =>
+      const [work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails, connections] = results.map((result) =>
         result.status === "fulfilled" ? result.value : undefined
       );
-      return NextResponse.json({ work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails });
+      return NextResponse.json({ work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails, connections });
     }
     if (["evaluation_complete", "external_follow_evaluation", "external_evaluation_ready"].includes(body.action)) {
       const { data: run, error } = await (admin.from as any)("opportunity_discovery_run").select("*").eq("id", body.discoveryRunId).single();

@@ -87,7 +87,7 @@ function QuoteLine({
 /** Who or what is quoted, in the line's ink. */
 const QUOTED = "font-dots-medium text-dots-ink";
 
-/** Theme B, in the person's sent bubble: the message it replies to, as who wrote it and one line of it. */
+/** In the person's sent bubble: the message it replies to, as who wrote it and one line of it. */
 export function CareerMessageReplyQuote({
   replyTo,
 }: {
@@ -106,7 +106,7 @@ export function CareerMessageReplyQuote({
 }
 
 /**
- * Theme B, in the person's sent bubble: the opportunity the message was written about (질문하기), which the text
+ * In the person's sent bubble: the opportunity the message was written about (질문하기), which the text
  * itself does not name. A Role or company opens its page; a public /jobs posting has no page here.
  */
 export function CareerMessageAboutOpportunity({

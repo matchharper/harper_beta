@@ -67,7 +67,7 @@ export function DotsListItem({
   return (
     <motion.li
       // It clips while its height opens or closes; the clip reaches 16px past the content on each side, so a hover fill
-      // that rounds out past the text's edge (the ⋯ button) is not cut. `!`: theme A zeroes the margin of opportunity
+      // that rounds out past the text's edge (the ⋯ button) is not cut. `!`: career-floating-sky.css zeroes the margin of opportunity
       // rows in the right column (career-floating-sky.css, outside Tailwind's layer).
       className={cn("!-mx-4 overflow-hidden px-4", className)}
       data-opportunity-id={opportunityId}

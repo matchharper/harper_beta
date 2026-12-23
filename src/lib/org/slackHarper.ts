@@ -80,6 +80,9 @@ type OAuthState = {
   workspaceId: string;
 };
 
+/** A Career room's install (src/lib/connections/roomSlack.ts): signed the same way, with the room in place of the workspace. */
+type RoomOAuthState = Omit<OAuthState, "workspaceId"> & { roomId: string };
+
 type SlackApiResult = {
   app_id?: string;
   access_token?: string;
@@ -216,7 +219,7 @@ function returnTo(value: unknown, workspaceId: string) {
   }
 }
 
-function encodeState(state: OAuthState) {
+function encodeState(state: OAuthState | RoomOAuthState) {
   const payload = Buffer.from(JSON.stringify(state)).toString("base64url");
   const signature = createHmac("sha256", clientSecret())
     .update(payload)
@@ -247,6 +250,68 @@ function decodeState(value: string) {
   return { ...parsed, returnTo: returnTo(parsed.returnTo, parsed.workspaceId) };
 }
 
+/** Where a room's install returns to: a page of the rooms, never another site. */
+function roomReturnTo(value: unknown) {
+  const fallback = "/career/rooms";
+  try {
+    const url = new URL(text(value) || fallback, "https://harper.local");
+    if (
+      url.origin !== "https://harper.local" ||
+      !(url.pathname === fallback || url.pathname.startsWith(`${fallback}/`))
+    )
+      return fallback;
+    url.searchParams.delete("slack");
+    url.searchParams.delete("slackMessage");
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * The state of a room's install, or null for any other state (a workspace's, one we did not sign), which the
+ * workspace path then reads as before. `expired`: ours, and too old to use.
+ */
+export function readHarperSlackRoomState(value: string) {
+  const [payload, signature] = text(value).split(".");
+  if (!payload || !signature) return null;
+  let expected: Buffer;
+  try {
+    expected = createHmac("sha256", clientSecret()).update(payload).digest();
+  } catch {
+    return null;
+  }
+  const actual = Buffer.from(signature, "base64url");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+    return null;
+  let parsed: Partial<RoomOAuthState>;
+  try {
+    parsed = JSON.parse(Buffer.from(payload, "base64url").toString());
+  } catch {
+    return null;
+  }
+  const roomId = text(parsed.roomId);
+  const userId = text(parsed.userId);
+  if (!roomId || !userId) return null;
+  return {
+    expired:
+      !Number.isFinite(parsed.issuedAt) ||
+      Date.now() - Number(parsed.issuedAt) > STATE_TTL_MS,
+    returnTo: roomReturnTo(parsed.returnTo),
+    roomId,
+    userId,
+  };
+}
+
+/** Whether this server has the Slack app's credentials at all. */
+export function harperSlackAppConfigured() {
+  return Boolean(
+    text(process.env.SLACK_HARPER_APP_CLIENT_ID) &&
+      text(process.env.SLACK_HARPER_APP_CLIENT_SECRET) &&
+      text(process.env.SLACK_HARPER_APP_APP_ID)
+  );
+}
+
 function cryptKey() {
   return createHash("sha256")
     .update(
@@ -265,6 +330,10 @@ function encryptToken(token: string) {
   return `v1:${iv.toString("base64url")}:${cipher
     .getAuthTag()
     .toString("base64url")}:${ciphertext.toString("base64url")}`;
+}
+
+export function encryptHarperSlackToken(token: string) {
+  return encryptToken(token);
 }
 
 export function decryptHarperSlackToken(value: string) {
@@ -524,17 +593,38 @@ export async function createHarperSlackAuthorizeUrl(args: {
   return url.toString();
 }
 
+/** The same install page for a Career room. Who may link the room is the caller's to check. */
+export function createHarperSlackRoomAuthorizeUrl(args: {
+  origin: string;
+  returnTo?: string | null;
+  roomId: string;
+  userId: string;
+}) {
+  const url = new URL("https://slack.com/oauth/v2/authorize");
+  url.searchParams.set("client_id", clientId());
+  url.searchParams.set("redirect_uri", redirectUri(args.origin));
+  url.searchParams.set("scope", BOT_SCOPES);
+  url.searchParams.set(
+    "state",
+    encodeState({
+      issuedAt: Date.now(),
+      returnTo: roomReturnTo(args.returnTo),
+      roomId: text(args.roomId),
+      userId: text(args.userId),
+    })
+  );
+  return url.toString();
+}
+
 export function readHarperSlackStateReturnTo(value: string) {
   return decodeState(value).returnTo;
 }
 
-export async function completeHarperSlackOAuth(args: {
+/** Trades the code Slack sent back for the bot's token: the same for a workspace's install and a Career room's. */
+export async function exchangeHarperSlackOAuthCode(args: {
   code: string;
   origin: string;
-  state: string;
 }) {
-  const state = decodeState(args.state);
-  await assertWorkspaceAvailable({ admin: getSupabaseAdmin(), workspaceId: state.workspaceId });
   const response = await fetch("https://slack.com/api/oauth.v2.access", {
     body: new URLSearchParams({
       client_id: clientId(),
@@ -559,6 +649,25 @@ export async function completeHarperSlackOAuth(args: {
   const configuredAppId = appId();
   if (payload.app_id && payload.app_id !== configuredAppId)
     throw new HarperSlackError(409, "다른 Slack App의 OAuth 응답입니다.");
+  return {
+    appId: configuredAppId,
+    botUserId,
+    scopes: text(payload.scope).split(",").filter(Boolean),
+    teamId,
+    teamName: text(payload.team?.name) || null,
+    token,
+  };
+}
+
+export async function completeHarperSlackOAuth(args: {
+  code: string;
+  origin: string;
+  state: string;
+}) {
+  const state = decodeState(args.state);
+  await assertWorkspaceAvailable({ admin: getSupabaseAdmin(), workspaceId: state.workspaceId });
+  const { appId: configuredAppId, botUserId, scopes, teamId, teamName, token } =
+    await exchangeHarperSlackOAuthCode(args);
   const admin = getSupabaseAdmin();
   const now = new Date().toISOString();
   const { error } = await (
@@ -569,11 +678,11 @@ export async function completeHarperSlackOAuth(args: {
       company_workspace_id: state.workspaceId,
       installed_at: now,
       installed_by_user_id: state.userId,
-      scopes: text(payload.scope).split(",").filter(Boolean),
+      scopes,
       slack_app_id: configuredAppId,
       slack_bot_user_id: botUserId,
       slack_team_id: teamId,
-      slack_team_name: text(payload.team?.name) || null,
+      slack_team_name: teamName,
       status: "active",
       updated_at: now,
     },
@@ -582,7 +691,7 @@ export async function completeHarperSlackOAuth(args: {
   if (error) throw error;
 
   await recordOrgAction({ admin, actorUserId: state.userId, type: "org_slack_connected",
-    metadata: { workspaceId: state.workspaceId, resourceId: teamId, targetLabel: text(payload.team?.name) || teamId } });
+    metadata: { workspaceId: state.workspaceId, resourceId: teamId, targetLabel: teamName || teamId } });
   const { error: channelCleanupError } = await (
     admin.from("company_slack_channels" as any) as any
   )

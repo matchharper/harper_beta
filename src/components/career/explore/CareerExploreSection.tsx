@@ -14,6 +14,7 @@ import { useGmailIntegration } from "@/hooks/career/useGmailIntegration";
 import { EXPLORE_PINNED_CARD_ID, exploreHomeCards, type ExploreShownCard } from "@/lib/career/explore/home";
 import type { ExploreCategory, ExploreSurface } from "@/lib/career/explore/types";
 import { cn } from "@/lib/utils";
+import { openGoogleAuthorization } from "@/lib/harperApp";
 import { useCareerT } from "@/i18n/useCareerT";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import {
@@ -110,7 +111,7 @@ export function useExploreActions(onOpenChat: () => void) {
       else if (card.screen === "calendar")
         // Google returns to the profile's 링크·연결 section, where the existing calendar row saves the connection.
         void calendar.connect.mutateAsync()
-          .then(result => { if (result.status === "redirect") window.location.assign(result.authorizeUrl); })
+          .then(result => { if (result.status === "redirect") openGoogleAuthorization(result.authorizeUrl); })
           .catch(() => setError({ cardId: card.id, message: t("career.explore.calendar_failed", "캘린더 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.") }));
       else if (card.screen === "evaluated") void router.push("/career/history?reviewed=roles");
       else if (card.screen === "more_opportunities") {
@@ -231,8 +232,8 @@ function ExploreRow({
         <button type="button" aria-expanded={expanded} className="flex w-full items-start gap-3 text-left">
           <ExploreCardIcon emoji={card.icon} size={28} started={started} />
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold leading-snug tracking-[-0.3px] text-neutral-primary">{card.title}</span>
-            <span className={cn("mt-1 block text-[14px] leading-[1.5] text-neutral-muted", !expanded && "line-clamp-3")}>
+            <span className="block text-[15px] font-semibold leading-[21px] text-neutral-primary">{card.title}</span>
+            <span className={cn("mt-1 block text-[14px] leading-[21px] text-neutral-muted", !expanded && "line-clamp-3")}>
               {card.description}
             </span>
           </span>
@@ -344,7 +345,7 @@ function ExploreSheet({
         <div className="pb-2">
           <div className="flex items-center gap-3">
             <ExploreCardIcon emoji={card.icon} size={32} started={card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false)} />
-            <p className="text-[17px] font-semibold leading-snug tracking-[-0.3px]">{card.title}</p>
+            <p className="text-[17px] font-semibold leading-snug">{card.title}</p>
           </div>
           <p className="mt-3 text-[14px] leading-[1.55] text-neutral-muted">{card.description}</p>
           {card.steps.length > 0 && <div className="my-5 h-px bg-neutral-1000-a05" />}
@@ -428,7 +429,7 @@ export function CareerExploreSection({ onOpenChat }: { onOpenChat: () => void })
           <button
             type="button"
             onClick={() => navigation.navigate("explore")}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-[14px] text-action transition-colors hover:text-action-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-[14px] text-dots-link transition-colors hover:text-dots-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dots-focus"
           >
             {t("career.explore.see_all", "전체 보기")}
             <ChevronRight aria-hidden className="size-4" />

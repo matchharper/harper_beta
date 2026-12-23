@@ -57,6 +57,14 @@ test("collections have one unambiguous scope and validated, deduplicated identif
 });
 
 
+test("the text of a request is named by its folder and nothing else", () => {
+  for (const request of ["requests/weekend-ml", "requests/weekend-ml/", "/requests/weekend-ml/SHARE.md"])
+    assert.deepEqual(readCareerInlineUiReference({ type: "share", request }), { type: "share", request: "requests/weekend-ml/" });
+  assert.deepEqual(readCareerInlineUiReference({ type: "share", request: "rooms/결제팀/requests/백엔드/" }), { type: "share", request: "rooms/결제팀/requests/백엔드/" });
+  for (const request of ["", "requests/", "requests/a/REQUEST.md", "people/x/MATCHING.md", "requests/../x/y", 3])
+    assert.equal(readCareerInlineUiReference({ type: "share", request }), null);
+});
+
 test("workspace references retain valid owned-reader scopes and reject malformed role identifiers", () => {
   for (const type of ["meetings", "automations", "actions"] as const) {
     const reference = { type };

@@ -21,6 +21,13 @@ export async function careerAccount(emails: string[]) {
   return rows[0]?.id ?? null;
 }
 
+// Whether this member's own Harper brings them other people's requests (src/lib/connections/store.ts onPath). Such a person
+// hears of an opening there; every other member is written to by mail.
+export async function ownHarper(talentId: string) {
+  const rows = await readPeopleData((q) => q("select 1 from public.harper_files where path = $1", [`on/${talentId}`])).catch(() => []);
+  return rows.length > 0;
+}
+
 // A "stop writing to me" given to any Harper service counts for this one too: the mail comes
 // from the same sender. On Career that is the paused or cancelled default periodic run, the one
 // switch for Harper writing first (12/17; src/lib/career/schedules/server.ts periodicContactOffSql).

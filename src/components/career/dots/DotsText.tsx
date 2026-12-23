@@ -3,8 +3,8 @@ import { Slot } from "@radix-ui/react-slot";
 import { cn } from "@/lib/utils";
 
 /**
- * Theme B's text, by role (`variant`). A role is a size with its line height (career-dots-tailwind.css `--text-dots-*`), one of
- * the two weights and an ink, so every page title, row name or meta line in theme B reads the same. Places add
+ * /career's text, by role (`variant`). A role is a size with its line height (career-dots-tailwind.css `--text-dots-*`), a
+ * weight and an ink, so every page title, row name or meta line reads the same. Places add
  * only where the text sits (margins, truncation, alignment); a look no role has is a new role here, not a class at
  * the call site. `dotsText` is the class string, for an element that cannot be DotsText (a button, a link, a
  * Radix part).
@@ -19,7 +19,9 @@ export const DOTS_TEXT = {
   /** An item's name where it is the item (a card's title). */
   title: "text-dots-title font-dots-medium tracking-[-0.1px] text-dots-ink",
   /** A smaller title: a group, a sheet, a dialog. */
-  subtitle: "text-dots-subtitle font-dots-medium text-dots-ink",
+  subtitle: "text-dots-subtitle font-dots-medium tracking-[-0.3px] text-dots-ink",
+  /** The name of a list of items: smaller than the items' own titles, so heavier. */
+  "list-heading": "text-dots-body font-semibold text-dots-ink",
   /** A row's name, a button-sized label. */
   item: "text-dots-body font-dots-medium text-dots-ink",
   /** Reading text: a message, a paragraph. */
@@ -56,7 +58,7 @@ export type DotsTextProps = React.HTMLAttributes<HTMLElement> & {
   asChild?: boolean;
 };
 
-/** Text in theme B by role. */
+/** Text by role. */
 export const DotsText = React.forwardRef<HTMLElement, DotsTextProps>(
   ({ variant, as = "span", asChild = false, className, ...props }, ref) => {
     const Comp = (asChild ? Slot : as) as React.ElementType;

@@ -93,12 +93,17 @@ export async function searchWorkspace(scope: WorkspaceScope, input: { query: str
     query, path: path || undefined, since: input.since, company: input.company, limit,
     ...(company ? { companyWorkspaceId: company.id, companyName: company.name } : {}),
   };
-  const adapters = (path ? adaptersUnder(path) : WORKSPACE_ADAPTERS.filter(adapter => !NAMED_ONLY.has(adapter.prefix)))
+  const named = path ? adaptersUnder(path) : WORKSPACE_ADAPTERS.filter(adapter => !NAMED_ONLY.has(adapter.prefix));
+  const adapters = named
     .concat(company && !path ? WORKSPACE_ADAPTERS.filter(adapter => adapter.prefix === "shared/companies/") : [])
     .filter(adapter => adapter.search);
+  // A place that was named and holds nothing to search (skills/, docs/) is said to be unsearched. Answered with
+  // "no matches", a search for a tool's name in skills/ read as "no guidance exists": one email reply searched it
+  // fifty times and never read the skill that was listed (a world run, 2026-12-23).
+  const unsearched = path ? named.filter(adapter => !adapter.search).map(adapter => `${adapter.prefix} (its files are read, not searched: read ${adapter.prefix} lists them)`) : [];
   // With a company named, only files about that company match.
   const companyScoped = company ? adapters.filter(adapter => ["companies/", "records/recommendations/", "records/applications/", "records/messages/", "shared/companies/", "goals/", "notes/"].includes(adapter.prefix)) : adapters;
-  const failed: string[] = [];
+  const failed: string[] = [...unsearched];
   const memoryInScope = !path || ["USER.md", "companies", "companies/"].some(prefix => path === prefix || path.startsWith("companies/"));
   // Meaning is looked up while the files are searched for words; neither reads the other's result.
   const [lexical, semantic] = await Promise.all([
@@ -126,7 +131,9 @@ export async function searchWorkspace(scope: WorkspaceScope, input: { query: str
   const ranked = [...merged.values()].map(hit => ({ hit, rank: decay(hit, now) })).sort((a, b) => b.rank - a.rank).map(entry => entry.hit);
   const shown = ranked.slice(0, limit);
   const { words } = queryTerms(query);
-  const head = !ranked.length
+  const head = !ranked.length && unsearched.length && !companyScoped.length
+    ? `search "${query}" in ${path}: nothing was searched.`
+    : !ranked.length
     ? `search "${query}"${path ? ` in ${path}` : ""}: no matches${words.length > 1 ? " for these words or their meaning" : ""}.`
     : ranked.length > shown.length
       ? `search "${query}"${path ? ` in ${path}` : ""} · ${formatCount(ranked.length)} hits · best ${shown.length} shown`

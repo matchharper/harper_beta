@@ -1,6 +1,6 @@
-/* Career theme B (dev controls), 자료: the library, a document's page and the resume outline.
+/* /career's design, 자료: the library, a document's page and the resume outline.
    Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
-   or to career-dots-* classes that only theme B renders. */
+   or to career-dots-* classes that only /career renders. */
 
 /* 자료 in the desktop panel: its cards read better in a wider column than the 760px reading width, so on that page the
    panel's page width is 1040px, for the page's large name as well as the library, and their left edges line up. The

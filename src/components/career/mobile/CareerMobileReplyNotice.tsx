@@ -39,13 +39,10 @@ const latestReplyText = (messages: CareerMessage[]) => {
  */
 export default function CareerMobileReplyNotice({
   chatOpen,
-  aboveComposer,
   onOpenChat,
 }: {
   /** The chat page is what the person is looking at. */
   chatOpen: boolean;
-  /** The home page keeps the composer at the bottom; sit right above it. */
-  aboveComposer: boolean;
   onOpenChat: () => void;
 }) {
   const t = useCareerT();
@@ -95,7 +92,7 @@ export default function CareerMobileReplyNotice({
       ? previewDismissedPath !== router.asPath
       : isOnboardingDone && notice.hasUnread);
 
-  const composerHeight = useComposerHeight(visible && aboveComposer);
+  const composerHeight = useComposerHeight(visible);
   const dragged = useRef(false);
   const fallback = t(
     "career.common.career_mobile_chat_launcher.0q9yygi",
@@ -117,11 +114,11 @@ export default function CareerMobileReplyNotice({
         <motion.div
           key="career-mobile-reply-notice"
           data-career-reply-notice
-          data-career-workspace-swipe-ignore
           className="fixed inset-x-3 z-50"
           style={
             {
-              "--career-reply-notice-base": aboveComposer
+              // Every page keeps the composer at the bottom; the notice sits right above it.
+              "--career-reply-notice-base": composerHeight
                 ? `${composerHeight}px`
                 : "max(0.75rem, env(safe-area-inset-bottom))",
             } as React.CSSProperties
@@ -212,7 +209,7 @@ function ReplyNoticeCard({
   );
 }
 
-/** Height of the mobile composer overlay, which stays at the bottom of home. */
+/** Height of the mobile composer, which stays at the bottom of every page but a room. */
 function useComposerHeight(active: boolean) {
   const [height, setHeight] = useState(0);
   useEffect(() => {

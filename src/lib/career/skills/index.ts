@@ -5,6 +5,7 @@
  */
 export {
   SKILL_NAMES,
+  CONNECTION_SKILL_NAMES,
   HIDDEN_SKILL_NAMES,
   findSkill,
   isSkillName,

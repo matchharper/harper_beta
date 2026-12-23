@@ -192,3 +192,14 @@ test("web answer options keep their link in the plain-text part", () => {
   );
   assert.match(email.text, /• 첫째: https:\/\/matchharper\.com\/career\/email-choice\?c=/);
 });
+
+test("a tilde between two numbers stays a range in both parts, and two tildes still strike through", () => {
+  // remark-gfm reads one tilde as strikethrough unless told otherwise. Two ranges in one paragraph then lost their
+  // tildes: "30분~1시간 커피챗 5~10만 원선" reached the reader as "30분1시간 커피챗 510만 원선", a fee of 5.1
+  // million won (a world run, 2026-12-23). The chat already renders with singleTilde off (ui/rich-text.tsx).
+  const email = renderReplyEmail("30분~1시간 커피챗이고 사례비는 5~10만 원선이에요. 연봉은 8,000만~1억 원이에요.\n\n~~지난 안내~~");
+  assert.match(email.text, /30분~1시간 커피챗이고 사례비는 5~10만 원선이에요\. 연봉은 8,000만~1억 원이에요\./);
+  assert.match(email.html, /30분~1시간 커피챗이고 사례비는 5~10만 원선이에요/);
+  assert.doesNotMatch(email.html.split("지난 안내")[0], /<del>[^<]*커피챗/);
+  assert.match(email.html, /<del>지난 안내<\/del>/);
+});

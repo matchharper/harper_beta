@@ -11,9 +11,14 @@ import { ChatComposerFrame } from "@/components/chat/ChatComposer";
 import { MuteButton } from "@/components/ui/button";
 import { ArrowUp } from "lucide-react";
 import type { CareerForm } from "@/lib/career/forms/schema";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
+import "@/styles/career-dots.css";
+import "@/styles/career-dots-opportunities.css";
+import "@/styles/career-dots-documents.css";
 
 /** Isolated renderer fixture. Every API call is intercepted, including analytics. */
 export default function Preview() {
+  useCareerDotsRootSkin(true);
   const [client] = useState(() => new QueryClient());
   const [ready, setReady] = useState(false);
   const [text, setText] = useState("");

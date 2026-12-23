@@ -80,6 +80,7 @@ const SOURCE_TEXT: Record<string, string> = { gmail: "from mail, unconfirmed", w
 
 /** The source a run without the person (background: the nightly review, the periodic run) adds to the rows it writes. */
 const UNATTENDED_SOURCE = "unattended";
+const unattended = (scope: WorkspaceScope) => scope.runKind === "background" && !scope.theirWord;
 
 /**
  * Written by Harper while the person was away, and not said again since in conversation. It stays in
@@ -244,7 +245,7 @@ function contextChanges(args: {
 async function markRowSources(scope: WorkspaceScope, refs: number[]) {
   const sources: TalentContextSourceRef[] = scope.provenance.externalRead
     ? (scope.provenance.sourceRefs.length ? scope.provenance.sourceRefs : [{ type: "web" }])
-    : scope.runKind === "background" ? [{ type: UNATTENDED_SOURCE }] : [];
+    : unattended(scope) ? [{ type: UNATTENDED_SOURCE }] : [];
   if (!sources.length || !refs.length) return;
   const { data, error } = await db(scope.admin, "talent_contexts").select("id,ref,revision,source_refs")
     .eq("talent_id", scope.userId).in("ref", refs).is("deleted_at", null);
@@ -335,7 +336,7 @@ export const userAdapter: WorkspaceAdapter = {
     const current = renderRowFile(model).text;
     const text = applyTextEdits(current, edits, path);
     refuseOversizeWrite("USER.md", CORE_BUDGET.user, current, text);
-    const plan = contextChanges({ items, text, path, preamble: model.preamble, sections: model.sections, unattended: scope.runKind === "background", own: scope.provenance.writtenRefs });
+    const plan = contextChanges({ items, text, path, preamble: model.preamble, sections: model.sections, unattended: unattended(scope), own: scope.provenance.writtenRefs });
     const summary = await applyContextChanges(scope, { path, ...plan, options });
     const after = await userAdapter.read(scope, path);
     return { path, revision: after.revision, summary };
@@ -494,7 +495,7 @@ export const companiesAdapter: WorkspaceAdapter = {
   async edit(scope, path, edits, options) {
     const { record, model, items, file } = await companyFile(scope, path);
     const text = applyTextEdits(file.text, edits, file.path);
-    const plan = contextChanges({ items, text, path: file.path, preamble: model.preamble, sections: model.sections, company: record.id, unattended: scope.runKind === "background", own: scope.provenance.writtenRefs });
+    const plan = contextChanges({ items, text, path: file.path, preamble: model.preamble, sections: model.sections, company: record.id, unattended: unattended(scope), own: scope.provenance.writtenRefs });
     const summary = await applyContextChanges(scope, { path: file.path, ...plan, options });
     const after = await companiesAdapter.read(scope, file.path);
     return { path: file.path, revision: after.revision, summary };

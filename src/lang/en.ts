@@ -1384,7 +1384,7 @@ export const en = {
     "career.common.opportunity_type_meta.1i6mw5l": "The company or conditions don't meet the criteria.",
     "career.common.opportunity_type_meta.1l3r1qb": "(Optional) Add any notes you'd like to share.",
     "career.common.opportunity_type_meta.1llzatw": "This isn't your preferred domain, company, or service type.",
-    "career.common.opportunity_type_meta.1n5sz4w": "Request intro",
+    "career.common.opportunity_type_meta.1n5sz4w": "Get introduced",
     "career.common.opportunity_type_meta.1q2m2s8": "I'll pass this on to the company without any pressure on you. If you can, please tell me why you're declining. I'll use that to help you get better opportunities next time. If there's anything you'd like the company to hear, add it here too. I'll pass on only that part.",
     "career.common.opportunity_type_meta.1q9hdqb": "Harper can introduce you to this company directly. If you share why you're passing, Harper can use that feedback when finding future opportunities.",
     "career.common.opportunity_type_meta.1qbevng": "Teams interested in you",

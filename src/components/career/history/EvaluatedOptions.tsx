@@ -1,15 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronRight, CornerDownRight } from "lucide-react";
+import { CornerDownRight } from "lucide-react";
 import { Bookmark } from "@/components/animate-ui/icons/hugeicons/bookmark";
 import { FilterHorizontal } from "@/components/animate-ui/icons/hugeicons/filter-horizontal";
 import { showToast } from "@/components/toast/toast";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Skeleton } from "@/components/ui/skeleton";
-import { TabBoxes } from "@/components/ui/tab-boxes";
 import { DotsChip, DotsSearchField } from "../dots/CareerDotsControls";
-import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
 import {
   Table,
   TableBody,
@@ -81,43 +78,6 @@ export function useEvaluatedOptions(userId: string | null | undefined) {
       return response.json();
     },
   });
-}
-
-/** The large button under the opportunities Harper found; it opens the page below. */
-export default function EvaluatedOptionsButton({
-  userId,
-  onOpen,
-}: {
-  userId: string | null | undefined;
-  onOpen: () => void;
-}) {
-  const t = useCareerT();
-  const logCareerEvent = useCareerLogEvent();
-  const query = useEvaluatedOptions(userId);
-  const total = (query.data?.roles.length ?? 0) + (query.data?.companies.length ?? 0);
-  if (!userId || (query.isSuccess && total === 0)) return null;
-  return (
-    <MuteButton
-      variant="neutral"
-      size="lg"
-      className="w-full justify-between"
-      disabled={query.isPending}
-      onClick={() => {
-        logCareerEvent("click_reviewed_open");
-        onOpen();
-      }}
-    >
-      <span>{t("career.history.evaluated.open", "Harper가 검토한 기회 전체 보기")}</span>
-      <span className="flex items-center gap-1 text-neutral-muted">
-        {query.isPending ? (
-          <Skeleton className="h-4 w-8" />
-        ) : (
-          <span className="tabular-nums">{total.toLocaleString()}</span>
-        )}
-        <ChevronRight aria-hidden className="size-4" />
-      </span>
-    </MuteButton>
-  );
 }
 
 /** A host that no longer serves the image shows the blank mark, not a broken image. */
@@ -718,7 +678,7 @@ function UnreviewedSearchResults({
 /**
  * A page in the opportunities panel: every option Harper's searches evaluated, postings and companies
  * on separate tabs, best first. Options already recommended are left out until the filter is turned off.
- * A search (theme B) shows every reviewed match, then the open postings and companies Harper has not reviewed.
+ * A search shows every reviewed match, then the open postings and companies Harper has not reviewed.
  */
 /** The roles tab's filters behind one icon at the end of the chip row: country, and how recently it was posted. */
 /** 전체보기's filter panel: groups of chips under a small label, and 초기화 once something is on. */
@@ -820,25 +780,18 @@ function RoleFilterButton({
 export function EvaluatedOptionsPage({
   userId,
   tab,
-  backLabel,
-  onBack,
   onChangeTab,
   onOpenPosting,
   onOpenCompany,
   onOpenSaved,
-  embedded = false,
 }: {
   userId: string | null | undefined;
   tab: EvaluatedTab;
-  backLabel: string;
-  onBack: () => void;
   onChangeTab: (tab: EvaluatedTab) => void;
   onOpenPosting: (roleId: string) => void;
   onOpenCompany: (companyDbId: number) => void;
   /** 저장함, where a liked posting is kept. */
   onOpenSaved: () => void;
-  /** Theme B: the page is the 전체 tab, under the tabs, with a search field instead of a back button. */
-  embedded?: boolean;
 }) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
@@ -857,7 +810,7 @@ export function EvaluatedOptionsPage({
     const timer = window.setTimeout(() => setSettledKey(searchKey), 300);
     return () => window.clearTimeout(timer);
   }, [searchKey]);
-  const unreviewed = useUnreviewedOpportunities(userId, embedded ? settledKey : "");
+  const unreviewed = useUnreviewedOpportunities(userId, settledKey);
   const { roles, roleCountries, companies } = useMemo(() => {
     // A search shows every reviewed match, recommended or not: hiding one would read as Harper not having it.
     const keep = <T extends { recommended: boolean }>(rows: readonly T[] = []) =>
@@ -896,97 +849,47 @@ export function EvaluatedOptionsPage({
 
   return (
     <section data-career-wide-page="" className="min-w-0 pb-10 text-neutral-primary">
-      {embedded ? (
-        <div className="mb-4 space-y-3">
-          <DotsSearchField
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setShown(PAGE_ROWS);
-            }}
-            label={t("career.dots.opportunities.search_label", "기회 찾기")}
-            placeholder={t("career.dots.opportunities.search_placeholder", "회사, 포지션, 지역으로 찾기")}
-            clearLabel={t("career.dots.opportunities.search_clear", "검색어 지우기")}
-          />
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <DotsChip selected={tab === "roles"} count={roles.length + extra.roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
-              {t("career.history.evaluated.roles_tab", "기회")}
-            </DotsChip>
-            <DotsChip selected={tab === "companies"} count={companies.length + extra.companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
-              {t("career.history.evaluated.companies_tab", "회사")}
-            </DotsChip>
-            {/* A search shows recommended options too, so the filter has nothing to do then. */}
-            {searching ? null : (
-              <>
-                <span className={dotsChipDivider} aria-hidden />
-                <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
-                  {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
-                </DotsChip>
-              </>
-            )}
-            {tab === "roles" ? (
-              <span className="ml-auto">
-                <RoleFilterButton
-                  filters={filters}
-                  countries={roleCountries}
-                  onChange={(next) => {
-                    setFilters(next);
-                    setShown(PAGE_ROWS);
-                  }}
-                />
-              </span>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-      <>
-      <CareerPageBack label={backLabel} onBack={onBack}>
-        <div className="mb-2 flex items-center">
-          <MuteButton variant="transparent" onClick={onBack}>
-            <ArrowLeft aria-hidden className="size-4" />
-            {backLabel}
-          </MuteButton>
-        </div>
-      </CareerPageBack>
-      <h2 className="mb-4 px-2 text-[20px] font-medium">
-        {t("career.history.evaluated.title", "Harper가 검토한 기회")}
-      </h2>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
-        <TabBoxes
-          aria-label={t("career.history.evaluated.title", "Harper가 검토한 기회")}
-          variant="neutral"
-          size="sm"
-          activeValue={tab}
-          onValueChange={(value) => {
-            onChangeTab(value);
+      <div className="mb-4 space-y-3">
+        <DotsSearchField
+          value={search}
+          onChange={(value) => {
+            setSearch(value);
             setShown(PAGE_ROWS);
           }}
-          className="w-auto"
-          items={[
-            { value: "roles", label: t("career.history.evaluated.roles_tab", "기회"), count: roles.length },
-            { value: "companies", label: t("career.history.evaluated.companies_tab", "회사"), count: companies.length },
-          ]}
+          label={t("career.dots.opportunities.search_label", "기회 찾기")}
+          placeholder={t("career.dots.opportunities.search_placeholder", "회사, 포지션, 지역으로 찾기")}
+          clearLabel={t("career.dots.opportunities.search_clear", "검색어 지우기")}
         />
-        <MuteButton
-          size="sm"
-          variant={hideRecommended ? "selected" : "default"}
-          // The sky theme draws buttons without a border; this one keeps 1px so the checked state can show it.
-          className={cn(
-            "[--button-border-width:1px]",
-            hideRecommended && "border-action hover:border-action active:border-action"
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <DotsChip selected={tab === "roles"} count={roles.length + extra.roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
+            {t("career.history.evaluated.roles_tab", "기회")}
+          </DotsChip>
+          <DotsChip selected={tab === "companies"} count={companies.length + extra.companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
+            {t("career.history.evaluated.companies_tab", "회사")}
+          </DotsChip>
+          {/* A search shows recommended options too, so the filter has nothing to do then. */}
+          {searching ? null : (
+            <>
+              <span className={dotsChipDivider} aria-hidden />
+              <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
+                {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
+              </DotsChip>
+            </>
           )}
-          aria-pressed={hideRecommended}
-          onClick={() => {
-            setHideRecommended((value) => !value);
-            setShown(PAGE_ROWS);
-          }}
-        >
-          {hideRecommended ? <Check aria-hidden className="size-3.5 text-action" /> : null}
-          {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
-        </MuteButton>
+          {tab === "roles" ? (
+            <span className="ml-auto">
+              <RoleFilterButton
+                filters={filters}
+                countries={roleCountries}
+                onChange={(next) => {
+                  setFilters(next);
+                  setShown(PAGE_ROWS);
+                }}
+              />
+            </span>
+          ) : null}
+        </div>
       </div>
-      </>
-      )}
       {query.isPending ? (
         <OpportunityRowsSkeleton count={8} className="px-2" />
       ) : query.isError ? (

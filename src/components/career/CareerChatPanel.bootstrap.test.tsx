@@ -28,6 +28,7 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
     Node: dom.window.Node,
     Event: dom.window.Event,
     CustomEvent: dom.window.CustomEvent,
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
@@ -75,7 +76,6 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
   } as unknown as CareerChatPanelContextValue;
   let pendingAction: CareerComposerPendingAction | undefined;
   const clearPendingAction = () => { pendingAction = undefined; };
-  let home = false;
   let submissions = 0;
   const render = () => act(async () => {
     root.render(
@@ -84,7 +84,7 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
           <MessagesProvider locale="ko">
             <CareerSidebarProvider value={{} as CareerSidebarContextValue}>
               <CareerChatPanelProvider value={panel}>
-                <CareerChatPanel pendingAction={pendingAction} onPendingActionHandled={clearPendingAction} homeContent={home ? <div>홈 팔로업</div> : undefined} onMessageSubmit={() => { submissions += 1; }} />
+                <CareerChatPanel pendingAction={pendingAction} onPendingActionHandled={clearPendingAction} onMessageSubmit={() => { submissions += 1; }} />
               </CareerChatPanelProvider>
             </CareerSidebarProvider>
           </MessagesProvider>
@@ -131,18 +131,16 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
     await render();
     assert.equal(composer(), original);
     assert.equal(composer().value, `${draft} 근무 방식도 궁금해요.`);
-    const context = dom.window.document.querySelector('.career-reply-card');
+    const closeContext = dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="선택한 항목 닫기"]')!;
+    const context = closeContext.closest("[aria-labelledby]");
     assert.ok(context);
-    assert.equal(composer().closest('[data-expanded]')?.contains(context), false, "reply context is outside the composer surface");
+    assert.equal(composer().closest('[data-expanded]')?.contains(context), true, "what the answer is about sits in the composer's own box");
     assert.ok(context.compareDocumentPosition(composer()) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
-    await act(async () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="선택한 항목 닫기"]')!.click());
+    await act(async () => closeContext.click());
     assert.equal(composer().value, `${draft} 근무 방식도 궁금해요.`, "dismissing the request preserves the answer draft");
 
-    home = true;
-    await render();
-    assert.equal(composer(), original, "home and chat share the same editable input");
     await act(async () => original.focus());
-    assert.equal(submissions, 0, "focusing the home composer does not navigate");
+    assert.equal(submissions, 0, "focusing the composer does not navigate");
     assert.equal(composer().value, `${draft} 근무 방식도 궁금해요.`);
     panel = { ...panel, chatPending: true, assistantTyping: true, canStopChat: true,
       onboardingWrapupPending: true,
@@ -151,14 +149,10 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
     assert.equal(composer().disabled, false, "the composer remains editable while Harper thinks or streams");
     const sendButton = dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="메시지 보내기"]')!;
     assert.equal(sendButton.disabled, false);
-    assert.ok(dom.window.document.querySelector('button[aria-label="중단"]'), "Stop remains available next to Send");
     await act(async () => sendButton.click());
     assert.equal(submissions, 1, "only sending requests the chat view");
     assert.equal(composer().value, "");
-    const sentComposer = composer();
-    home = false;
-    await render();
-    assert.equal(composer(), sentComposer, "switching from home to chat preserves the cleared composer");
+    assert.ok(dom.window.document.querySelector('button[aria-label="중단"]'), "an empty composer offers Stop while Harper answers");
 
     panel = { ...panel, conversationId: "conversation-b" };
     await render();

@@ -12,6 +12,7 @@ import { Typography } from "@/components/ui/typography";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerCalendar } from "@/hooks/career/useCareerCalendar";
+import { openGoogleAuthorization } from "@/lib/harperApp";
 import CareerProfileSourceCard, { CareerProfileSourceCardCta } from "./CareerProfileSourceCard";
 import {
   readCalendarCallback,
@@ -77,8 +78,7 @@ export function CareerCalendarSettingsRow() {
     void calendar.connect
       .mutateAsync()
       .then((result) => {
-        if (result.status === "redirect")
-          window.location.assign(result.authorizeUrl);
+        if (result.status === "redirect") openGoogleAuthorization(result.authorizeUrl);
       })
       .catch(() => undefined);
   };
@@ -101,11 +101,6 @@ export function CareerCalendarSettingsRow() {
         }
         title="Google Calendar"
         meta={retryCallback ? statusText : null}
-        className={
-          !connected && !retryCallback
-            ? "border-primary/20 bg-primary-faded hover:border-primary/30 hover:bg-primary-faded w-full md:w-full"
-            : "w-full md:w-full"
-        }
         badge={
           retryCallback ? null : connected ? (
             <Badge size="sm" tone="positive" variant="faded">

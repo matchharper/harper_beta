@@ -167,6 +167,8 @@ export class CareerCapabilityRuntime {
       abortSignal?: AbortSignal;
       checkCancellation?: () => Promise<void>;
       deadlineAt?: number;
+      /** Asked before each step: true hands this reply to its continuation as a passed deadline does, so something more urgent goes first. */
+      yieldWhen?: () => Promise<boolean>;
       resume?: CareerReplyCheckpoint;
       continuation?: CareerReplyCheckpoint["continuation"];
       checkpoint?: (checkpoint: CareerReplyCheckpoint) => Promise<void>;
@@ -294,7 +296,8 @@ export class CareerCapabilityRuntime {
     this.options.abortSignal?.throwIfAborted();
     await appended;
     await this.initialCheckpointWrite;
-    const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt);
+    const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt)
+      || Boolean(await this.options.yieldWhen?.().catch(() => false));
     if (shouldYield || this.options.inputInbox) {
       const systemBlocks = input.systemBlocks ?? step.systemBlocks;
       const messages = this.canOverlapInitialCheckpoint && input.transport === "chat" && systemBlocks.length

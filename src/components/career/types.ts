@@ -607,7 +607,7 @@ export type CareerMessagePayload = {
 };
 
 /**
- * What the next message is about, quoted in theme B's composer: an earlier message (답장하기), an opportunity or a
+ * What the next message is about, quoted in the composer: an earlier message (답장하기), an opportunity or a
  * saved document (질문하기), or their criteria (수정 on 원하는 조건). One at a time; choosing another replaces it. A
  * document goes with the message as the document it was written about (viewedDocumentId); the criteria as
  * aboutBrief.

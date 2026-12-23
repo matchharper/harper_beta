@@ -5,7 +5,7 @@ import React, { act } from "react";
 import { JSDOM } from "jsdom";
 import type { CareerSidebarContextValue } from "../CareerSidebarContext";
 
-async function mountCallNote({ dots, fails = false }: { dots: boolean; fails?: boolean }) {
+async function mountCallNote({ panelBar, fails = false }: { panelBar: boolean; fails?: boolean }) {
   const dom = new JSDOM("<header><div id='back'></div><div id='actions'></div></header><div id='root'></div>", {
     url: "http://localhost/career/documents?callNoteId=note-1",
     pretendToBeVisual: true,
@@ -74,7 +74,6 @@ async function mountCallNote({ dots, fails = false }: { dots: boolean; fails?: b
   const { MessagesProvider } = await import("@/i18n/useMessage");
   const { CareerSidebarProvider } = await import("../CareerSidebarContext");
   const { CareerDotsPanelChromeContext } = await import("../dots/CareerDotsPanelChrome");
-  const { CareerDotsSkinContext } = await import("../dots/CareerDotsSkin");
   const { default: CareerCallNoteDetail } = await import("./CareerCallNoteDetail");
   if (broadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", broadcastChannel);
 
@@ -113,11 +112,9 @@ async function mountCallNote({ dots, fails = false }: { dots: boolean; fails?: b
       >
         <MessagesProvider locale="ko">
           <CareerSidebarProvider value={value as CareerSidebarContextValue}>
-            <CareerDotsSkinContext.Provider value={dots}>
-              <CareerDotsPanelChromeContext.Provider value={dots ? { backTarget, actionsTarget } : null}>
-                <CareerCallNoteDetail documentId="note-1" onBack={() => undefined} />
-              </CareerDotsPanelChromeContext.Provider>
-            </CareerDotsSkinContext.Provider>
+            <CareerDotsPanelChromeContext.Provider value={panelBar ? { backTarget, actionsTarget } : null}>
+              <CareerCallNoteDetail documentId="note-1" onBack={() => undefined} />
+            </CareerDotsPanelChromeContext.Provider>
           </CareerSidebarProvider>
         </MessagesProvider>
       </RouterContext.Provider>
@@ -141,8 +138,8 @@ async function mountCallNote({ dots, fails = false }: { dots: boolean; fails?: b
   return { container, backTarget, actionsTarget, buttons, close };
 }
 
-test("theme B: a call note uses the panel bar for the way back and its call button, and the document frame", async () => {
-  const page = await mountCallNote({ dots: true });
+test("a call note uses the panel bar for the way back and its call button, and the document frame", async () => {
+  const page = await mountCallNote({ panelBar: true });
   try {
     assert.equal(page.container.querySelector("nav"), null);
     assert.deepEqual(page.buttons(page.backTarget), ["자료"]);
@@ -156,8 +153,8 @@ test("theme B: a call note uses the panel bar for the way back and its call butt
   }
 });
 
-test("theme B: a call note that fails to load offers a retry, with the way back still only in the bar", async () => {
-  const page = await mountCallNote({ dots: true, fails: true });
+test("a call note that fails to load offers a retry, with the way back still only in the bar", async () => {
+  const page = await mountCallNote({ panelBar: true, fails: true });
   try {
     assert.ok(page.container.querySelector("[role='alert']"));
     assert.deepEqual(page.buttons(page.container), ["다시 시도"]);
@@ -167,13 +164,13 @@ test("theme B: a call note that fails to load offers a retry, with the way back 
   }
 });
 
-test("theme A: a call note keeps its trail and its own header", async () => {
-  const page = await mountCallNote({ dots: false });
+test("on a phone, with no panel bar, a call note keeps its trail and the same document frame", async () => {
+  const page = await mountCallNote({ panelBar: false });
   try {
     assert.equal(page.container.querySelector("nav button")?.textContent, "문서");
     assert.equal(page.backTarget.childElementCount, 0);
     assert.ok(page.buttons(page.container).includes("콜 이어서 하기"));
-    assert.equal(page.container.querySelector(".career-dots-doc"), null);
+    assert.equal(page.container.querySelector(".career-dots-doc-head h1")?.textContent, "Harper와의 통화");
   } finally {
     await page.close();
   }

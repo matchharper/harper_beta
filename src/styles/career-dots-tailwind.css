@@ -1,11 +1,12 @@
-/* Theme B's tokens under Tailwind names, so a .tsx styles theme B with classes instead of a rule in career-dots*.css.
+/* /career's tokens under Tailwind names, so a .tsx is styled with classes instead of a rule in career-dots*.css.
    The values stay in career-dots.css (`:root[data-career-skin="dots"]`); these names only point at them, so
-   they read theme B's values wherever B is on.
+   they have a value wherever the skin is on.
 
      text-dots-ink · text-dots-icon (every icon at rest) · text-dots-secondary · text-dots-tertiary
      bg-dots-page · bg-dots-wash · bg-dots-fill(-hover|-strong|-selected|-faint) · bg-dots-raised
      border-dots-border · border-dots-border-heavy · border-dots-logo-border · bg-dots-blue · outline-dots-focus
-     bg-dots-attention · text-dots-attention-text (orange as words) · bg-dots-positive
+     bg-dots-attention · text-dots-attention-text (orange as words) · bg-dots-positive · text-dots-link (blue as words)
+     bg-dots-soft(-hover) (the soft button) · bg-dots-ink-hover · bg-dots-white-hover · shadow-dots-ring (a white button's edge)
      font-dots-body (400) · font-dots-medium (500) · font-dots-chat (the chat's words) · ease-dots · ease-dots-in-out
      text-dots-display|heading|title-lg|title|subtitle|body(-loose)|sm(-loose)|xs|2xs (size with its line height)
      rounded-dots-card (16px) · rounded-dots-item (14px) · rounded-dots-logo (12px)
@@ -15,10 +16,9 @@
      font-dots-emoji (emoji faces) · bg-dots-message-user-selected · variant anchored: (anchor positioning works)
      durations: duration-(--career-dots-fast) 120ms · duration-(--career-dots-base) 200ms · duration-(--career-dots-slow) 240ms
 
-   And theme A's glass as one class, `glass-card`: the frosted white gradient, the highlight-and-drop shadow, 18px
-   corners, no border and the blur behind it. It reads the glass tokens of design-tokens.css, which theme B leaves as
-   they are (B turns off only --career-glass-*), so it looks the same in both themes. Any part can be overridden
-   beside it: `glass-card rounded-full`, `glass-card shadow-none`.
+   And Floating Sky's glass as one class, `glass-card`: the frosted white gradient, the highlight-and-drop shadow,
+   18px corners, no border and the blur behind it. It reads the glass tokens of design-tokens.css, which /career
+   leaves as they are (it turns off only --career-glass-*). Any part can be overridden beside it: `glass-card rounded-full`, `glass-card shadow-none`.
 
    Icons and round icon buttons are components, not classes: DotsIcon and DotsIconButton
    (src/components/career/dots/DotsIcon.tsx). */
@@ -41,6 +41,11 @@
   --color-dots-attention: var(--career-dots-attention);
   --color-dots-positive: var(--career-dots-positive);
   --color-dots-focus: var(--career-focus);
+  --color-dots-link: var(--career-dots-link);
+  --color-dots-soft: var(--career-dots-soft);
+  --color-dots-soft-hover: var(--career-dots-soft-hover);
+  --color-dots-ink-hover: var(--career-dots-ink-hover);
+  --color-dots-white-hover: var(--career-dots-white-hover);
   /* Orange as text: the attention token is tuned for dots and fills, so text takes it a step darker to stay legible. */
   --color-dots-attention-text: color-mix(in srgb, var(--career-dots-attention) 76%, var(--career-dots-ink));
   /* The edge of a company's logo: just enough to keep a white logo off a white page. */
@@ -55,7 +60,7 @@
   --font-weight-dots-chat: var(--career-dots-weight-chat);
   --font-weight-dots-medium: var(--career-dots-weight-medium);
 
-  /* Theme B's type scale: every size goes with its one line height. Pick a role in DotsText (dots/DotsText.tsx);
+  /* The type scale: every size goes with its one line height. Pick a role in DotsText (dots/DotsText.tsx);
      these are for the few places a role does not fit (a number, an icon's label). Reading text is the "-loose"
      step, a single line the plain one. */
   --text-dots-display: 28px;
@@ -89,6 +94,7 @@
   --ease-dots: var(--career-dots-ease);
   --ease-dots-in-out: var(--career-dots-ease-in-out);
 
+  --shadow-dots-ring: var(--career-dots-ring);
   --shadow-dots-1: var(--career-dots-elevation-1);
   --shadow-dots-2: var(--career-dots-elevation);
   --shadow-dots-3: var(--career-dots-elevation-3);

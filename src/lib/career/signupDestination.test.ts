@@ -29,5 +29,9 @@ test("unfinished signups never reach the 5-step form: /jobs goes back to its car
   assert.deepEqual(signupDestination({ query: { start: "call", email_onboarding: "t", mail: "a@b.c", invite: "i" } }), {
     pathname: "/career/join", query: { start: "call", email_onboarding: "t", mail: "a@b.c", invite: "i" },
   });
+  // Someone invited to a room signs up on the way there, wherever they first came from.
+  assert.deepEqual(signupDestination({ query: { room: "우리-팀-채용" }, signedUpFromJobs: true, signupJobSlug: "first" }), {
+    pathname: "/career/join", query: { room: "우리-팀-채용" },
+  });
   assert.deepEqual(signupDestination({ query: { start: ["chat", "call"] } }), { pathname: "/career/join", query: { start: "chat" } });
 });

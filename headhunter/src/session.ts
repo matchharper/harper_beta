@@ -23,7 +23,7 @@ const WAKES = path.join(ROOT, ".runtime", "wakes");
 const DIR = path.join(WAKES, process.env.HEADHUNTER_WORKSPACE ?? "");
 const holder = (wakeId: string) => `session:${wakeId}`;
 
-type Saved = { target: string; wakeId: string; desk: DeskId; now: string; eventIds: string[]; root: string; linked: string[]; own?: string; snapshot: [string, string][]; steps: WakeStep[] };
+type Saved = { target: string; wakeId: string; desk: DeskId; now: string; eventIds: string[]; root: string; linked: string[]; own?: string; request?: string; snapshot: [string, string][]; steps: WakeStep[] };
 
 // Wakes are numbered within a store, so a simulation's are called by its name too.
 const called = (target: string, wakeId: string) => (target === "live" ? wakeId : `${target}:${wakeId}`);
@@ -36,7 +36,7 @@ export function loadWake(name: string): Saved {
 const save = (s: Saved) => fs.writeFileSync(stateFile(called(s.target, s.wakeId)), JSON.stringify(s));
 const opened = (s: Saved): OpenWake => ({
   wakeId: s.wakeId, desk: s.desk, now: new Date(s.now), eventIds: s.eventIds, system: "", prompt: "",
-  view: { root: s.root, desk: s.desk, linked: new Set(s.linked), snapshot: new Map(s.snapshot), own: s.own },
+  view: { root: s.root, desk: s.desk, linked: new Set(s.linked), snapshot: new Map(s.snapshot), own: s.own, request: s.request },
 });
 
 // Takes one due desk and returns where everything the session should read is, or null. It goes in
@@ -73,7 +73,7 @@ export async function next(h: Harness, target: string, withGuides = true) {
       continue;
     }
     await h.store.passDesk(desk, claim, holder(w.wakeId), config.session.leaseMinutes);
-    save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], own: w.view.own, snapshot: [...w.view.snapshot], steps: [] });
+    save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], own: w.view.own, request: w.view.request, snapshot: [...w.view.snapshot], steps: [] });
     const session = fs.readFileSync(path.join(DESK_SRC, "SESSION.md"), "utf8").trim();
     const dir = path.dirname(w.view.root);
     const name = called(target, w.wakeId);

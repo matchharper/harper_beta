@@ -3,7 +3,7 @@ import { HarperFace, type HarperFaceState } from "@/components/career/face/Harpe
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 
 /**
- * Harper's face inside theme B's round avatar: the flat face on the circle, or, with the dev controls' toggle on,
+ * Harper's face inside the round avatar: the flat face on the circle, or, with the dev controls' toggle on,
  * the ball that fills the circle (the circle's CSS decides its size, so it also fits the smaller one on a phone).
  */
 export function CareerDotsAvatar({

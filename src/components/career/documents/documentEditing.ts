@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchResponseWithInternalAuth } from "@/lib/internalApiClient";
 
 /**
- * The person's own edits to an open document (theme B's document page), saved as they type.
+ * The person's own edits to an open document (the document page), saved as they type.
  *
  * Edits wait a moment so a burst of typing is one save, and go one request at a time through the writer Harper
  * uses (PUT /api/talent/documents/[id]/content), with the revision the page last read. A resume edit is a field
@@ -62,11 +62,29 @@ export function uniquePassage(text: string, old: string, next: string, near: num
   return { old: text, new: text.slice(0, start) + next + text.slice(end) };
 }
 
-class SaveConflict extends Error {
+/** Text edits applied in order, as the document writer applies them; null when a passage is no longer there. */
+export function applyPassages(text: string, edits: ReadonlyArray<{ old: string; new: string }>): string | null {
+  let next = text;
+  for (const edit of edits) {
+    const at = next.indexOf(edit.old);
+    if (at < 0) return null;
+    next = next.slice(0, at) + edit.new + next.slice(at + edit.old.length);
+  }
+  return next;
+}
+
+/** The document was saved by someone else since it was read: read it again and send the edit against that. */
+export class SaveConflict extends Error {
   constructor(readonly revision: number | null) {
     super("Document changed");
   }
 }
+
+/**
+ * Saves a text document kept somewhere other than the person's own documents (a room's 자료): the whole new text
+ * against the revision it was read at. Resolves with the new revision; throws SaveConflict when it moved on.
+ */
+export type SaveDocumentText = (text: string, revision: number | undefined) => Promise<number>;
 
 /**
  * The save queue of one open document. `revision` and `markdown` are what the page last read; `reload` reads the
@@ -78,19 +96,22 @@ export function useDocumentEditQueue({
   revision,
   markdown,
   reload,
+  save,
 }: {
   documentId: string;
   kind: "resume" | "markdown" | null;
   revision: number | undefined;
   markdown: string | undefined;
   reload: () => Promise<{ revision?: number; content?: string } | undefined>;
+  /** Markdown only. Without it the edits go to the person's own documents. */
+  save?: SaveDocumentText;
 }) {
   const [state, setState] = useState<DocumentSaveState>("idle");
   /** Counts saves that failed, so fields put the saved text back. */
   const [failures, setFailures] = useState(0);
   /** Revisions this page saved: the page does not announce its own edits as changes. */
   const [own] = useState(() => new Set<number>());
-  const live = useRef({ revision, markdown, kind, documentId, reload });
+  const live = useRef({ revision, markdown, kind, documentId, reload, save });
   const queue = useRef<Pending[]>([]);
   const timer = useRef<number | null>(null);
   const running = useRef<Promise<void> | null>(null);
@@ -104,7 +125,8 @@ export function useDocumentEditQueue({
     live.current.kind = kind;
     live.current.documentId = documentId;
     live.current.reload = reload;
-  }, [documentId, kind, markdown, reload, revision]);
+    live.current.save = save;
+  }, [documentId, kind, markdown, reload, revision, save]);
 
   const send = useCallback(async (batch: Pending[]) => {
     const current = live.current;
@@ -121,6 +143,16 @@ export function useDocumentEditQueue({
               ),
             };
       try {
+        if (current.save && "edits" in body) {
+          const text = applyPassages(current.markdown ?? "", body.edits ?? []);
+          if (text === null) throw new Error("The edited passage is no longer there");
+          const saved = await current.save(text, current.revision);
+          own.add(saved);
+          current.revision = saved;
+          current.markdown = text;
+          await current.reload();
+          return;
+        }
         const response = await fetchResponseWithInternalAuth(
           `/api/talent/documents/${encodeURIComponent(current.documentId)}/content`,
           {

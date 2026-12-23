@@ -16,6 +16,9 @@ import { formatLlmDateTime, formatLlmElapsed, PROMPT_TIME_ZONE } from "@/lib/llm
 import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } from "../reengagementOpportunities";
 import { findClosedPostings } from "../matching/postingLiveness";
 import { searchRecentPostings } from "./recentPostings";
+import { DIVIDED_HEADING, readDividedCandidates } from "./categoryCandidates";
+import { connectionsOn } from "@/lib/connections/store";
+import { onlySignupKind } from "../workspace/adapters/profile";
 import { renderCompanyCards } from "../companies/card";
 import { readCompanySignals } from "../companies/signals";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
@@ -203,6 +206,8 @@ export type PeriodicInputDeps = {
   closedPostings?: typeof findClosedPostings;
   /** The search of recently posted roles that opens the run; without it the run starts from its saved candidates alone. */
   recentPostings?: typeof searchRecentPostings;
+  /** The candidates of someone whose opportunities page is divided into categories, place by place; null for everyone else. */
+  divided?: typeof readDividedCandidates;
 };
 const DEPENDENCIES: PeriodicInputDeps = {
   candidates: readCareerReengagementOpportunities,
@@ -213,6 +218,7 @@ const DEPENDENCIES: PeriodicInputDeps = {
   linkedin: readLinkedinRecheck,
   closedPostings: findClosedPostings,
   recentPostings: searchRecentPostings,
+  divided: readDividedCandidates,
 };
 
 /** Workspaces of the companies the person liked, kept, saved, applied to or was connected with. */
@@ -431,7 +437,7 @@ function connectedNoAnswer(row: Row, refs: string, now: Date) {
   ].filter(Boolean).join(" ");
 }
 
-function settingFacts(setting: Row | null, schedule: Row | null, everyDays: number | null) {
+function settingFacts(setting: Row | null, schedule: Row | null, everyDays: number | null, connections: boolean) {
   if (!setting) return ["Their settings could not be read."];
   const types = Array.isArray(setting.engagement_types) ? setting.engagement_types.filter(Boolean) : [];
   const blockedCompanies = Array.isArray(setting.blocked_companies) ? setting.blocked_companies.filter(Boolean) : [];
@@ -439,7 +445,7 @@ function settingFacts(setting: Row | null, schedule: Row | null, everyDays: numb
     `Job search: ${setting.status ?? "active"}.`,
     `Profile sharing with companies hiring through Harper: ${setting.profile_visibility ?? "exceptional_only"}.`,
     everyDays ? `This run comes every ${everyDays} days${schedule?.status && schedule.status !== "active" ? `; the reservation is ${schedule.status}` : ""}.` : "",
-    types.length ? `Kinds of work they are open to: ${types.join(", ")}.` : "",
+    types.length && !(connections && onlySignupKind(types)) ? `Kinds of work they are open to: ${types.join(", ")}.` : "",
     blockedCompanies.length ? `Companies they blocked: ${blockedCompanies.join(", ")}.` : "",
   ].filter(Boolean);
 }
@@ -468,19 +474,26 @@ export async function buildPeriodicRunInput(args: {
   const windowStart = Date.parse(core.windowStart);
   // New signals are read for the companies they follow and for those they saved or applied to.
   const savedCompanies = await savedCompanyWorkspaceIds(args.admin, args.userId);
+  const connections = await connectionsOn(args.admin, args.userId).catch(() => false);
   const signalWorkspaceIds = [...new Set([...core.followWorkspaceIds, ...savedCompanies])];
 
   let candidateFacts: ReengagementCandidateFacts | null = null;
+  const divided = async () => {
+    const list = await deps.divided?.({ admin: args.admin, userId: args.userId, blockedCompanies, runId: args.run.id, now: args.now }, deps)
+      .catch(error => { console.warn("[career] candidates not read by category", { runId: args.run.id, error: error instanceof Error ? error.message : String(error) }); return null; });
+    if (list) candidateFacts = list.facts;
+    return list?.text ?? "";
+  };
   const [candidatesText, signals, previousConclusion, sharedFeed, recent, activity, linkedin] = await Promise.all([
     // The list marks once that its roles are hiring (matching/formatters.ts) and carries each employer's card.
     // Nobody waits on this run, so the top candidates' job sites are asked which postings have closed.
-    deps.candidates({ admin: args.admin, userId: args.userId, blockedCompanies,
+    divided().then(text => text || deps.candidates({ admin: args.admin, userId: args.userId, blockedCompanies,
       heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
       onFacts: (facts) => { candidateFacts = facts; },
       ...(deps.closedPostings ? { findClosed: roles => deps.closedPostings!(args.admin, roles) } : {}),
       // Postings that went up since the candidates were scored: searched and scored as the run begins.
       ...(deps.recentPostings
-        ? { recent: matchingId => deps.recentPostings!({ admin: args.admin, userId: args.userId, matchingId, backgroundRunId: args.run.id }) } : {}) })
+        ? { recent: matchingId => deps.recentPostings!({ admin: args.admin, userId: args.userId, matchingId, backgroundRunId: args.run.id }) } : {}) }))
       .catch(() => "Saved search results could not be read for this run. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     signalWorkspaceIds.length
       ? deps.signals(args.admin, signalWorkspaceIds, SIGNALS_PER_COMPANY).then(found => ({ found, failed: false }))
@@ -546,7 +559,7 @@ export async function buildPeriodicRunInput(args: {
     stalled,
     unchangedStalledCount: steps.length - fresh.length,
     previousConclusion,
-    settings: settingFacts(core.setting, core.schedule, everyDays),
+    settings: settingFacts(core.setting, core.schedule, everyDays, connections),
     everyDays,
     stalledNotShown: Math.max(0, fresh.length - stalled.length),
     companyCards,
@@ -588,7 +601,10 @@ export function periodicWorkBundle(facts: PeriodicRunFacts): string[] {
   // What could reach the person sits together: the candidates, then the shared pool's items, then the run's other facts.
   const feed = facts.sharedFeed ?? [];
   // A count of what the run brings, so the pool's items are seen next to the candidates rather than after them.
-  const shown = /showing (\d+) of (\d+)/.exec(facts.candidates);
+  // Several places list their own counts (categoryCandidates.ts); the run's facts have them together.
+  const first = /showing (\d+) of (\d+)/.exec(facts.candidates);
+  const shown = first && facts.candidates.startsWith(DIVIDED_HEADING) && facts.candidateFacts
+    ? ["", String(facts.candidateFacts.shown), String(facts.candidateFacts.remaining)] : first;
   const lines = feed.join("\n").split("\n").filter(line => line.startsWith("- ["));
   const kinds = (pattern: RegExp, label: string) => { const n = lines.filter(line => pattern.test(line)).length; return n ? `${n} ${label}` : ""; };
   const brought = [

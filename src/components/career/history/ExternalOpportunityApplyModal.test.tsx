@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase";
 import type { CareerChatPanelContextValue } from "../CareerChatPanelContext";
 import type { CareerHistoryOpportunity } from "../types";
 
-test("external application choices persist distinct stages and ask Harper without waiting for the save", async () => {
+test("the external application dialog opens the posting or asks Harper without waiting for the save", async () => {
   const dom = new JSDOM(
     "<!doctype html><html><body><div id='root'></div></body></html>",
     { url: "http://localhost", pretendToBeVisual: true }
@@ -134,22 +134,10 @@ test("external application choices persist distinct stages and ask Harper withou
 
     events.length = 0;
     let finishSave: (result: boolean) => void = () => {};
-    save = () =>
-      new Promise<boolean>((resolve) => {
-        finishSave = resolve;
-      });
-    await act(async () => {
-      button("직접 지원했어요").click();
-      button("직접 지원했어요").click();
-    });
-    assert.deepEqual(events, ["save:applied"]);
-    assert.equal(button("직접 지원했어요").disabled, true);
-    assert.equal(button("Harper와 지원하기").disabled, true);
-    await act(async () => finishSave(true));
-    assert.deepEqual(events, ["save:applied", "close", "applied-tab"]);
+    // Saying "I applied myself" is on the opportunity's own menu, not here.
+    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /직접 지원했어요/);
 
     // The request to Harper goes out and the modal closes while the save is still running.
-    events.length = 0;
     save = () =>
       new Promise<boolean>((resolve) => {
         finishSave = resolve;
@@ -183,8 +171,7 @@ test("external application choices persist distinct stages and ask Harper withou
     events.length = 0;
     await render("pending", "en", true);
     assert.equal(button("Apply with Harper").disabled, true);
-    assert.equal(button("I applied myself").disabled, true);
-    await act(async () => button("I applied myself").click());
+    await act(async () => button("Apply with Harper").click());
     assert.deepEqual(events, []);
   } finally {
     await act(async () => {

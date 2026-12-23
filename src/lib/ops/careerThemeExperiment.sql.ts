@@ -1,10 +1,11 @@
-// Read-only SQL behind the /ops A/B card of the Career theme test (lib/career/themeExperiment.ts): one row per new
-// account that reached the workspace in the test, with its half and when it first did each counted thing.
+// Read-only SQL behind the /ops A/B card of the Career theme test (lib/ops/careerThemeExperiment.ts), which has ended:
+// one row per new account that reached the workspace in the test, with its half and when it first did each counted
+// thing. Everyone has seen theme B since the end, so what the A half did after it counts for A here all the same.
 //
 // $1 excluded email terms (text[]), $2 CAREER_THEME_AB_START, $3 / $4 SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE
-// (talentMetricsOverview.server.ts) for confirmed applications, $5 the first round counted (CAREER_THEME_AB_ROUND).
+// (talentMetricsOverview.server.ts) for confirmed applications, $5 the first round counted.
 //
-// - Who is in it: accounts with career_theme_ab_exposure rows (the workspace logs one when it opens for them), made at
+// - Who is in it: accounts with career_theme_ab_exposure rows (the workspace logged one when it opened for them), made at
 //   or after the first such row anywhere. That first row is the deploy, so an account made between the planned start
 //   and the deploy, which saw theme A first, is left out. An account seen in both halves is left out. Counting from a
 //   later round reads only that round's rows, so it starts at that round's own deploy.

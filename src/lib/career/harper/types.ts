@@ -29,7 +29,9 @@ export type HarperEventKind =
   | "delegated_result"
   | "application_event"
   | "onboarding_deferred"
-  | "memory_review";
+  | "memory_review"
+  /** Something crossed from another person on a request (src/lib/connections; harper/connectionWakes.ts). */
+  | "connection";
 
 export type HarperWorkTarget = {
   kind: "matching" | "role" | "company" | "recommendation" | "schedule" | "work";
@@ -51,6 +53,11 @@ export type HarperEvent = {
   targets?: HarperWorkTarget[];
   /** False when the run may end without contacting anyone. */
   replyExpected: boolean;
+  /**
+   * A run outside the conversation that the person's own written words started. What they told Harper before can be
+   * changed by it, as in a reply to them; any other run without them leaves it for their confirmation.
+   */
+  theirWord?: boolean;
 };
 
 export type HarperBlockKey =

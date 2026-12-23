@@ -65,6 +65,7 @@ const twMerge = extendTailwindMerge({
         "outline",
         "dock",
         // Theme B (career-dots-tailwind.css).
+        "dots-ring",
         "dots-1",
         "dots-2",
         "dots-3",
@@ -89,6 +90,7 @@ const twMerge = extendTailwindMerge({
         "button",
         "composer",
         "tab",
+        "tab-neutral",
         "badge",
         "dots-body",
         "dots-medium",

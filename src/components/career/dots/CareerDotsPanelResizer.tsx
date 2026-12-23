@@ -16,7 +16,7 @@ const closeZone = (total: number) => ({
 });
 
 /**
- * The edge between theme B's chat and panel. Dragging it changes the panel's share of the two columns. The panel
+ * The edge between the chat and panel. Dragging it changes the panel's share of the two columns. The panel
  * stops at 45% and the chat at 360px; keep dragging past either stop toward the window edge and that column
  * closes (the panel leaves for the chat alone, the chat leaves for the panel alone). Moving back before letting
  * go brings it back. While dragging only CSS moves; the result is stored once, when the pointer lets go.

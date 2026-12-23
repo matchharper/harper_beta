@@ -1,9 +1,11 @@
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
+import { isHarperApp } from "@/lib/harperApp";
 
 /** Resolve a fresh file URL on click, never reuse the session's expiring URL. */
 export async function openDocumentFile(documentId: string) {
   // Reserve the tab during the click so awaiting the request cannot block it.
-  const tab = window.open("about:blank", "_blank");
+  // The Harper app opens a window only with its address, in its own browser.
+  const tab = isHarperApp() ? null : window.open("about:blank", "_blank");
   if (tab) tab.opener = null;
   try {
     const result = await fetchWithInternalAuth<{
@@ -15,6 +17,8 @@ export async function openDocumentFile(documentId: string) {
     if (!url) throw new Error("Document file unavailable");
     if (tab) {
       if (!tab.closed) tab.location.replace(url);
+    } else if (isHarperApp()) {
+      window.open(url, "_blank", "noopener,noreferrer");
     } else {
       window.location.assign(url);
     }

@@ -1,0 +1,86 @@
+{
+  "name": "verify",
+  "cast": {
+    "seoyun": {
+      "periodic": false
+    },
+    "eunji": {
+      "periodic": false
+    },
+    "minjae": {
+      "periodic": false
+    },
+    "subin": {},
+    "hannah": {
+      "periodic": false,
+      "played": false
+    },
+    "taeho": {
+      "periodic": false,
+      "played": false
+    },
+    "sora": {
+      "periodic": false,
+      "played": false
+    }
+  },
+  "market": [
+    {
+      "url": "https://dowon-lee.example.test/about",
+      "title": "이도원 — 결제 정산 엔지니어의 기록",
+      "publishedDate": "2026-11-30",
+      "text": "PG사에서 7년 동안 가맹점 정산과 대사 시스템을 만들었습니다. 2026년 11월에 '정산 배치를 이벤트 기반으로 바꾼 기록' 연재를 마쳤습니다. 지금은 독립해서 정산 설계 자문을 합니다. 강연·자문 문의: dowon@dowon-lee.example.test"
+    },
+    {
+      "url": "https://settle-notes.example.test/",
+      "title": "Settle Notes — 박혜린 (Hyerin Park), 정산·대사 reconciliation 기록",
+      "publishedDate": "2026-10-12",
+      "text": "카드 매입사에서 5년 동안 대사(reconciliation) 플랫폼을 이끈 박혜린의 기록. PG 가맹점 정산 배치와 원장이 어긋나는 세 가지 경우(2026-10). 강연·자문 문의: hello@settle-notes.example.test"
+    }
+  ],
+  "include": [
+    "market-kr.json"
+  ],
+  "personas": {
+    "subin": {
+      "userId": "a1000033-0000-4000-8000-000000000033",
+      "email": "subin@todaybox.example.com",
+      "profile": {
+        "name": "임수빈",
+        "headline": "Operations Lead · 새벽배송 물류 스타트업",
+        "location": "서울",
+        "resume_file_name": null,
+        "resume_links": [],
+        "resume_text": "임수빈 · 운영 리드\n- 투데이박스 (2022–현재): 직원 14명 새벽배송 스타트업의 운영 총괄. 배차·CS·정산 운영, 팀원 5명\n- 쿠리어랩 (2018–2022): 물류센터 운영 매니저"
+      },
+      "experiences": [
+        {
+          "company_name": "투데이박스",
+          "role": "Operations Lead",
+          "start_date": "2022-05-01",
+          "end_date": null,
+          "description": "배차·CS·정산 운영 총괄, 팀원 5명"
+        }
+      ],
+      "setting": {
+        "is_onboarding_done": false,
+        "preferred_locale": "ko",
+        "get_external_recommendation": true,
+        "get_internal_recommendation": true,
+        "periodic_interval_days": 3,
+        "recommendation_batch_size": 3,
+        "profile_visibility": "open",
+        "status": "active",
+        "engagement_types": [
+          "full_time"
+        ],
+        "blocked_companies": []
+      },
+      "contexts": [],
+      "notes": [],
+      "recommendations": [],
+      "history": [],
+      "onboardingActive": true
+    }
+  }
+}

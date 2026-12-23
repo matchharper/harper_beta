@@ -43,9 +43,9 @@ const opportunity = (
     ...overrides,
   }) as CareerHistoryOpportunity;
 
-// Theme B's opportunity pages as a person sees them: what each list holds, in which words, and which controls sit
+// The opportunity pages as a person sees them: what each list holds, in which words, and which controls sit
 // on a card or a row.
-test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over a feed of what each opportunity needs", async () => {
+test("추천 is a feed to answer and 진행 상황 is stages over a feed of what each opportunity needs", async () => {
   const dom = new JSDOM(
     "<!doctype html><html><body><div id='root'></div></body></html>",
     { url: "http://localhost", pretendToBeVisual: true }

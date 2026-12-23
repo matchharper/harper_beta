@@ -12,6 +12,7 @@
  */
 import { getCareerFormContent, getCareerFormInitialValues, type CareerForm, type CareerFormItem, type CareerFormResponse, type CareerFormValue } from "@/lib/career/forms/schema";
 import { APPLICATION_START_ITEM_IDS, PROFILE_LINK_BOX_LABEL } from "@/lib/shareLinks/formGuard";
+import { roleRef } from "@/lib/career/roleRef";
 
 export type ApplicationFormRow = { messageId: number; form: CareerForm };
 /** at: when the answer was saved, where the reader needs to order it against runs. */
@@ -31,7 +32,7 @@ function optionIds(item: CareerFormItem | undefined) {
 /** Whether the form is about this role: tied to it, or listing it among the postings it applies to. */
 function formIsForRole(form: CareerForm, roleId: string) {
   return (form.relatedRefs ?? []).some(ref => ref.type === "role" && String(ref.id) === roleId)
-    || optionIds(form.items.find(item => item.id === "apply_postings")).includes(roleId);
+    || optionIds(form.items.find(item => item.id === "apply_postings")).map(roleRef).includes(roleId);
 }
 
 /**

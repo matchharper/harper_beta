@@ -6,6 +6,9 @@ import {
 } from "@/lib/slackActivity";
 import { getRequestUser } from "@/lib/supabaseServer";
 import { forgetSavedLogin } from "@/lib/career/browser/savedLogin";
+import { deliverWakes } from "@/lib/career/harper/connectionWakes";
+import { leaveConnections } from "@/lib/connections/leaving";
+import { connectionStore, connectionsOn } from "@/lib/connections/store";
 import {
   TALENT_RESUME_BUCKET,
   ensureTalentUserRecord,
@@ -747,6 +750,12 @@ async function deleteAccountData(
 
   // Site logins the user saved in Harper's browser are deleted with the account.
   await forgetSavedLogin({ admin: admin as never, userId: context.userId });
+
+  // Their requests to other people end here, and people who were waiting on them are told (src/lib/connections).
+  if (await connectionsOn(admin as never, context.userId)) {
+    const wakes = await leaveConnections(await connectionStore(admin as never), context.userId);
+    await deliverWakes(admin as never, wakes);
+  }
 
   // Keep operational history (runs, recommendations, deliveries, CRM records)
   // and profile data intact. The soft-delete marker preserves the link after

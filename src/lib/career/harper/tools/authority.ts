@@ -16,7 +16,7 @@ import { UUID, owner, readRows, strings, table, text, type Row } from "./shared"
 
 /** A message of theirs behind this turn: their chat or email, work they handed over, or a schedule they asked for. */
 export async function personBehindTurn(context: HarperToolContext): Promise<boolean> {
-  if (Number(context.userMessageId) > 0) return true;
+  if (Number(context.userMessageId) > 0 || context.memberPresent) return true;
   const runId = context.backgroundInvocation?.runId;
   if (!runId) return false;
   const [run] = await readRows(table(context, "opportunity_discovery_run").select("trigger_payload").eq("id", String(runId)).limit(1));

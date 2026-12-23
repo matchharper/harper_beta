@@ -1,24 +1,4 @@
-import React from "react";
-import Image from "next/image";
-import {
-  useCareerProfileContext,
-  useCareerSidebarContext,
-} from "./CareerSidebarContext";
-import CareerProfileMenu from "./CareerProfileMenu";
-import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
-import { TabBoxes, type TabBoxItem } from "@/components/ui/tab-boxes";
-import { cn } from "@/lib/utils";
-import { useCareerT } from "@/i18n/useCareerT";
-import {
-  CareerBackgroundWorkTabLabel,
-  backgroundWorkTabCount,
-  useBackgroundWorkTab,
-  useCareerBackgroundWorks,
-} from "./backgroundWork/CareerBackgroundWork";
-import {
-  getAuthenticatedUserProfileImageUrl,
-  getCareerMenuProfileImageUrl,
-} from "./profileAvatar";
+import { CONNECTIONS_AVAILABLE } from "@/lib/connections/types";
 
 export type CareerWorkspaceTab =
   | "chat"
@@ -33,6 +13,10 @@ export type CareerWorkspaceTab =
   | "background"
   | "explore"
   | "feed"
+  /** People this person asked Harper to find. Connections only. */
+  | "requests"
+  /** 방: the rooms this person is in, and each room itself at /career/rooms/<room>/<part>. Connections only. */
+  | "rooms"
   | "me";
 
 export const isCareerWorkspaceTab = (
@@ -49,12 +33,54 @@ export const isCareerWorkspaceTab = (
   value === "work" ||
   value === "background" ||
   value === "explore" ||
+  ((value === "requests" || value === "rooms") && CONNECTIONS_AVAILABLE) ||
   // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
   // value === "feed" ||
   value === "me";
 
 export const getCareerWorkspaceHref = (tab: CareerWorkspaceTab) =>
   tab === "home" ? "/career" : `/career/${tab}`;
+
+/** The pages of a room. A room replaces the person's own places while they are in it (connections/RoomRail.tsx). */
+export const ROOM_PARTS = ["chat", "requests", "files", "settings"] as const;
+export type RoomPart = (typeof ROOM_PARTS)[number];
+
+export const getRoomHref = (room: string, part: RoomPart = "chat") =>
+  `/career/rooms/${encodeURIComponent(room)}/${part}`;
+
+/** A name in an address as it is written in the files; "" when the address was cut in the middle of a letter. */
+const segmentName = (segment: string | undefined) => {
+  try {
+    return decodeURIComponent(segment ?? "").normalize("NFC");
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * The room an address is in, and which of its pages; null anywhere else, the list of rooms included. `item`: the one
+ * thing the page shows, a request (/career/rooms/<room>/requests/<request>) or a file of 자료 (.../files/<file>).
+ */
+export const getRoomFromPath = (path: string): { room: string; part: RoomPart; item: string | null } | null => {
+  const [, root, tab, room, part, item] = (path.split(/[?#]/)[0] ?? "").split("/");
+  if (root !== "career" || tab !== "rooms" || !room || !CONNECTIONS_AVAILABLE) return null;
+  const at = ROOM_PARTS.find(value => value === part) ?? "chat";
+  // An address cut in the middle of a letter names no room; the list says so.
+  return { room: segmentName(room) || room, part: at, item: at === "requests" || at === "files" ? segmentName(item) || null : null };
+};
+
+/** One file of a room's 자료. */
+export const getRoomFileHref = (room: string, file: string) => `${getRoomHref(room, "files")}/${encodeURIComponent(file)}`;
+
+/** One request's own page: /career/requests/<request>, or the same under a room's 요청. */
+export const getRequestHref = (request: string, room?: string | null) =>
+  `${room ? getRoomHref(room, "requests") : "/career/requests"}/${encodeURIComponent(request)}`;
+
+/** The request a person's own 요청 page shows; null on the list. */
+export const getRequestFromPath = (path: string): string | null => {
+  const [, root, tab, item] = (path.split(/[?#]/)[0] ?? "").split("/");
+  return root === "career" && tab === "requests" && CONNECTIONS_AVAILABLE ? segmentName(item) || null : null;
+};
 
 export const getCareerWorkspaceTabFromPath = (path: string) => {
   const pathname = path.split(/[?#]/)[0]?.replace(/\/+$/, "") || "/career";
@@ -92,164 +118,3 @@ export const getCareerWorkspaceTabFromPath = (path: string) => {
   if (["opportunities","views","resources"].includes(tab)) return "history";
   return isCareerWorkspaceTab(tab) ? tab : "home";
 };
-
-export type CareerDesktopNavTab = "tasks" | "history" | "profile" | "brief";
-
-export function CareerNewOpportunityIcon({
-  className,
-}: {
-  className?: string;
-}) {
-  return (
-    <Image
-      alt=""
-      className={cn("size-5", className)}
-      height={20}
-      src="/svgs/loader.svg"
-      width={20}
-    />
-  );
-}
-
-export const getCareerDesktopNavLabels = (
-  t: ReturnType<typeof useCareerT>
-): Record<CareerDesktopNavTab, string> => ({
-  tasks: t("career.tasks.title", "할 일"),
-  history: t("career.workspace.opportunities", "기회"),
-  profile: t("career.workspace.my_information", "내 정보"),
-  brief: t(
-    "career.profile.career_profile_workspace.search_brief_tab",
-    "원하는 조건"
-  ),
-});
-
-type TopTab = "home" | "chat" | "history" | "background";
-
-const CareerWorkspaceNav = ({
-  activeTab,
-  isMobile = false,
-  opportunityCount,
-  homeCount = 0,
-  onChangeTab,
-}: {
-  activeTab: CareerWorkspaceTab;
-  isMobile?: boolean;
-  opportunityCount: number;
-  /** New "볼 만한 것" items, shown on the mobile home tab. */
-  homeCount?: number;
-  onChangeTab: (tab: CareerWorkspaceTab) => void;
-}) => {
-  const t = useCareerT();
-  const { onLogout, onOpenSettings } = useCareerSidebarContext();
-  const { talentProfile, user } = useCareerProfileContext();
-  const profileName = String(
-    talentProfile.talentUser?.name ??
-      user?.user_metadata?.full_name ??
-      user?.user_metadata?.name ??
-      user?.email?.split("@")[0] ??
-      "Harper"
-  );
-  const profileEmail = talentProfile.talentUser?.email ?? user?.email ?? "";
-  const profileImageUrl = getCareerMenuProfileImageUrl({
-    authenticatedUserImageUrl: getAuthenticatedUserProfileImageUrl(user),
-    talentProfileImageUrl: talentProfile.talentUser?.profile_picture,
-  });
-  // Work Harper runs in the background joins the tabs while it runs, and stays while its page is open.
-  const background = useCareerBackgroundWorks();
-  const backgroundTab = useBackgroundWorkTab(background.works, activeTab === "background");
-  const selected: TopTab =
-    activeTab === "history"
-      ? "history"
-      : activeTab === "background" && backgroundTab.present
-        ? "background"
-        : isMobile && (activeTab === "home" || activeTab === "tasks")
-          ? "home"
-          : "chat";
-  const backgroundCount = backgroundWorkTabCount(backgroundTab.works);
-  const items: TabBoxItem<TopTab>[] = [
-    ...(isMobile
-      ? [
-          {
-            value: "home" as const,
-            label: t("career.sky.home", "홈"),
-            countLabel:
-              homeCount > 0 ? (
-                <span className="career-nav-count">{homeCount}</span>
-              ) : undefined,
-          },
-        ]
-      : []),
-    { value: "chat", label: t("career.sky.chat", "채팅") },
-    {
-      value: "history",
-      label: t("career.workspace.opportunities", "기회"),
-      countLabel:
-        opportunityCount > 0 ? (
-          <span className="career-nav-count">{opportunityCount}</span>
-        ) : undefined,
-    },
-    ...(backgroundTab.present
-      ? [{
-          value: "background" as const,
-          label: (
-            <CareerBackgroundWorkTabLabel
-              works={backgroundTab.works}
-              variant={isMobile ? "mobile" : "desktop"}
-              selected={selected === "background"}
-              leaving={backgroundTab.leaving}
-            />
-          ),
-          countLabel: backgroundCount ? <span className="career-nav-count">{backgroundCount}</span> : undefined,
-        }]
-      : []),
-  ];
-  return (
-    <>
-      <header className="career-topbar">
-        <div className="career-topbar-home" />
-        <TabBoxes<TopTab>
-          animateSelection
-          aria-label="Career"
-          className={cn("career-top-tabs", GLASS_CONTROL_SURFACE_CLASS_NAME)}
-          itemClassName="max-md:min-w-(--career-top-tab-height)"
-          variant="neutral"
-          size="lg"
-          activeValue={selected}
-          items={items}
-          onValueChange={onChangeTab}
-          onKeyDown={(event) => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
-              return;
-            const index = items.findIndex((item) => item.value === selected);
-            const next =
-              event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? items.length - 1
-                  : (index +
-                      (event.key === "ArrowRight" ? 1 : -1) +
-                      items.length) %
-                    items.length;
-            event.preventDefault();
-            onChangeTab(items[next].value);
-            event.currentTarget
-              .querySelectorAll<HTMLButtonElement>('[role="tab"]')
-              [next]?.focus();
-          }}
-        />
-        <div className="career-topbar-actions">
-          <CareerProfileMenu
-            profileImageUrl={profileImageUrl}
-            profileName={profileName}
-            profileEmail={profileEmail}
-            onLogout={onLogout}
-            onNavigate={onChangeTab}
-            onOpenSettings={onOpenSettings}
-            onOpenProfile={isMobile ? () => onChangeTab("me") : undefined}
-          />
-        </div>
-      </header>
-    </>
-  );
-};
-export default React.memo(CareerWorkspaceNav);

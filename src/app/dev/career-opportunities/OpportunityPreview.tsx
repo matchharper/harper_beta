@@ -9,8 +9,13 @@ import { MuteButton } from "@/components/ui/button";
 import { MessagesProvider } from "@/i18n/useMessage";
 import { previewOpportunities } from "./previewOpportunities";
 import PreviewHistoryPanel, { type Scenario } from "./PreviewHistoryPanel";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
+import "@/styles/career-dots.css";
+import "@/styles/career-dots-opportunities.css";
+import "@/styles/career-dots-documents.css";
 
 export default function OpportunityPreview() {
+  useCareerDotsRootSkin(true);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"current" | "proposal">("proposal");
   const [scenario, setScenario] = useState<Scenario>("ready");

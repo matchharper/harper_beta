@@ -11,19 +11,6 @@ export type CareerMatchingListPage = {
   nextCursor: string | null;
 };
 
-/** Harper's notes linked to one matching, for development inspection. */
-export type CareerMatchingNote = {
-  notes: Array<{
-    id: string;
-    kind: string;
-    title: string;
-    content: string;
-    revision: number;
-    created_at: string;
-    updated_at: string;
-  }>;
-};
-
 export type CareerMatchingResultsPage = {
   matching?: { id: string; title: string };
   opportunities: Array<{

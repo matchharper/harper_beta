@@ -1,7 +1,7 @@
 import type { Transition, Variants } from "motion/react";
 
 /**
- * Theme B's motion, in one place. The curves and the three speeds match the CSS tokens in career-dots.css
+ * /career's motion, in one place. The curves and the three speeds match the CSS tokens in career-dots.css
  * (--career-dots-ease, --career-dots-ease-in-out, --career-dots-fast/base/slow), read from muse.ai's stylesheet:
  * things that enter ease out, things that move between two places ease in and out.
  */

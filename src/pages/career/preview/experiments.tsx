@@ -12,6 +12,7 @@ import { TabBoxes } from "@/components/ui/tab-boxes";
 import { MessagesProvider } from "@/i18n/useMessage";
 import type { EvaluatedRole } from "@/lib/career/matching/evaluatedOptions.server";
 import { cn } from "@/lib/utils";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 /**
  * Browse all experiment preview for the team doc: a 추천 / Browse all tab over the opportunities Harper reviewed.
@@ -136,6 +137,7 @@ function BrowseAllFrame() {
 }
 
 export default function ExperimentsPreview() {
+  useCareerDotsRootSkin(true);
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { enabled: false } } }));
   return (
     <>

@@ -7,7 +7,7 @@ import { DotsText, dotsText } from "../../DotsText";
 import { dotsRise } from "../../motion";
 
 /*
- * The pieces an opportunity's own page in theme B is built from (CareerDotsOpportunityDetail and the parts of
+ * The pieces an opportunity's own page is built from (CareerDotsOpportunityDetail and the parts of
  * history/ it draws). Each look is decided here once; the page and those parts only place them.
  *
  * Spacing: four distances only, between sections (36px, mt-9), under a section's heading (10px, mb-2.5), between
@@ -46,8 +46,8 @@ export function DetailSubheading({ children }: { children: ReactNode }) {
 }
 
 /**
- * A section's body: its blocks one under another. Parts shared with theme A (할 일, 다음 일정, 전달한 자료, 채용 공고)
- * bring their own <section> with margins and headings of their own; here they sit at the same distances and their
+ * A section's body: its blocks one under another. Parts made outside this page (할 일, 다음 일정, 전달한 자료, 채용
+ * 공고) bring their own <section> with margins and headings of their own; here they sit at the same distances and their
  * headings read as DetailSubheading.
  */
 const DETAIL_BODY = cn(
@@ -66,8 +66,7 @@ export function DetailSection({ id, title, children }: { id: string; title: stri
   return (
     <motion.section
       variants={dotsRise}
-      // The page's sticky bar covers the top of the panel (md), so a section scrolled to stops under it.
-      className="mt-9 scroll-mt-4 md:scroll-mt-18 [&:not(:has(>[data-detail-body]>*))]:hidden"
+      className="mt-9 scroll-mt-4 [&:not(:has(>[data-detail-body]>*))]:hidden"
       data-detail-section={id}
       aria-label={title}
     >
@@ -119,7 +118,7 @@ export function DetailRowLink({
         cn(
           DETAIL_EDGE,
           "flex min-h-12 w-full items-center justify-between gap-3 rounded-dots-item bg-dots-fill pr-3.5 pl-4 text-left",
-          // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+          // `!`: the shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
           "!transition-colors !duration-(--career-dots-fast) !ease-dots hover:bg-dots-fill-hover"
         )
       )}

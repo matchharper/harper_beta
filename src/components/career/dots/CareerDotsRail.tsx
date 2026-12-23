@@ -1,5 +1,6 @@
 import React, { useEffect, type ReactNode } from "react";
 import { AnimateIcon } from "@animate-ui/react/icons";
+import { Door01Icon } from "@hugeicons/core-free-icons";
 import { CompassNeedle } from "@/components/animate-ui/icons/hugeicons/compass-needle";
 import { FolderOpen } from "@/components/animate-ui/icons/hugeicons/folder-open";
 // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
@@ -7,12 +8,15 @@ import { FolderOpen } from "@/components/animate-ui/icons/hugeicons/folder-open"
 import { GalleryVerticalEnd } from "@/components/animate-ui/icons/hugeicons/gallery-vertical-end";
 import { Message01More } from "@/components/animate-ui/icons/hugeicons/message-01-more";
 import { SquareKanban } from "@/components/animate-ui/icons/hugeicons/square-kanban";
+import { hugeicon } from "@/components/animate-ui/icons/hugeicons/hugeicon";
+import { Sent } from "@/components/animate-ui/icons/hugeicons/sent";
 import { UserRound } from "@/components/animate-ui/icons/hugeicons/user-round";
 import { HarperFace } from "@/components/career/face/HarperFace";
 import { BareButton } from "@/components/ui/button";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
 import { cn } from "@/lib/utils";
+import { useCareerConnections, waitingAnswers, waitingInRooms } from "@/hooks/career/useCareerConnections";
 import { useCareerMobileChatNotice } from "@/hooks/career/useCareerMobileChatNotice";
 import { useCareerChatPanelContext } from "../CareerChatPanelContext";
 import {
@@ -31,13 +35,17 @@ import {
   getCareerMenuProfileImageUrl,
 } from "../profileAvatar";
 import { DotsKeptNoticeAnchor } from "./opportunities/DotsKeptNotice";
+import { getDotsPlaceLabels } from "./opportunities/labels";
 import {
   clearProgressMark,
   useDotsKeptNotice,
 } from "./opportunities/keptNotice";
 import { DotsIcon, type DotsIconSource } from "./DotsIcon";
 
-/** The seven places theme B's rail leads to, plus the work Harper is doing in the background. */
+/** 방, here and on the person's way back to the list of rooms. */
+export const RoomIcon = hugeicon(Door01Icon);
+
+/** The seven places the rail leads to, plus the work Harper is doing in the background. */
 export type CareerDotsPlace =
   | "chat"
   | "recommended"
@@ -45,6 +53,10 @@ export type CareerDotsPlace =
   | "feed"
   | "explore"
   | "documents"
+  /** 요청: only for a person with connections. */
+  | "requests"
+  /** 방: the list of rooms. Inside one, RoomRail (connections/RoomRail.tsx) stands in this rail's place. */
+  | "rooms"
   | "me"
   | "background"
   /** Settings: no icon of its own, the avatar at the rail's foot opens it. */
@@ -60,10 +72,12 @@ export type DotsPlaceItem = {
   mark?: "unread" | "new";
   /** Drawn by the item itself (the chat's unread dot reads the messages). */
   badge?: ReactNode;
+  /** Set apart from the places above it by a thin line. */
+  apart?: boolean;
 };
 
 /**
- * The places theme B leads to, in the rail's order, with their marks: the rail draws them as icons and the phone's
+ * The places of /career, in the rail's order, with their marks: the rail draws them as icons and the phone's
  * drawer as rows, so both always list the same places. Background work joins while it runs or its page is open.
  */
 export function useDotsPlaces({
@@ -86,6 +100,9 @@ export function useDotsPlaces({
   useEffect(() => {
     if (place === "progress") clearProgressMark();
   }, [place, progressMark]);
+  // 요청 joins for a person with connections; a request that reached them marks 기회, where it is shown.
+  const connections = useCareerConnections().data;
+  const asked = connections?.asks.some((ask) => ask.stage === "waiting_for_them") ?? false;
   const items: DotsPlaceItem[] = [
     {
       place: "chat",
@@ -95,9 +112,9 @@ export function useDotsPlaces({
     },
     {
       place: "recommended",
-      label: t("career.dots.nav.recommended", "추천"),
+      label: getDotsPlaceLabels(t, Boolean(connections)).recommended,
       Icon: GalleryVerticalEnd,
-      mark: recommendedCount > 0 ? "new" : undefined,
+      mark: asked ? "unread" : recommendedCount > 0 ? "new" : undefined,
     },
     {
       place: "progress",
@@ -105,6 +122,14 @@ export function useDotsPlaces({
       Icon: SquareKanban,
       mark: progressMark ? "unread" : undefined,
     },
+    ...(connections
+      ? [{
+          place: "requests" as const,
+          label: t("career.connections.requests.title", "요청"),
+          Icon: Sent,
+          mark: waitingAnswers(connections) > 0 ? ("unread" as const) : undefined,
+        }]
+      : []),
     // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
     // { place: "feed", label: t("career.feed.title", "피드"), Icon: LayoutDashboard },
     {
@@ -122,6 +147,16 @@ export function useDotsPlaces({
       label: t("career.workspace.my_information", "내 정보"),
       Icon: UserRound,
     },
+    // The way out of the person's own places into the ones they share.
+    ...(connections
+      ? [{
+          place: "rooms" as const,
+          label: t("career.connections.rooms.nav", "방"),
+          Icon: RoomIcon,
+          mark: waitingInRooms(connections) > 0 ? ("unread" as const) : undefined,
+          apart: true,
+        }]
+      : []),
   ];
   const backgroundCount = backgroundWorkTabCount(backgroundTab.works);
   const backgroundItem = backgroundTab.present
@@ -170,15 +205,15 @@ export function DotsProfileMenu({
   return (
     <div>
       <CareerProfileMenu
-        // The rail: a 48px round tile, the avatar a 32px grey circle in it. The phone's drawer: a row as tall as the
+        // The rail: a 44px round tile, the avatar a 32px grey circle in it. The phone's drawer: a row as tall as the
         // places above it.
         triggerClassName={
           collapsed
             ? // Filled like a selected place while the settings page is in view.
-              "size-12 justify-center rounded-full p-0 aria-[current=page]:bg-black/4"
+              "size-11 justify-center rounded-full p-0 aria-[current=page]:bg-dots-fill-selected"
             : "h-[52px] rounded-[14px] px-2"
         }
-        avatarClassName={collapsed ? "size-8 rounded-full border-0 bg-[#e0e2e4] text-dots-secondary" : undefined}
+        avatarClassName={collapsed ? "size-8 rounded-full border-0 bg-[#e0e2e4] text-[13px] font-dots-medium text-dots-ink" : undefined}
         nameClassName={collapsed ? undefined : "font-semibold text-black/90"}
         emailClassName={collapsed ? undefined : "font-medium text-black/90"}
         profileImageUrl={profileImageUrl}
@@ -195,8 +230,15 @@ export function DotsProfileMenu({
   );
 }
 
+/** The rail's look, shared with a room's rail. */
+export const DOTS_RAIL = {
+  rail: "absolute inset-y-0 left-0 z-30 flex w-(--career-dots-rail-width) flex-col items-center border-r border-dots-border bg-dots-page pb-[18px]",
+  places: "flex flex-1 flex-col items-center gap-2 pt-[72px]",
+  line: "my-2 h-px w-7 flex-none bg-dots-fill-strong",
+} as const;
+
 /**
- * Theme B's left rail, laid out like muse.ai's: icons only, centered in the column's height, 48px round tiles
+ * The left rail, laid out like muse.ai's: icons only from the top, 44px round tiles 8px apart
  * with the selected one filled. The chat comes first and carries a blue dot while a reply is unread; the person's
  * avatar at the bottom opens the settings page in the right column. Icons move on hover (animate-ui's Hugeicons set).
  */
@@ -219,12 +261,9 @@ function CareerDotsRail({
     recommendedCount,
   });
   return (
-    <nav
-      aria-label="Career"
-      className="absolute inset-y-0 left-0 z-30 flex w-(--career-dots-rail-width) flex-col items-center border-r border-dots-border bg-dots-page pt-4 pb-[18px]"
-    >
-      {/* The icons, centered 40px above the middle of the rail (pb-20); the profile at the foot stays put. */}
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-20">
+    <nav aria-label="Career" className={DOTS_RAIL.rail}>
+      {/* The icons start 72px from the top, 8px apart; the profile at the foot stays put. */}
+      <div className={DOTS_RAIL.places}>
         {items.map((item) => {
           const button = (
             <RailButton
@@ -239,7 +278,12 @@ function CareerDotsRail({
             </RailButton>
           );
           // Where a saved recommendation went is said beside the place it went to.
-          return item.place === "progress" ? (
+          return item.apart ? (
+            <React.Fragment key={item.place}>
+              <span aria-hidden className={DOTS_RAIL.line} />
+              {button}
+            </React.Fragment>
+          ) : item.place === "progress" ? (
             <DotsKeptNoticeAnchor
               key={item.place}
               onOpenProgress={() => onSelect("progress")}
@@ -302,8 +346,8 @@ export function ChatUnreadDot({ chatShown }: { chatShown: boolean }) {
 }
 
 /**
- * The dot on a place: blue (9px) for something waiting on the person, a quiet grey (6px) for something new. It sits
- * at the top right of a 48px rail tile; the phone's bar and drawer move it from their own className
+ * The dot on a place: blue (8px) for something waiting on the person, a quiet grey (6px) for something new. It sits
+ * at the top right of a 44px rail tile; the phone's bar and drawer move it from their own className
  * ([&>[data-dots-mark]]:…, CareerDotsMobileNav).
  */
 export function DotsMark({
@@ -320,7 +364,7 @@ export function DotsMark({
       className={cn(
         "absolute rounded-full shadow-[0_0_0_2px_var(--career-dots-page)] animate-dots-pop motion-reduce:animate-none",
         mark === "unread"
-          ? "top-2 right-2 size-[9px] bg-dots-blue"
+          ? "top-2 right-2 size-2 bg-dots-blue"
           : "top-2.5 right-2.5 size-1.5 bg-dots-tertiary",
         className
       )}
@@ -328,7 +372,7 @@ export function DotsMark({
   );
 }
 
-function RailButton({
+export function RailButton({
   label,
   selected,
   mark,
@@ -353,11 +397,11 @@ function RailButton({
           className={cn(
             "relative grid size-11 flex-none place-items-center rounded-full",
             "text-black/85",
-            // `!`: theme A's shared button rule (career-floating-sky.css) sets the transition outside Tailwind's layer.
+            // `!`: the shared button rule (career-floating-sky.css) sets the transition outside Tailwind's layer.
             "!transition-[background-color,color,scale] !duration-(--career-dots-fast) !ease-dots active:scale-94",
-            // Hover: a 4% grey disc. Selected: 7.5%.
-            "not-aria-[current=page]:hover:bg-black/4 not-aria-[current=page]:active:bg-black/12",
-            "aria-[current=page]:bg-black/4 aria-[current=page]:hover:bg-black/8 aria-[current=page]:active:bg-black/12"
+            // Hovered or selected: a 5% grey disc.
+            "not-aria-[current=page]:hover:bg-dots-fill not-aria-[current=page]:active:bg-black/12",
+            "aria-[current=page]:bg-dots-fill-selected aria-[current=page]:hover:bg-dots-fill-hover aria-[current=page]:active:bg-black/12"
           )}
           onClick={onClick}
         >

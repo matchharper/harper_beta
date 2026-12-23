@@ -10,7 +10,7 @@ type T = ReturnType<typeof useCareerT>;
 export type DotsStage = Exclude<SavedOpportunityManagementStatus, "all">;
 
 /**
- * Theme B's words for where a kept opportunity stands. A row's status, the ⋯ menu and an opportunity's
+ * The words for where a kept opportunity stands. A row's status, the ⋯ menu and an opportunity's
  * own page all read these, so one stage never has two names.
  */
 export function getDotsStageLabel(stage: DotsStage, t: T) {
@@ -35,12 +35,14 @@ export function getDotsStageLabel(stage: DotsStage, t: T) {
 export const DOTS_SETTABLE_STAGES = ["saved", "applied", "connected", "offer", "closed"] as const satisfies readonly DotsStage[];
 
 /**
- * The places of theme B's opportunity pages, named the same in the panel bar, the segment and every way back.
+ * The places of the opportunity pages, named the same in the panel bar, the segment and every way back.
  * 추천 holds 추천 (what waits for an answer) and 전체 보기 (everything Harper's searches looked at);
  * 진행 상황 keeps what ended under 완료 and opens 넘긴 기회, the recommendations the person passed on.
+ * `divided`: for a person with connections the page also holds other people's requests, in categories they name
+ * (connections/ConnectionCategories.tsx), and is called 기회.
  */
-export const getDotsPlaceLabels = (t: T) => ({
-  recommended: t("career.dots.nav.recommended", "추천"),
+export const getDotsPlaceLabels = (t: T, divided = false) => ({
+  recommended: divided ? t("career.workspace.opportunities", "기회") : t("career.dots.nav.recommended", "추천"),
   fresh: t("career.dots.nav.new_tab", "추천"),
   reviewed: t("career.dots.nav.all_tab", "전체 보기"),
   progress: t("career.dots.nav.progress", "진행 상황"),
@@ -55,6 +57,12 @@ export function getDotsOpportunityName(item: Pick<CareerHistoryOpportunity, "com
 }
 
 /** The one forward action on an opportunity: apply, reach out, or accept what came through Harper. */
+/**
+ * The forward button of a Harper-connected role: the same blue as its `Harper 연결` mark, so it reads apart from
+ * applying to a posting (black). Pressing it has Harper introduce them; pressing the black one fills in a form.
+ */
+export const DOTS_CONNECTED_BUTTON = "bg-dots-link not-disabled:hover:bg-dots-link/90";
+
 export function getDotsForwardLabel(item: CareerHistoryOpportunity, t: T) {
   return item.isInternal || item.sourceType === "internal"
     ? getCareerPositiveActionLabel(item.opportunityType, t)

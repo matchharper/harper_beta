@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ResumeChangeRow, ResumeChangesButton } from "../resume/ResumeChanges";
+import { ResumeChangesButton } from "../resume/ResumeChanges";
 import { ResumeReviewField } from "../resume/ResumeReview";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
-import { readResumeAnswer, toggleResumeChange, writeResumeAnswer, type ResumeItemRecord } from "@/lib/career/forms/resumeItem";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { MuteButton } from "@/components/ui/button";
@@ -164,8 +162,6 @@ export function CareerFormField({
   /** The id of the text that explains this field (aria-describedby). */
   describedBy?: string;
 }) {
-  const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const content = getCareerFormContent(item);
   if (item.type === "text")
     return (
@@ -280,44 +276,8 @@ export function CareerFormField({
       </div>
     );
   if (item.type === "resume") {
-    // Theme B shows the whole resume with the changes marked on it (ResumeReview); theme A lists them here.
-    if (dots) return <ResumeReviewField id={id} item={item} value={value} disabled={Boolean(disabled || readOnly)} onChange={onChange} />;
-    // The resume that goes out: the one it starts from and Harper's changes for this posting, each kept or dropped here.
-    const records = (Array.isArray(content.records) ? content.records : []) as ResumeItemRecord[];
-    const answer = readResumeAnswer(item, value);
-    const { kept } = answer;
-    // A change resting on an earlier one (a bullet edited after it moved) is kept or dropped with it.
-    const toggle = (changeId: string, keep: boolean) => onChange(writeResumeAnswer({ ...answer, kept: toggleResumeChange(records, kept, changeId, keep) }));
-    const keepBox = (record: ResumeItemRecord) => (
-      <Checkbox
-        size="medium"
-        disabled={disabled || readOnly}
-        className={cn(readOnly && "disabled:opacity-100")}
-        checked={kept.includes(record.id)}
-        onChange={(event) => toggle(record.id, event.target.checked)}
-        aria-label={t("career.forms.resume.keep", "이 변경 넣기")}
-      />
-    );
-    return (
-      <div id={id} className="flex flex-col gap-1">
-        <p className="text-[13px] leading-5 text-neutral-muted">
-          {typeof content.fileName === "string" ? `${content.fileName} · ` : ""}
-          {t("career.forms.resume.summary", "바뀐 곳 {count} · 넣을 곳 {kept}", {
-            values: { count: String(records.length), kept: String(kept.length) },
-          })}
-        </p>
-        <ol className="flex flex-col">
-          {records.map((record) => (
-            <ResumeChangeRow
-              key={record.id}
-              change={record}
-              dropped={!kept.includes(record.id)}
-              control={keepBox(record)}
-            />
-          ))}
-        </ol>
-      </div>
-    );
+    // The whole resume, with the changes marked on it.
+    return <ResumeReviewField id={id} item={item} value={value} disabled={Boolean(disabled || readOnly)} onChange={onChange} />;
   }
   if (item.type === "document")
     return (

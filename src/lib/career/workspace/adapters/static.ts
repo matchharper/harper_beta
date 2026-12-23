@@ -11,9 +11,9 @@ import type { WorkspaceAdapter, WorkspaceListing, WorkspaceScope } from "../type
 
 // skills/
 
-function skillEntries(folder: string, pace: WorkspaceScope["recommendationPace"]): WorkspaceListing[] {
-  const skills = listSkills(pace);
-  const files = listSkillFiles(pace);
+function skillEntries(folder: string, pace: WorkspaceScope["recommendationPace"], connections: boolean): WorkspaceListing[] {
+  const skills = listSkills(pace, connections);
+  const files = listSkillFiles(pace, connections);
   const fileEntry = (path: string, text: string, depth: 1 | 2): WorkspaceListing => {
     const name = path.split("/")[1];
     const skill = skills.find(item => item.name === name);
@@ -42,12 +42,12 @@ export const skillsAdapter: WorkspaceAdapter = {
   prefix: "skills/",
   description: "How to do each kind of work well: one folder per skill with SKILL.md and longer references. Read-only.",
   async list(scope, folder, cursor) {
-    return pageEntries(skillEntries(asFolder(folder), scope.recommendationPace), cursor);
+    return pageEntries(skillEntries(asFolder(folder), scope.recommendationPace, Boolean(scope.connections)), cursor);
   },
   async read(scope, path) {
-    const text = readSkillFile(path, scope.recommendationPace);
+    const text = readSkillFile(path, scope.recommendationPace, Boolean(scope.connections));
     if (text === undefined) throw notFound(path);
-    const skill = listSkills(scope.recommendationPace).find(item => path.startsWith(`skills/${item.name}/`));
+    const skill = listSkills(scope.recommendationPace, Boolean(scope.connections)).find(item => path.startsWith(`skills/${item.name}/`));
     return { path, text: text.endsWith("\n") ? text : `${text}\n`, revision: skill?.version ?? contentRevision(text), updatedAt: null, writable: "none" };
   },
   async write(_scope, path) { throw readOnly(path, "the team keeps skills"); },

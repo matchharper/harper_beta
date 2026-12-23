@@ -36,7 +36,7 @@ import { CareerPanelPage, panelScroller, useCareerPanelPage } from "../CareerPan
 import { ResumeChangesDocument } from "./ResumeChanges";
 
 /**
- * The resume item of a form (theme B): a small view of the resume that goes out, and, opened, the whole resume with
+ * The resume item of a form: a small view of the resume that goes out, and, opened, the whole resume with
  * every change Harper made marked on its line. It opens as a page of the panel the form is in, with only its buttons
  * floating over it. Each change has its box at the right edge; 원본 shows the resume as it was in the same place, and
  * any line can be typed over. What they keep and type is the form's answer (resumeItem.ts):
@@ -634,7 +634,6 @@ export function ResumeReviewField({ id, item, value, disabled, onChange }: {
         </BareButton>
         {model ? (
           <DotsSegment
-            size="sm"
             label={t("career.resume.review.versions", "이력서 버전")}
             value={mode}
             onChange={switchMode}

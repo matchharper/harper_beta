@@ -405,7 +405,7 @@ export default function AuthCallback() {
     })();
   }, [router]);
 
-  // Career and company loading screens share one background (theme B's page), so sign-in shows one continuous
+  // Career and company loading screens share one background (/career's page), so sign-in shows one continuous
   // loading screen from the first frame, before the query that names the destination is ready.
   return (
     <main

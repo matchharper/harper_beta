@@ -14,7 +14,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ArrowUp,
   AudioLines,
   Building2,
   Check,
@@ -37,7 +36,6 @@ import { cn } from "@/lib/utils";
 import { ActionButton, BareButton, MuteButton } from "@/components/ui/button";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
-import { ChatComposerFrame } from "@/components/chat/ChatComposer";
 import {
   ChatComposerActionMenu,
   type ChatComposerActionMenuItem,
@@ -73,11 +71,7 @@ import {
   type CareerPendingFitQuestionAction,
   type CareerPendingInternalOpportunityAction,
 } from "@/lib/career/pendingActions";
-import {
-  CareerPendingActionContextCard,
-  CareerPendingActionQuote,
-  CareerReplyTargetCard,
-} from "./CareerPendingActionContextCard";
+import { CareerPendingActionQuote, CareerReplyTargetCard } from "./CareerPendingActionContextCard";
 import { getCareerWorkspaceTabFromPath } from "../CareerWorkspaceNav";
 import type { CareerComposerReplyTarget } from "@/components/career/types";
 import ChatAttachmentDraftList from "@/components/chat/ChatAttachmentDraftList";
@@ -89,10 +83,6 @@ import {
 import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments";
 import { showToast } from "@/components/toast/toast";
 import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/documentUploadLimits";
-import { OpportunityLearnMoreButton } from "@/components/career/history/OpportunityAskActions";
-import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
-import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
-import { shouldShowCareerComposerRoleActions } from "@/lib/career/composerRoleActions";
 import { useMessages } from "@/i18n/useMessage";
 import {
   useCareerDictation,
@@ -100,6 +90,7 @@ import {
   type CareerDictationError,
 } from "@/hooks/career/useCareerDictation";
 import CareerDictationWaveform from "./CareerDictationWaveform";
+import { CareerComposerFrame, CareerSendButton, DOTS_COMPOSER } from "./CareerComposerFrame";
 import { flushDocumentEdits } from "../documents/documentEditing";
 
 const RECENT_CHAT_HISTORY_WINDOW_MS = 60 * 60 * 1000;
@@ -108,26 +99,6 @@ const CAREER_CHAT_FILE_ACCEPT =
   ".pdf,.doc,.docx,.txt,.md,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg";
 const CAREER_RESUME_FILE_ACCEPT = ".pdf,.doc,.docx,.txt,.md";
 
-/**
- * Theme B's composer, over ChatComposerFrame's own layout (components/chat/ChatComposer.tsx). `max-md:` is a phone;
- * "collapsed" is the one-line pill a phone shows before it is tapped.
- *
- * The phone's text is 16px on purpose: iOS Safari zooms the page into any field whose text is under 16px when it is
- * tapped. The desktop writes at 15px, the size the chat reads in.
- */
-const DOTS_COMPOSER = {
-  // Its hairline darkens while it is being typed in. `!`: theme A's focus ring for the composer
-  // (career-floating-sky.css) sits outside Tailwind's layer.
-  frame: "focus-within:shadow-[0_0_0_1px_var(--career-dots-border-heavy),var(--career-dots-elevation-1)]!",
-  // What is typed and the placeholder, at one size and weight. The token overlay draws the same text, so it takes
-  // the same classes (`text`), or its highlighted opportunities would drift off the typed ones.
-  text: "text-base leading-6 font-dots-medium md:text-[15px] lg:text-[15px]",
-  placeholder: "placeholder:text-base placeholder:font-dots-medium md:placeholder:text-[15px]",
-  // The collapsed pill is 48px: 12px above and below the 24px line.
-  collapsed: "max-md:group-data-[expanded=false]/chat-composer:py-3",
-  // What the next message answers (a reply, a 할 일) and any files sit 10px in from the composer's edge, 8px apart.
-  context: "grid gap-2 px-2.5 pt-2.5",
-} as const;
 type CareerComposerOpportunityMention = CareerOpportunityMention & {
   isClickable?: boolean;
 };
@@ -153,7 +124,7 @@ type CareerComposerSubmission = {
   viewedDocumentId?: string;
   /** Written about their criteria, from 수정 on 원하는 조건. */
   aboutBrief?: boolean;
-  /** The message or opportunity it was written about (theme B). */
+  /** The message or opportunity it was written about. */
   replyTarget: CareerComposerReplyTarget | null;
 };
 
@@ -162,7 +133,6 @@ export type CareerComposerPendingActionHandler = (
 ) => void;
 
 type CareerComposerSectionProps = {
-  showConversationActions?: boolean;
   onMessageSubmit?: () => void;
   onPendingActionHandlerChange?: (
     handler: CareerComposerPendingActionHandler | null
@@ -242,7 +212,6 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
 };
 
 const CareerComposerContent = React.memo(function CareerComposerContent({
-  showConversationActions = true,
   onMessageSubmit,
   onPendingActionHandlerChange,
   chat,
@@ -285,26 +254,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     onForceCompleteOnboarding,
   } = chat;
   const t = useCareerT();
-  const dotsSkin = useCareerDotsSkin();
   const router = useRouter();
   const formPanel = useCareerFormPanel();
   const opportunityMentionListId = useId();
-  const companyJobsOpportunity = useCareerWorkspaceUiStore(
-    (state) => state.companyJobsOpportunity
-  );
-  const currentRoleActionOpportunity = useCareerWorkspaceUiStore(
-    (state) => state.desktopRoleActionOpportunity
-  );
-  const currentRoleActionScope = useCareerWorkspaceUiStore(
-    (state) => state.desktopRoleActionScope
-  );
-
-  const desktopRoleActionOpportunity =
-    companyJobsOpportunity ?? currentRoleActionOpportunity;
-  // On a company's page the button asks about the company.
-  const roleActionAboutCompany =
-    Boolean(companyJobsOpportunity) || currentRoleActionScope === "company";
-
   const logCareerEvent = useCareerLogEvent();
 
   const initialDraftText = initialChatDraft?.trim() ?? "";
@@ -330,7 +282,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     | CareerExploreReplyAction
     | null
   >(null);
-  const [pendingQuestionExpanded, setPendingQuestionExpanded] = useState(false);
   const { replyTarget, setReplyTarget } = useCareerComposerReply();
   const [shownReplyTarget, setShownReplyTarget] = useState(replyTarget);
   if (shownReplyTarget !== replyTarget) {
@@ -338,7 +289,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     // One thing at a time is being answered: a newly chosen message or opportunity replaces a selected request.
     if (replyTarget) {
       setSelectedPendingAction(null);
-      setPendingQuestionExpanded(false);
     }
   }
   const pendingActionHandlerRef =
@@ -944,7 +894,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         actionKind: action.kind,
       });
       setSelectedPendingAction(action);
-      setPendingQuestionExpanded(false);
       setReplyTarget(null);
       focusComposerAfterMenuSelection();
     },
@@ -1015,7 +964,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     setShowLinkInput(false);
     setReplyTarget(null);
     setSelectedPendingAction(null);
-    setPendingQuestionExpanded(false);
     setPendingFiles([]);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
     return submission;
@@ -1250,7 +1198,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         });
         if (saved) {
           setSelectedPendingAction(null);
-          setPendingQuestionExpanded(false);
         }
       } else {
         const additions = files.map(createDraftFileAttachment);
@@ -1311,28 +1258,12 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     },
   ];
 
-  const composerActionsHidden = !shouldShowCareerComposerRoleActions(draft);
-  // An opportunity open on desktop: asking about it is the button above the composer.
-  const roleActionOpportunity = showConversationActions
-    ? desktopRoleActionOpportunity
-    : null;
-  // Theme B has no canned question: asking about what is open is 질문하기 on the page, a reply in this composer.
-  const composerButton = roleActionOpportunity && !dotsSkin ? (
-    <OpportunityLearnMoreButton
-      key={roleActionOpportunity.id}
-      aboutCompany={roleActionAboutCompany}
-      item={roleActionOpportunity}
-      onSent={onMessageSubmit}
-    />
-  ) : null;
-
   const dismissReplyTarget = () => {
     setReplyTarget(null);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   };
   const dismissPendingAction = () => {
     setSelectedPendingAction(null);
-    setPendingQuestionExpanded(false);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   };
   const pendingResumeUpload =
@@ -1341,8 +1272,8 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     selectedPendingAction.resumeRequestToken
       ? () => openPendingResumePicker(selectedPendingAction)
       : undefined;
-  // Theme B quotes what the next message answers inside the composer, above where it is typed (muse.ai's reply).
-  const composerQuote = !dotsSkin ? null : replyTarget ? (
+  // What the next message answers is quoted inside the composer, above where it is typed (muse.ai's reply).
+  const composerQuote = replyTarget ? (
     <CareerReplyTargetCard
       key={
         replyTarget.kind === "message"
@@ -1365,9 +1296,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       resumeUploadPending={fileUploadPending || profileSavePending}
     />
   ) : null;
-  // Theme A lays a card being answered over the row of buttons above the composer instead.
-  const coverActionRow =
-    !dotsSkin && Boolean(selectedPendingAction || replyTarget);
 
   return (
     <div
@@ -1379,63 +1307,10 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         <CareerDailyExternalStatus />
         <InternalCallAnswersSlot>
           <React.Fragment>
-            {/* A card being answered covers the row of buttons above the input, in its place, instead of lifting it. */}
-            <div className="grid [&>*]:[grid-area:1/1]">
-              {/* A button and the application progress share one row; the progress keeps small at its right end.
-                  Covered, the row is not measured as the composer's row, so the chat fades out before the card. */}
-              <div
-                data-career-composer-actions={coverActionRow ? undefined : ""}
-                className={cn(
-                  "relative flex flex-wrap items-center gap-x-2",
-                  coverActionRow && "invisible"
-                )}
-              >
-                {composerButton ? (
-                  // Hidden, not only invisible, while the person types: an empty row would leave a gap above the input.
-                  <div
-                    className={cn(
-                      "mb-2 shrink-0",
-                      roleActionOpportunity && "hidden md:block",
-                      composerActionsHidden && "!hidden"
-                    )}
-                  >
-                    {composerButton}
-                  </div>
-                ) : null}
-                {/* Opened, the progress lifts out of the row; the row keeps its closed height so nothing below moves. */}
-                <div className="@container mb-2 min-w-0 flex-1 empty:hidden has-[[data-progress-expanded]]:min-h-7 md:has-[[data-progress-expanded]]:min-h-9">
-                  <CareerApplicationProgressPanel
-                    compact={Boolean(composerButton)}
-                    conversationId={conversationId}
-                  />
-                </div>
-              </div>
-              {/* Appears and goes at once, with no height or fade transition. */}
-              <div className="self-end">
-                {dotsSkin ? null : replyTarget ? (
-                  <div className="career-reply-slot">
-                    <CareerReplyTargetCard
-                      target={replyTarget}
-                      onDismiss={dismissReplyTarget}
-                    />
-                  </div>
-                ) : selectedPendingAction ? (
-                  <div className="career-reply-slot">
-                    <CareerPendingActionContextCard
-                      key={selectedPendingAction.id}
-                      action={selectedPendingAction}
-                      expanded={pendingQuestionExpanded}
-                      onDismiss={dismissPendingAction}
-                      onUploadResume={pendingResumeUpload}
-                      onToggleExpanded={() =>
-                        setPendingQuestionExpanded((current) => !current)
-                      }
-                      resumeUploadPending={
-                        fileUploadPending || profileSavePending
-                      }
-                    />
-                  </div>
-                ) : null}
+            {/* Opened, the progress lifts out of the row; the row keeps its closed height so nothing below moves. */}
+            <div data-career-composer-actions="" className="relative flex items-center">
+              <div className="mb-2 min-w-0 flex-1 empty:hidden has-[[data-progress-expanded]]:min-h-7 md:has-[[data-progress-expanded]]:min-h-9">
+                <CareerApplicationProgressPanel conversationId={conversationId} />
               </div>
             </div>
             <CareerAnimatedRegion
@@ -1473,9 +1348,8 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 onChange={(event) => void handleActionMenuFileChange(event)}
                 type="file"
               />
-              <ChatComposerFrame
+              <CareerComposerFrame
                 ref={textareaRef}
-                actionLayout="footer"
                 aria-activedescendant={opportunityMentionActiveDescendantId}
                 aria-autocomplete="list"
                 aria-controls={
@@ -1486,11 +1360,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 aria-expanded={
                   Boolean(opportunityMentionSearch) && !isTextInputLocked
                 }
-                className={cn(
-                  "overflow-visible [--radius-composer-collapsed:var(--radius-pill)]",
-                  dotsSkin && DOTS_COMPOSER.frame
-                )}
-                contextClassName={dotsSkin ? DOTS_COMPOSER.context : undefined}
+                className="overflow-visible"
                 context={
                   composerQuote || pendingFiles.length > 0 ? (
                     <>
@@ -1536,9 +1406,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 onSelect={(event) => {
                   opportunityTokens.handleSelect(event);
                 }}
-                enterKeyHint="send"
                 placeholder={composerPlaceholder}
-                rows={1}
                 maxRows={CAREER_COMPOSER_MAX_ROWS}
                 mobileMinRows={2}
                 disabled={isComposerActionLocked}
@@ -1565,22 +1433,17 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                     open={mobileActionMenuOpen}
                   />
                 }
-                textareaClassName={cn(
-                  "min-h-12 py-3 max-md:group-data-[expanded=false]/chat-composer:placeholder:text-neutral-soft",
-                  dotsSkin
-                    ? cn(DOTS_COMPOSER.text, DOTS_COMPOSER.placeholder, DOTS_COMPOSER.collapsed)
-                    : "max-md:group-data-[expanded=false]/chat-composer:py-3.5 max-md:group-data-[expanded=false]/chat-composer:font-normal",
-                  // Theme B's caret blinks in the action blue.
-                  dotsSkin && "caret-action",
-                  opportunityTokens.tokens.length > 0 &&
-                    cn("relative z-10 text-transparent", dotsSkin ? "caret-action" : "caret-neutral-primary")
-                )}
+                textareaClassName={
+                  opportunityTokens.tokens.length > 0
+                    ? "relative z-10 text-transparent"
+                    : undefined
+                }
                 overlay={
                   <>
                     {opportunityTokens.tokens.length > 0 ? (
                       <ChatComposerTokenOverlay
                         ref={opportunityMentionHighlightRef}
-                        className={cn("z-20 min-h-12 py-3", dotsSkin && DOTS_COMPOSER.text)}
+                        className={cn("z-20 min-h-12 py-3", DOTS_COMPOSER.text)}
                         getTokenAriaLabel={(token) =>
                           t(
                             "career.chat.career_composer_section.opportunity_token_aria_label",
@@ -1690,21 +1553,14 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                           <AudioLines className="size-4" />
                         </MuteButton>
                       ) : hasSendableDraft || !canStopChat ? (
-                        <MuteButton
+                        <CareerSendButton
                           onClick={() => void handleSend()}
                           disabled={
                             stopPending ||
                             !hasSendableDraft ||
                             isComposerActionLocked
                           }
-                          variant="dark"
-                          aria-label={t(
-                            "career.chat.career_composer_section.send_message_aria_label",
-                            "메시지 보내기"
-                          )}
-                        >
-                          <ArrowUp className="size-4" />
-                        </MuteButton>
+                        />
                       ) : null}
                     </div>
                   </div>

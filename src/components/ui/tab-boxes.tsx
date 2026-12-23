@@ -15,7 +15,7 @@ const neutralSelectedBackground = "bg-black";
 export const neutralTabBoxClassName = (size: TabBoxesSize = "md") =>
   cn(
     badgeVariants({ size }),
-    "rounded-full font-normal h-8 px-3 bg-neutral-1000-a05 text-neutral-primary"
+    "rounded-full font-tab-neutral h-8 px-3 bg-neutral-1000-a05 text-neutral-primary"
   );
 
 export type TabBoxItem<T extends string> = {
@@ -128,7 +128,7 @@ export function TabBoxes<T extends string>({
                   : selected
                     ? [
                         badgeVariants({ size }),
-                        "rounded-full font-normal h-8 px-3",
+                        "rounded-full font-tab-neutral h-8 px-3",
                         animated ? "bg-transparent" : neutralSelectedBackground,
                         "text-white",
                       ]

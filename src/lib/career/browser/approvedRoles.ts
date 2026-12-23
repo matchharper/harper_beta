@@ -1,5 +1,6 @@
 import { responsesIn } from "@/lib/shareLinks/approvedLink.server";
 import { looksLikeApplicationStart } from "@/lib/shareLinks/formGuard";
+import { roleRef } from "@/lib/career/roleRef";
 
 /**
  * #14: the roles of a submission that the referenced answers did not choose. A start form of delegated applications
@@ -18,9 +19,9 @@ export function rolesNotChosen(roleRefs: string[], authorization: { payload: unk
       const postings = looksLikeApplicationStart(response.formSnapshot) ? response.values.apply_postings : undefined;
       if (Array.isArray(postings)) {
         listed = true;
-        for (const id of postings) chosen.add(String(id));
-      } else for (const ref of response.formSnapshot.relatedRefs ?? []) if (ref.type === "role") chosen.add(String(ref.id));
+        for (const id of postings) chosen.add(roleRef(String(id)));
+      } else for (const ref of response.formSnapshot.relatedRefs ?? []) if (ref.type === "role") chosen.add(roleRef(String(ref.id)));
     }
   }
-  return listed ? [...new Set(roleRefs)].filter((id) => !chosen.has(id)) : [];
+  return listed ? [...new Set(roleRefs.map(roleRef))].filter((id) => !chosen.has(id)) : [];
 }

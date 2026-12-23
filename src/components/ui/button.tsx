@@ -103,7 +103,7 @@ const BareButton = React.forwardRef<HTMLButtonElement, BareButtonProps>(
 BareButton.displayName = "BareButton";
 
 const muteButtonVariants = cva(
-  "inline-flex h-fit items-center justify-center rounded-button border-(length:--button-border-width) backdrop-blur-button font-button shadow-(--shadow-button) outline-none transition-[background-color,border-color,color,box-shadow,opacity] duration-150 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg-basement disabled:pointer-events-none disabled:opacity-40",
+  "inline-flex h-fit items-center justify-center rounded-button border-(length:--button-border-width) backdrop-blur-button font-button tracking-(--button-tracking) shadow-(--shadow-button) outline-none transition-[background-color,border-color,color,box-shadow,opacity] duration-150 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg-basement disabled:pointer-events-none disabled:opacity-40",
   {
     variants: {
       variant: {
@@ -123,14 +123,14 @@ const muteButtonVariants = cva(
           "glass-button-interaction transition-[background-color,border-color,color,box-shadow,opacity,translate] duration-(--duration-glass-state) ease-(--ease-glass) motion-reduce:transition-none",
         ],
         transparent:
-          "border-transparent bg-transparent text-neutral-muted shadow-none hover:border-transparent hover:bg-button-hover hover:text-button-foreground active:bg-button-pressed",
+          "border-transparent bg-transparent text-neutral-muted shadow-none hover:border-transparent hover:bg-button-transparent-hover hover:text-button-foreground active:bg-button-pressed",
         // The action color: a step the person takes themselves, set apart from asking Harper (직접 수정).
         action:
           "border-action bg-action text-on-inverse hover:border-action/90 hover:bg-action/90 active:border-action/80 active:bg-action/80",
         warn: "border-critical/25 bg-critical-faded text-critical hover:border-critical/40 hover:bg-critical-faded/70 active:border-critical/50 active:bg-critical-faded",
         // A chip that is on but can't be changed (aria-disabled) shows no hover.
         neutral:
-          "border-stroke-subtle bg-button-selected text-button-foreground hover:border-button-border hover:bg-button-pressed active:border-button-border active:bg-button-pressed aria-disabled:cursor-default aria-disabled:hover:border-stroke-subtle aria-disabled:hover:bg-button-selected aria-disabled:active:border-stroke-subtle aria-disabled:active:bg-button-selected",
+          "border-button-neutral-border bg-button-selected text-button-foreground hover:border-button-border hover:bg-button-pressed active:border-button-border active:bg-button-pressed aria-disabled:cursor-default aria-disabled:hover:border-button-neutral-border aria-disabled:hover:bg-button-selected aria-disabled:active:border-button-neutral-border aria-disabled:active:bg-button-selected",
         // The chosen one among toggle chips (a reason, a template, a writer).
         selected:
           "border-button-selected-border bg-button-selected text-button-foreground hover:border-button-selected-border hover:bg-button-pressed active:border-button-selected-border active:bg-button-pressed",
@@ -157,7 +157,7 @@ const muteButtonVariants = cva(
 
 const muteButtonTextPaddingClassName = {
   sm: "px-[7px]",
-  md: "px-[9px]",
+  md: "px-(--button-md-px)",
   lg: "px-[14px]",
 } as const;
 

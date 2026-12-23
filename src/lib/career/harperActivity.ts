@@ -11,7 +11,7 @@ import type {
 } from "@/lib/career/contentSuggestions";
 
 /**
- * What Harper did for the person, as one list (Harper's panel in theme B, 활동). There is no feed on the server:
+ * What Harper did for the person, as one list (Harper's panel, 활동). There is no feed on the server:
  * each kind is read from the record the client already holds for it, at the time that record gives. An entry is
  * something that changes what the person has or has to do: opportunities recommended, an application prepared or
  * submitted, a company asked for a connection or connected, a to-do proposed, something to read or attend found, a

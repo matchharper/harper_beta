@@ -4,7 +4,15 @@ import {
   type OpsAbTestConclusion,
   type OpsAbTestRate,
 } from "@/lib/ops/abTests";
-import type { CareerThemeArm } from "@/lib/career/themeExperiment";
+
+/**
+ * The Career theme test, which ran from 2026-12-17 to 2026-12-22: half of the people who signed up from this time on
+ * saw theme B (Muse), the other half theme A. B is now the only design and nobody is assigned any more; the rows the
+ * test left in `logs` (career_theme_ab_exposure, with `arm` and `round`) are still read here for its results.
+ */
+export const CAREER_THEME_AB_START = "2026-12-17T14:30:00.000Z";
+
+export type CareerThemeArm = "current" | "dots";
 
 /** One account in the theme test, from CAREER_THEME_AB_SQL. */
 export type CareerThemeAbRow = {

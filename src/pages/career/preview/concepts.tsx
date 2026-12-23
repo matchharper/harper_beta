@@ -41,6 +41,7 @@ import { OpportunityWorkspace } from "@/components/career/preview/concepts/Oppor
 import OpportunityCard from "@/components/career/history/OpportunityCard";
 import { toOpportunity } from "@/components/career/preview/concepts/opportunityFixture";
 import s from "@/components/career/preview/concepts/Concepts.module.css";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 type Message = {
   role: "user" | "assistant";
@@ -189,6 +190,7 @@ export default function ConceptsPage({
 }: {
   initialConcept: ConceptId;
 }) {
+  useCareerDotsRootSkin(true);
   const application = usePreviewApplication();
   const router = useRouter(),
     selected =

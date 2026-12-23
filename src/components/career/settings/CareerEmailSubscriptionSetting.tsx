@@ -3,7 +3,6 @@ import { GroupedListRow, GroupedListText } from "@/components/ui/grouped-list";
 import { AppleSwitch } from "@/components/ui/switch";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
-import { CareerSettingRow } from "./CareerSettingRow";
 
 /**
  * One email subscription switch in Account settings: reads `{ subscribed }` from `endpoint` and posts the new value.
@@ -13,14 +12,12 @@ import { CareerSettingRow } from "./CareerSettingRow";
 export default function CareerEmailSubscriptionSetting({
   endpoint,
   eventName,
-  grouped = false,
   saveFailed,
   title,
 }: {
   endpoint: string;
   /** Logged as `click_settings_${eventName}_on|off`. */
   eventName: string;
-  grouped?: boolean;
   saveFailed: string;
   title: string;
 }) {
@@ -92,23 +89,10 @@ export default function CareerEmailSubscriptionSetting({
     ""
   );
 
-  if (grouped) {
-    return (
-      <GroupedListRow className="items-start py-4">
-        <GroupedListText title={title} description={desc} />
-        {toggle}
-      </GroupedListRow>
-    );
-  }
-
   return (
-    <CareerSettingRow
-      mobileActionPlacement="trailing"
-      title={title}
-      desc={desc}
-      action={
-        <div className="flex min-h-9 items-center sm:justify-end">{toggle}</div>
-      }
-    />
+    <GroupedListRow className="items-start py-4">
+      <GroupedListText title={title} description={desc} />
+      {toggle}
+    </GroupedListRow>
   );
 }

@@ -16,6 +16,7 @@ export type DeskView = {
   linked: Set<string>; // a person: searches that asked about them; a search: people it is talking with, and the company's other searches as `searches/<id>`
   snapshot: Map<string, string>; // the files as they were taken out, by the hash of their text
   own?: string; // a person's desk: their file in pool/
+  request?: string; // a search's desk: the request it works, when a member asked for it in their own conversation
 };
 
 // What a desk can see, as path prefixes in the database.
@@ -59,7 +60,8 @@ export async function openView(store: Store, desk: DeskId, now: Date, root?: str
       snapshot.set(f.path, hashOf(f.body));
     }
   }
-  const view = { root: dir, desk, linked, snapshot, own };
+  const request = desk.startsWith("searches/") ? (await store.search(id))?.requestId : undefined;
+  const view = { root: dir, desk, linked, snapshot, own, request };
   await Promise.all([writeSystemFiles(store, view, now), writeLinkedThreads(store, view)]);
   return view;
 }

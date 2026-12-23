@@ -77,6 +77,8 @@ export type ExternalSearchPlan = {
   includeContract: boolean;
   includeIntern: boolean;
   includeParttime: boolean;
+  /** false: only the kinds included above, without full-time postings. Absent: full-time ones as always. */
+  includeFulltime?: boolean;
   includeRemote: boolean;
   isPreferEntry: EntryPreference;
   /** Only the original SQL lab accepts legacy locations. Production uses countries. */

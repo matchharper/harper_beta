@@ -51,6 +51,13 @@ export class WorkspaceSession {
     for (const file of core.files) if (file.complete && file.revision) this.readLedger.set(ledgerKey(file.path), file.revision);
   }
 
+  /** In a run kept to one folder (scope.within), whether a path lies outside it. This run's own saved tool results stay readable. */
+  private outside(path: string) {
+    const within = this.scope.within;
+    if (!within) return false;
+    return !(path === within.slice(0, -1) || path.startsWith(within) || path === "tool-results" || path.startsWith("tool-results/"));
+  }
+
   private callOptions(extra?: WorkspaceCallOptions): WorkspaceCallOptions {
     return { ...(extra ?? {}), offloads: this.options.offloads };
   }
@@ -83,6 +90,9 @@ export class WorkspaceSession {
     } catch (error) {
       return { ok: false, text: errorText(error) };
     }
+    // The root of a run kept to one folder is that folder.
+    if (this.scope.within && path === "") path = this.scope.within.slice(0, -1);
+    if (this.outside(path)) return { ok: false, text: `${path} does not exist. This conversation's files are in ${this.scope.within}.` };
     const options = this.callOptions(extra);
     try {
       if (folder || path in PARENT_FOLDERS || `${path}/` in PARENT_FOLDERS) return await this.listFolder(asFolder(path), input.cursor);
@@ -131,7 +141,7 @@ export class WorkspaceSession {
   }
 
   private async listPage(folder: string, cursor?: string | null): Promise<WorkspaceListPage> {
-    if (!folder) return rootListing();
+    if (!folder) return rootListing(this.scope);
     if (folder === "tool-results/") return pageEntries(toolResultEntries(this.options.offloads), cursor);
     if (folder in PARENT_FOLDERS) {
       const all = await parentListing(folder, child => this.listPage(child));
@@ -160,6 +170,7 @@ export class WorkspaceSession {
       return { ok: false, text: errorText(error) };
     }
     if (folder) return { ok: false, text: `${path || "/"} is a folder; write takes a file path.` };
+    if (this.outside(path)) return { ok: false, text: `${path} is not a place in this conversation; its files are in ${this.scope.within}.` };
     if (typeof input.content !== "string") return { ok: false, text: "content is the whole text of the file." };
     const adapter = adapterFor(path);
     if (!adapter) return { ok: false, text: `${path} is not a place in the workspace; the root (read "/") lists them.` };
@@ -195,6 +206,7 @@ export class WorkspaceSession {
       return { ok: false, text: errorText(error) };
     }
     if (folder) return { ok: false, text: `${path || "/"} is a folder; edit takes a file path.` };
+    if (this.outside(path)) return { ok: false, text: `${path} is not a place in this conversation; its files are in ${this.scope.within}.` };
     if (!Array.isArray(input.edits) || !input.edits.length) return { ok: false, text: "edits is a list of {old, new}; give at least one." };
     const adapter = adapterFor(path);
     if (!adapter) return { ok: false, text: `${path} is not a place in the workspace; the root (read "/") lists them.` };
@@ -215,7 +227,10 @@ export class WorkspaceSession {
 
   async searchResult(input: { query: string; path?: string; since?: string; company?: string; limit?: number }, _extra?: WorkspaceCallOptions): Promise<WorkspaceResult> {
     try {
-      return { ok: true, text: await searchWorkspace(this.scope, input) };
+      const within = this.scope.within;
+      // A run kept to one folder searches that folder, whatever path was asked for.
+      const kept = within && (!input.path || this.outside(normalizePath(input.path).path)) ? { ...input, path: within } : input;
+      return { ok: true, text: await searchWorkspace(this.scope, kept) };
     } catch (error) {
       return { ok: false, text: this.failure("Searching", input.path ?? "the workspace", error) };
     }

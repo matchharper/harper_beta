@@ -90,18 +90,12 @@ const CallSessionView = ({
 const CareerChatPanelContent = ({
   pendingAction,
   onPendingActionHandled,
-  homeContent,
-  mobilePage,
-  showMobileChat = false,
   docked = false,
   onMessageSubmit,
 }: {
   pendingAction?: CareerComposerPendingAction | null;
   onPendingActionHandled?: () => void;
-  homeContent?: React.ReactNode;
-  mobilePage?: "home" | "chat" | "history" | null;
-  showMobileChat?: boolean;
-  /** Under another page (theme B on a phone): the composer alone, the conversation out of view. */
+  /** Under another page (on a phone): the composer alone, the conversation out of view. */
   docked?: boolean;
   onMessageSubmit?: () => void;
 } = {}) => {
@@ -278,9 +272,6 @@ const CareerChatPanelContent = ({
       }) as React.CSSProperties,
     [composerActionsHeight, composerOverlayHeight]
   );
-  const homeActive = mobilePage ? mobilePage === "home" : Boolean(homeContent);
-  const chatActive = mobilePage ? mobilePage === "chat" : !homeContent;
-
   const chatContent = showInitialWelcome ? (
     <CareerWelcomeScreen />
   ) : (
@@ -289,23 +280,9 @@ const CareerChatPanelContent = ({
       className="relative isolate flex min-h-0 flex-1 flex-col overflow-clip [transform:translate(0)]"
       style={chatLayoutStyle}
     >
-      {homeContent && (
-        <div
-          className="career-mobile-home"
-          data-career-mobile-page-surface="home"
-          inert={!homeActive}
-        >
-          {homeContent}
-        </div>
-      )}
-      <div
-        className="career-chat-timeline"
-        data-career-mobile-page-surface="chat"
-        hidden={!chatActive && !showMobileChat}
-        inert={!chatActive}
-      >
+      <div className="career-chat-timeline">
         <CareerTimelineSection
-          active={chatActive}
+          active
           onOpenPendingAction={handleOpenPendingAction}
           pendingActionActivationPending={pendingActionActivationPending}
         />
@@ -313,12 +290,10 @@ const CareerChatPanelContent = ({
       <div
         ref={composerOverlayRef}
         data-career-mobile-composer
-        data-career-workspace-swipe-ignore
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-composer-fade"
       >
         <div className="pointer-events-auto">
           <CareerComposerSection
-            showConversationActions={!homeActive}
             onMessageSubmit={onMessageSubmit}
             onPendingActionHandlerChange={handlePendingActionHandlerChange}
           />
@@ -333,9 +308,8 @@ const CareerChatPanelContent = ({
   // takes 질문하기's context in place, and a message sent from here brings the chat forward (onMessageSubmit).
   if (docked && !callSessionActive)
     return (
-      <section className="career-chat-dock" data-career-mobile-composer data-career-workspace-swipe-ignore>
+      <section className="career-chat-dock" data-career-mobile-composer>
         <CareerComposerSection
-          showConversationActions={false}
           onMessageSubmit={onMessageSubmit}
           onPendingActionHandlerChange={handlePendingActionHandlerChange}
         />

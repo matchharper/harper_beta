@@ -36,6 +36,7 @@ const jobSchema = z.object({
     replyExpected: z.boolean(),
   }).optional(),
   harperEventKey: z.string().optional(),
+  guestTurn: z.object({ key: z.string(), notice: z.string().optional() }).optional(),
 });
 
 /** Both queue transports resume through the same ownership checks and reply claim. */
@@ -43,6 +44,12 @@ export async function processCareerAgentReply(raw: unknown) {
   const job = jobSchema.parse(raw);
   if (!ownsCareerExecution(job.executionEnvironment)) return;
   const admin = getTalentSupabaseAdmin();
+  // Someone who is not a member has no conversation: their thread is mail (harper/guestTurn.ts).
+  if (job.guestTurn) {
+    const { runGuestTurn } = await import("./harper/guestTurn");
+    await runGuestTurn({ admin, guestId: job.userId, key: job.guestTurn.key, notice: job.guestTurn.notice });
+    return;
+  }
   const { data: conversation, error } = await admin.from("talent_conversations")
     .select("id").eq("id", job.conversationId).eq("user_id", job.userId).maybeSingle();
   if (error) throw error;

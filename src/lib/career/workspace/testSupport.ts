@@ -23,9 +23,13 @@ function likeRegex(pattern: string) {
 }
 
 function compare(a: unknown, b: unknown) {
-  if (a === b) return 0;
+  // A filter's value arrives as text, so 41 and "41" are the same value.
+  if (a === b || (a != null && b != null && String(a) === String(b))) return 0;
   if (a === null || a === undefined) return -1;
   if (b === null || b === undefined) return 1;
+  // Numbers order as numbers, as they do in Postgres: message 10 comes after message 9.
+  const numeric = /^-?\d+(\.\d+)?$/;
+  if (numeric.test(String(a)) && numeric.test(String(b))) return Number(a) < Number(b) ? -1 : 1;
   return String(a) < String(b) ? -1 : 1;
 }
 

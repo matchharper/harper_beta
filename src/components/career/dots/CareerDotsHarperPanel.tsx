@@ -36,7 +36,7 @@ const NO_APPLICATIONS: CareerApplicationProgress[] = [];
 const NO_WORKS: CareerBackgroundWork[] = [];
 
 /**
- * Harper's own panel in theme B, opened from Harper's face at the top of the chat: who it is and what it is doing
+ * Harper's own panel, opened from Harper's face at the top of the chat: who it is and what it is doing
  * now, then three tabs. 예약된 작업 is what it will do, 활동 is what it did for the person (with what waits on them
  * first), 정리한 작업 is what it wrote down about each day's work. The tab and an opened schedule or entry live in
  * the URL (`harperTab`, `workItem`), so back closes an opened item and a reload keeps the place.

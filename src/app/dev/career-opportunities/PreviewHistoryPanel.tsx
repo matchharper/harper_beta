@@ -15,7 +15,6 @@ import {
 import CareerHistoryPanel from "@/components/career/CareerHistoryPanel";
 import { useCareerHistoryContext } from "@/components/career/CareerSidebarContext";
 import OpportunityCard from "@/components/career/history/OpportunityCard";
-import NewOpportunityList from "@/components/career/history/NewOpportunityList";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
@@ -130,7 +129,11 @@ export default function PreviewHistoryPanel({
     timer.current = setTimeout(publish, 1800);
   };
 
-  if (router.query.historyTab && router.query.historyTab !== "new") {
+  // 현재 방식 is the product's own 기회 page; so is every tab other than 추천.
+  if (
+    mode === "current" ||
+    (router.query.historyTab && router.query.historyTab !== "new")
+  ) {
     return <CareerHistoryPanel />;
   }
 
@@ -212,199 +215,181 @@ export default function PreviewHistoryPanel({
 
   return (
     <>
-      {mode === "current" ? (
-        <NewOpportunityList
-          items={items.filter(
-            (item) => !["demo-10", "demo-11"].includes(item.id)
-          )}
-          expandedOpportunityId={expanded}
-          onToggleOpportunity={toggle}
-          onApply={setActionItem}
-          onNegative={(item) => {
-            void onUpdateHistoryOpportunityFeedback(item.id, "negative");
-          }}
-          onKeep={save}
-          onPositive={(item) =>
-            item.isInternal ? setActionItem(item) : save(item)
-          }
-        />
-      ) : (
-        <div className="space-y-10 pb-6 pt-5">
-          <section className="space-y-5" aria-label="Harper의 연결">
-            <div className="space-y-2">
-              <h2 className="flex items-center gap-2.5 text-base font-medium leading-7">
-                Harper의 연결{" "}
-                <span className="text-[13px] font-normal text-neutral-muted">
-                  {internal.length}
-                </span>
-              </h2>
-              {internal.length ? (
-                <p className="text-sm leading-6 text-neutral-muted">
-                  Harper가 연결해드리는 기회들입니다.
-                </p>
+      <div className="space-y-10 pb-6 pt-5">
+        <section className="space-y-5" aria-label="Harper의 연결">
+          <div className="space-y-2">
+            <h2 className="flex items-center gap-2.5 text-base font-medium leading-7">
+              Harper의 연결{" "}
+              <span className="text-[13px] font-normal text-neutral-muted">
+                {internal.length}
+              </span>
+            </h2>
+            {internal.length ? (
+              <p className="text-sm leading-6 text-neutral-muted">
+                Harper가 연결해드리는 기회들입니다.
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">{internal.map(card)}</div>
+        </section>
+        <section className="space-y-5" aria-label="추천 Jobs">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-medium leading-7">Jobs</h2>
+            <MuteButton
+              size="sm"
+              variant="transparent"
+              onClick={() => setCriteriaOpen(true)}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              추천 기준
+            </MuteButton>
+          </div>
+          {searching ||
+          state === "arrival" ||
+          state === "partial" ||
+          state === "error" ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-1000-a10 bg-white px-3 py-2.5 text-[13px] leading-6"
+            >
+              <span className="flex items-center gap-2">
+                {searching ? (
+                  <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                ) : null}
+                {searching
+                  ? state === "change"
+                    ? "한국 기준으로 다시 살펴보고 있어요."
+                    : "새 기회를 검토하고 있어요."
+                  : state === "arrival"
+                    ? "새 추천 2개가 도착했어요."
+                    : state === "partial"
+                      ? "검토를 마친 기회 2개를 먼저 보여드려요."
+                      : "이번 검토를 완료하지 못했어요. 기존 추천은 그대로예요."}
+              </span>
+              {state === "arrival" ? (
+                <MuteButton size="sm" variant="neutral" onClick={publish}>
+                  목록 업데이트
+                </MuteButton>
+              ) : null}
+              {state === "change" && searching ? (
+                <MuteButton size="sm" variant="transparent" onClick={publish}>
+                  완료 결과 보기 · 데모
+                </MuteButton>
+              ) : null}
+              {!searching && (state === "partial" || state === "error") ? (
+                <MuteButton
+                  size="sm"
+                  variant="transparent"
+                  onClick={requestReview}
+                >
+                  다시 요청
+                </MuteButton>
               ) : null}
             </div>
-            <div className="space-y-1.5">{internal.map(card)}</div>
-          </section>
-          <section className="space-y-5" aria-label="추천 Jobs">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-medium leading-7">Jobs</h2>
-              <MuteButton
-                size="sm"
-                variant="transparent"
-                onClick={() => setCriteriaOpen(true)}
-              >
-                <SlidersHorizontal className="size-3.5" />
-                추천 기준
-              </MuteButton>
-            </div>
-            {searching ||
-            state === "arrival" ||
-            state === "partial" ||
-            state === "error" ? (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-1000-a10 bg-white px-3 py-2.5 text-[13px] leading-6"
-              >
-                <span className="flex items-center gap-2">
-                  {searching ? (
-                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
-                  ) : null}
-                  {searching
-                    ? state === "change"
-                      ? "한국 기준으로 다시 살펴보고 있어요."
-                      : "새 기회를 검토하고 있어요."
-                    : state === "arrival"
-                      ? "새 추천 2개가 도착했어요."
-                      : state === "partial"
-                        ? "검토를 마친 기회 2개를 먼저 보여드려요."
-                        : "이번 검토를 완료하지 못했어요. 기존 추천은 그대로예요."}
-                </span>
-                {state === "arrival" ? (
-                  <MuteButton size="sm" variant="neutral" onClick={publish}>
-                    목록 업데이트
-                  </MuteButton>
-                ) : null}
-                {state === "change" && searching ? (
-                  <MuteButton size="sm" variant="transparent" onClick={publish}>
-                    완료 결과 보기 · 데모
-                  </MuteButton>
-                ) : null}
-                {!searching && (state === "partial" || state === "error") ? (
+          ) : null}
+          {primary.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 text-[13px] text-neutral-muted">
+                <h3 className="text-[14px] font-normal">먼저 살펴볼 기회</h3>
+                <span>{updated ? "방금 검토" : "10월 28일 검토"}</span>
+              </div>
+              <div className="space-y-1.5">{primary.map(card)}</div>
+              {additional.length > 0 ? (
+                <>
                   <MuteButton
                     size="sm"
                     variant="transparent"
-                    onClick={requestReview}
+                    aria-expanded={more}
+                    onClick={() => setMore((current) => !current)}
                   >
-                    다시 요청
+                    <ChevronDown
+                      className={`size-3.5 transition-transform ${more ? "rotate-180" : ""}`}
+                    />
+                    {more
+                      ? "접기"
+                      : `함께 검토한 기회 ${additional.length}개`}
                   </MuteButton>
-                ) : null}
-              </div>
-            ) : null}
-            {primary.length > 0 ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 text-[13px] text-neutral-muted">
-                  <h3 className="text-[14px] font-normal">먼저 살펴볼 기회</h3>
-                  <span>{updated ? "방금 검토" : "10월 28일 검토"}</span>
-                </div>
-                <div className="space-y-1.5">{primary.map(card)}</div>
-                {additional.length > 0 ? (
-                  <>
-                    <MuteButton
-                      size="sm"
-                      variant="transparent"
-                      aria-expanded={more}
-                      onClick={() => setMore((current) => !current)}
-                    >
-                      <ChevronDown
-                        className={`size-3.5 transition-transform ${more ? "rotate-180" : ""}`}
-                      />
-                      {more
-                        ? "접기"
-                        : `함께 검토한 기회 ${additional.length}개`}
-                    </MuteButton>
-                    {more ? (
-                      <div className="space-y-1.5">{additional.map(card)}</div>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            ) : state === "empty" ? (
-              <div className="space-y-3 py-4">
-                <p className="text-sm text-neutral-muted">
-                  이번 검토에서는 추천할 기회를 찾지 못했어요.
-                </p>
-                <MuteButton
-                  size="sm"
-                  variant="neutral"
-                  onClick={() => setCriteriaOpen(true)}
-                >
-                  추천 기준 확인
-                </MuteButton>
-              </div>
-            ) : state !== "change" ? (
-              <p className="text-sm text-neutral-muted">
-                지금 추천된 기회를 모두 살펴봤어요.
-              </p>
-            ) : null}
-            <div className="border-t border-neutral-1000-a05 pt-4">
-              <MuteButton
-                variant="transparent"
-                className="w-full justify-between px-0"
-                aria-expanded={historyOpen}
-                onClick={() => setHistoryOpen((current) => !current)}
-              >
-                <span>
-                  이전 추천{" "}
-                  <span className="ml-2 text-neutral-muted">{past.length}</span>
-                </span>
-                <ChevronDown
-                  className={`size-4 transition-transform ${historyOpen ? "rotate-180" : ""}`}
-                />
-              </MuteButton>
-              {state === "change" ? (
-                <p className="mt-1 text-[13px] leading-6 text-neutral-muted">
-                  미국 기준의 추천은 여기에 남겨뒀어요. 저장·지원한 기회는 내
-                  기회에서 볼 수 있어요.
-                </p>
-              ) : null}
-              {historyOpen ? (
-                <div className="mt-4 space-y-3">
-                  <Input
-                    aria-label="이전 추천 검색"
-                    placeholder="회사, 포지션 검색"
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value);
-                      setHistoryLimit(12);
-                    }}
-                  />
-                  <p className="text-xs text-neutral-muted">
-                    현재 기준으로 모두 다시 검토한 목록은 아니에요.
-                  </p>
-                  <div className="space-y-1.5">
-                    {filteredPast.slice(0, historyLimit).map(card)}
-                  </div>
-                  {filteredPast.length > historyLimit ? (
-                    <MuteButton
-                      size="sm"
-                      variant="transparent"
-                      onClick={() => setHistoryLimit((count) => count + 12)}
-                    >
-                      더보기
-                    </MuteButton>
+                  {more ? (
+                    <div className="space-y-1.5">{additional.map(card)}</div>
                   ) : null}
-                  {!filteredPast.length ? (
-                    <p className="text-sm text-neutral-muted">
-                      검색 결과가 없어요.
-                    </p>
-                  ) : null}
-                </div>
+                </>
               ) : null}
             </div>
-          </section>
-        </div>
-      )}
+          ) : state === "empty" ? (
+            <div className="space-y-3 py-4">
+              <p className="text-sm text-neutral-muted">
+                이번 검토에서는 추천할 기회를 찾지 못했어요.
+              </p>
+              <MuteButton
+                size="sm"
+                variant="neutral"
+                onClick={() => setCriteriaOpen(true)}
+              >
+                추천 기준 확인
+              </MuteButton>
+            </div>
+          ) : state !== "change" ? (
+            <p className="text-sm text-neutral-muted">
+              지금 추천된 기회를 모두 살펴봤어요.
+            </p>
+          ) : null}
+          <div className="border-t border-neutral-1000-a05 pt-4">
+            <MuteButton
+              variant="transparent"
+              className="w-full justify-between px-0"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen((current) => !current)}
+            >
+              <span>
+                이전 추천{" "}
+                <span className="ml-2 text-neutral-muted">{past.length}</span>
+              </span>
+              <ChevronDown
+                className={`size-4 transition-transform ${historyOpen ? "rotate-180" : ""}`}
+              />
+            </MuteButton>
+            {state === "change" ? (
+              <p className="mt-1 text-[13px] leading-6 text-neutral-muted">
+                미국 기준의 추천은 여기에 남겨뒀어요. 저장·지원한 기회는 내
+                기회에서 볼 수 있어요.
+              </p>
+            ) : null}
+            {historyOpen ? (
+              <div className="mt-4 space-y-3">
+                <Input
+                  aria-label="이전 추천 검색"
+                  placeholder="회사, 포지션 검색"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setHistoryLimit(12);
+                  }}
+                />
+                <p className="text-xs text-neutral-muted">
+                  현재 기준으로 모두 다시 검토한 목록은 아니에요.
+                </p>
+                <div className="space-y-1.5">
+                  {filteredPast.slice(0, historyLimit).map(card)}
+                </div>
+                {filteredPast.length > historyLimit ? (
+                  <MuteButton
+                    size="sm"
+                    variant="transparent"
+                    onClick={() => setHistoryLimit((count) => count + 12)}
+                  >
+                    더보기
+                  </MuteButton>
+                ) : null}
+                {!filteredPast.length ? (
+                  <p className="text-sm text-neutral-muted">
+                    검색 결과가 없어요.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </section>
+      </div>
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>

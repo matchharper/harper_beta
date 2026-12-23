@@ -251,6 +251,8 @@ export type RunCareerChatTurnArgs = {
   sourceMessageCursor?: number;
   abortSignal?: AbortSignal;
   deadlineAt?: number;
+  /** Before each step: whether this reply should step aside and be continued later (capabilities/runtime.ts). */
+  yieldWhen?: () => Promise<boolean>;
   onAgentCheckpoint?: (checkpoint: CareerReplyCheckpoint) => Promise<void>;
   onAgentTurnStarted?: (claimId: string) => Promise<void>;
   onArtifactMessage?: (message: TalentMessageResponse) => void;
@@ -1247,6 +1249,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     // The shared server path is also used by routes with a 240-second budget.
     // Leave time to persist the transcript and hand it to the continuation queue.
     deadlineAt: args.deadlineAt ?? (args.onAgentCheckpoint ? requestStartedAt + 200_000 : undefined),
+    yieldWhen: args.yieldWhen,
     onCheckpoint: args.onAgentCheckpoint,
     selectorInput: {
       messages: llmMessages,

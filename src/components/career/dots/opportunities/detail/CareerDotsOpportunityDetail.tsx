@@ -83,7 +83,11 @@ import type {
   CareerOpportunitySavedStage,
 } from "../../../types";
 import { CompanyLogo } from "../../../watchlist/CompanyLogo";
-import { CareerPanelIdentity } from "../../CareerDotsPanelChrome";
+import {
+  CareerPanelActions,
+  CareerPanelIdentity,
+  useCareerDotsPanelChrome,
+} from "../../CareerDotsPanelChrome";
 import { dotsPop, dotsRise } from "../../motion";
 import {
   canBlockDotsCompany,
@@ -95,6 +99,7 @@ import {
 } from "../DotsOpportunityMenu";
 import { DotsLogo } from "../DotsLogo";
 import {
+  DOTS_CONNECTED_BUTTON,
   DOTS_SETTABLE_STAGES,
   getDotsOpportunityName,
   getDotsSourceLinkLabel,
@@ -109,7 +114,7 @@ import {
   getOpportunityDetailStatus,
   type OpportunityDetailStatus,
 } from "./opportunityDetailStatus";
-import { useDetailSections } from "./useDetailSections";
+import { useScrolledPast } from "./useScrolledPast";
 import { LinkSquare02 } from "@/components/animate-ui/icons/hugeicons/link-square-02";
 import { Loading03 } from "@/components/animate-ui/icons/hugeicons/loading-03";
 import { DotsIcon } from "../../DotsIcon";
@@ -153,7 +158,7 @@ export type CareerDotsOpportunityDecision = {
 
 export type CareerDotsOpportunityDetailProps = {
   item: CareerHistoryOpportunity;
-  /** The page's one way back (CareerPageBack around theme A's own control). */
+  /** The page's one way back (CareerPageBack). */
   back: ReactNode;
   className?: string;
   /** A posting opened on its own: until the person keeps it, it has no state of theirs to show. */
@@ -162,8 +167,6 @@ export type CareerDotsOpportunityDetailProps = {
   /** Shown as an alert under the action bar (a save that failed). */
   error?: string;
   decision?: CareerDotsOpportunityDecision;
-  /** Buttons a caller built itself; drawn in the bar as they are when `decision` is not given. */
-  legacyActions?: ReactNode;
   savedStatus?: CareerOpportunityManagementStatus;
   timelineError?: ReactNode;
   onApply?: () => void;
@@ -187,8 +190,7 @@ export type CareerDotsOpportunityDetailProps = {
 
 /** A long posting or company overview shows this much before 더보기. */
 const COLLAPSED_HEIGHT = 320;
-const SECTION_IDS = ["progress", "why", "summary", "company", "role"] as const;
-type SectionId = (typeof SECTION_IDS)[number];
+type SectionId = "progress" | "why" | "summary" | "company" | "role";
 
 /** The page's blocks rise in one after another; six of them take 100ms in all. */
 const PAGE_ENTER: Variants = {
@@ -214,30 +216,6 @@ const HEAD_FACT = cn(
   "not-last:after:mx-1.5 not-last:after:text-dots-tertiary not-last:after:content-['·']",
   "data-[tone=attention]:font-dots-medium data-[tone=attention]:text-dots-attention",
   "data-[tone=critical]:font-dots-medium data-[tone=critical]:text-critical"
-);
-
-/**
- * The action bar: in the panel (md) it stays at the top of the scroll once the header has gone. Its own padding is
- * inside the distance to the first section, not on top of it (its buttons have an edge: 6px less its 8px).
- */
-const STICKY = cn(
-  "-mb-0.5 mt-3 grid gap-1.5 py-2 empty:hidden",
-  // Flush under the panel bar: the scroller's top padding is taken back (career-dots.css). A little wider than the
-  // column, so nothing scrolling under it shows at its sides.
-  "md:sticky md:top-[calc(-1*var(--career-dots-scroll-top,0px))] md:z-5 md:-mx-2 md:bg-dots-page md:px-2",
-  // No line under it: what scrolls beneath thins out over a few pixels once it is stuck.
-  "md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-3",
-  "md:after:bg-linear-to-b md:after:from-dots-page md:after:to-transparent md:after:opacity-0",
-  "md:after:transition-opacity md:after:duration-(--career-dots-base) md:after:ease-dots md:data-stuck:after:opacity-100"
-);
-
-/** Buttons a caller built for theme A, drawn in the bar as theme B's pills (the black one first). */
-const LEGACY_ACTIONS = cn(
-  "contents [&>*]:flex [&>*]:flex-wrap [&>*]:gap-2",
-  "[&_button]:h-9 [&_button]:w-auto [&_button]:rounded-full [&_button]:border-0 [&_button]:px-4 [&_button]:shadow-none",
-  "[&_button]:bg-dots-fill [&_button]:text-dots-sm [&_button]:font-dots-medium [&_button]:text-dots-ink",
-  "[&_button.bg-primary]:order-first [&_button.bg-primary]:bg-dots-ink [&_button.bg-primary]:text-white",
-  "[&_button:not(:disabled,.bg-primary)]:hover:bg-dots-fill-hover [&_button.bg-primary:not(:disabled)]:hover:opacity-86"
 );
 
 /** A list of reasons or things to check. */
@@ -289,7 +267,7 @@ function DetailExpandable({ children }: { children: ReactNode }) {
           variant="ghost"
           size="sm"
           // Its words line up with the text above.
-          className="mt-1.5 -ml-2.5"
+          className="mt-1.5 -ml-1"
           aria-controls={id}
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
@@ -310,7 +288,7 @@ function DetailExpandable({ children }: { children: ReactNode }) {
 }
 
 /**
- * An opportunity's own page in theme B: one design whatever state the opportunity is in. A header that says what
+ * An opportunity's own page: one design whatever state the opportunity is in. A header that says what
  * it is and where it stands, one bar of actions that stays in reach, then a single scroll of the person's memo,
  * what is in flight, why Harper picked it, the company, the role and similar opportunities, each only when it has
  * something to show.
@@ -323,7 +301,6 @@ export default function CareerDotsOpportunityDetail({
   pending = false,
   error,
   decision,
-  legacyActions,
   savedStatus,
   timelineError,
   onApply,
@@ -349,7 +326,16 @@ export default function CareerDotsOpportunityDetail({
   const [renderedAt] = useState(Date.now);
   const [memoOpened, setMemoOpened] = useState(false);
   const focusMemo = useRef(false);
-  const { rootRef, stickyRef, stuck } = useDetailSections(SECTION_IDS);
+  const rootRef = useRef<HTMLElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  // Once the head has scrolled away, the panel bar names the opportunity and holds its buttons.
+  const inPanel = useCareerDotsPanelChrome();
+  const headGone = useScrolledPast(headRef) && inPanel;
+  useEffect(() => {
+    // Pressed in the bar, a button's error stands in the head, out of sight.
+    if (error && headGone) headRef.current?.scrollIntoView({ block: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -469,9 +455,10 @@ export default function CareerDotsOpportunityDetail({
   const spinner = busy ? (
     <DotsIcon icon={Loading03} variant="inline" spin />
   ) : null;
-  const primaryButton = (label: string, onClick: () => void) => (
+  const primaryButton = (label: string, onClick: () => void, className?: string) => (
     <DotsButton
       variant="primary"
+      className={className}
       disabled={busy}
       onClick={onClick}
     >
@@ -506,7 +493,8 @@ export default function CareerDotsOpportunityDetail({
     if (accept && (internal || rules.canApply)) {
       primary = primaryButton(
         internal ? positiveLabel : applyLabel,
-        () => void accept(item)
+        () => void accept(item),
+        internal ? DOTS_CONNECTED_BUTTON : undefined
       );
     }
     if (save) {
@@ -522,19 +510,19 @@ export default function CareerDotsOpportunityDetail({
           ) : (
             <DotsIcon icon={Bookmark} variant="control" />
           )}
-          {decision.saved
-            ? getDetailStatusLabel("saved", t)
-            : t("career.dots.opportunities.keep", "저장")}
+          <span data-answer-word="">
+            {decision.saved
+              ? getDetailStatusLabel("saved", t)
+              : t("career.dots.opportunities.keep", "저장")}
+          </span>
         </BareButton>
       );
     }
     if (negative) pass = () => void negative(item);
-  } else if (legacyActions) {
-    primary = <div className={LEGACY_ACTIONS}>{legacyActions}</div>;
   } else if (rules.isInternal) {
     if (rules.awaitsKeepDecision && onKeepDecision) {
       if (rules.canAcceptKeep)
-        primary = primaryButton(positiveLabel, () => onKeepDecision("accept"));
+        primary = primaryButton(positiveLabel, () => onKeepDecision("accept"), DOTS_CONNECTED_BUTTON);
       secondary = quietButton(t("career.history.keep.decline", "거절"), () =>
         onKeepDecision("decline")
       );
@@ -600,7 +588,6 @@ export default function CareerDotsOpportunityDetail({
   // Once it is out, the next thing to do is the interview.
   const mockInterview =
     !decision &&
-    !legacyActions &&
     onStartMockInterview &&
     (status === "applied" || status === "in_progress") ? (
       <MockInterviewStart
@@ -626,7 +613,7 @@ export default function CareerDotsOpportunityDetail({
       />
     ) : null;
 
-  const managed = !decision && !legacyActions;
+  const managed = !decision;
   const statusOptions: readonly CareerOpportunitySavedStage[] =
     managed && canChangeStatus && status !== "passed"
       ? DOTS_SETTABLE_STAGES
@@ -683,7 +670,7 @@ export default function CareerDotsOpportunityDetail({
       }}
     >
       <DotsIcon icon={MessageCircleMore} variant="control" />
-      {askLabel}
+      <span data-answer-word="">{askLabel}</span>
     </BareButton>
   ) : null;
 
@@ -695,9 +682,11 @@ export default function CareerDotsOpportunityDetail({
       onClick={pass}
     >
       <DotsIcon icon={Cancel01} variant="control" />
-      {internal
-        ? getCareerNegativeActionLabel(item.opportunityType, t)
-        : t("career.dots.opportunities.pass", "넘기기")}
+      <span data-answer-word="">
+        {internal
+          ? getCareerNegativeActionLabel(item.opportunityType, t)
+          : t("career.dots.opportunities.pass", "넘기기")}
+      </span>
     </BareButton>
   ) : null;
 
@@ -806,6 +795,15 @@ export default function CareerDotsOpportunityDetail({
   const hasBar = Boolean(
     lead || secondary || live || askButton || passButton || menu
   );
+  const actions = (
+    <>
+      {lead ?? live}
+      {secondary}
+      {askButton}
+      {passButton}
+      {menu}
+    </>
+  );
 
   // Sections.
   const thought = [
@@ -859,150 +857,153 @@ export default function CareerDotsOpportunityDetail({
     >
       {back}
       <CareerPanelIdentity
-        shown={stuck}
+        shown={headGone}
         logo={<DotsLogo url={logoUrl} size="bar" />}
         title={companyOpportunity ? companyName : item.title}
         by={companyOpportunity ? null : companyName}
       />
 
-      <motion.header variants={dotsRise} className="flex items-start gap-4 pt-3">
-        <span className="flex-none [&>*]:rounded-dots-item [&>*]:border-dots-logo-border">
-          <CompanyLogo
-            logoUrl={logoUrl}
-            name={companyName}
-            size="lg"
-          />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p
-            className={dotsText(
-              "item",
-              "mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden"
-            )}
-          >
-            {companyOpportunity ? null : openCompany ? (
-              <BareButton
-                type="button"
-                className={COMPANY_LINK}
-                onClick={openCompany}
-              >
-                {companyName}
-              </BareButton>
-            ) : (
-              <span>{companyName}</span>
-            )}
-            {typeLabel ? (
-              <span
-                className={cn(
-                  "text-dots-secondary data-internal:text-dots-focus",
-                  // A dot between the company and its kind, when the company is named before it.
-                  !companyOpportunity &&
-                    "before:mr-2 before:font-dots-body before:text-dots-tertiary before:content-['·']"
-                )}
-                data-internal={internal || undefined}
-              >
-                {typeLabel}
-              </span>
-            ) : null}
-          </p>
-          <h1 className={dotsText("heading", "break-keep wrap-anywhere")}>
-            {!companyOpportunity ? (
-              item.title
-            ) : openCompany ? (
-              <BareButton
-                type="button"
-                className={COMPANY_LINK}
-                onClick={openCompany}
-              >
-                {companyName}
-              </BareButton>
-            ) : (
-              companyName
-            )}
-          </h1>
-          {companyOpportunity && companyDescription ? (
-            <p className={dotsText("description", "mt-1 break-keep")}>
-              {companyDescription}
-            </p>
-          ) : null}
-          {facts.length || deadline ? (
-            <ul
-              className={dotsText("description", "mt-1.5 flex flex-wrap")}
-              data-detail-facts=""
-            >
-              {facts.map((fact, index) => (
-                <li key={`${index}:${fact}`} className={HEAD_FACT}>
-                  {fact}
-                </li>
-              ))}
-              {deadline ? (
-                <li
-                  className={HEAD_FACT}
-                  data-tone={
-                    deadline.tone === "plain" ? undefined : deadline.tone
-                  }
-                >
-                  {deadline.label}
-                </li>
-              ) : null}
-            </ul>
-          ) : null}
-          {showStatus ? (
-            <motion.p
-              key={`${status}:${state.appliedBy ?? ""}`}
+      {headGone && hasBar ? (
+        <CareerPanelActions>
+          {/* In a narrow panel the quiet answers keep only their icons, so the bar still has room for the name. */}
+          <div className="flex flex-none items-center gap-x-4 @max-[800px]/panel-bar:[&_[data-answer-word]]:sr-only">
+            {actions}
+          </div>
+        </CareerPanelActions>
+      ) : null}
+
+      <div ref={headRef}>
+        <motion.header variants={dotsRise} className="flex items-start gap-4 pt-3">
+          <span className="flex-none [&>*]:rounded-dots-item [&>*]:border-dots-logo-border">
+            <CompanyLogo
+              logoUrl={logoUrl}
+              name={companyName}
+              size="lg"
+            />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p
               className={dotsText(
-                "label",
-                cn(
-                  "mt-2.5 inline-flex origin-left items-center gap-1.75",
-                  "data-[tone=attention]:text-dots-attention-text data-[tone=quiet]:text-dots-secondary"
-                )
+                "item",
+                "mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden"
               )}
-              data-detail-status=""
-              data-tone={STATUS_TONE[status]}
-              initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={dotsPop}
             >
-              <DetailDot tone={STATUS_TONE[status]} />
-              {getDetailStatusLabel(status, t)}
-              {state.appliedBy ? (
-                <span className="border-l border-dots-border-heavy pl-1.75 text-dots-secondary">
-                  {state.appliedBy === "harper"
-                    ? t(
-                        "career.dots.progress.harper_submitted",
-                        "Harper가 제출"
-                      )
-                    : t("career.dots.detail.status.by_self", "직접 표시")}
+              {companyOpportunity ? null : openCompany ? (
+                <BareButton
+                  type="button"
+                  className={COMPANY_LINK}
+                  onClick={openCompany}
+                >
+                  {companyName}
+                </BareButton>
+              ) : (
+                <span>{companyName}</span>
+              )}
+              {typeLabel ? (
+                <span
+                  className={cn(
+                    "text-dots-secondary data-internal:text-dots-link",
+                    // A dot between the company and its kind, when the company is named before it.
+                    !companyOpportunity &&
+                      "before:mr-2 before:font-dots-body before:text-dots-tertiary before:content-['·']"
+                  )}
+                  data-internal={internal || undefined}
+                >
+                  {typeLabel}
                 </span>
               ) : null}
-            </motion.p>
+            </p>
+            <h1 className={dotsText("heading", "break-keep wrap-anywhere")}>
+              {!companyOpportunity ? (
+                item.title
+              ) : openCompany ? (
+                <BareButton
+                  type="button"
+                  className={COMPANY_LINK}
+                  onClick={openCompany}
+                >
+                  {companyName}
+                </BareButton>
+              ) : (
+                companyName
+              )}
+            </h1>
+            {companyOpportunity && companyDescription ? (
+              <p className={dotsText("description", "mt-1 break-keep")}>
+                {companyDescription}
+              </p>
+            ) : null}
+            {facts.length || deadline ? (
+              <ul
+                className={dotsText("description", "mt-1.5 flex flex-wrap")}
+                data-detail-facts=""
+              >
+                {facts.map((fact, index) => (
+                  <li key={`${index}:${fact}`} className={HEAD_FACT}>
+                    {fact}
+                  </li>
+                ))}
+                {deadline ? (
+                  <li
+                    className={HEAD_FACT}
+                    data-tone={
+                      deadline.tone === "plain" ? undefined : deadline.tone
+                    }
+                  >
+                    {deadline.label}
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+            {showStatus ? (
+              <motion.p
+                key={`${status}:${state.appliedBy ?? ""}`}
+                className={dotsText(
+                  "label",
+                  cn(
+                    "mt-2.5 inline-flex origin-left items-center gap-1.75",
+                    "data-[tone=attention]:text-dots-attention-text data-[tone=quiet]:text-dots-secondary"
+                  )
+                )}
+                data-detail-status=""
+                data-tone={STATUS_TONE[status]}
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={dotsPop}
+              >
+                <DetailDot tone={STATUS_TONE[status]} />
+                {getDetailStatusLabel(status, t)}
+                {state.appliedBy ? (
+                  <span className="border-l border-dots-border-heavy pl-1.75 text-dots-secondary">
+                    {state.appliedBy === "harper"
+                      ? t(
+                          "career.dots.progress.harper_submitted",
+                          "Harper가 제출"
+                        )
+                      : t("career.dots.detail.status.by_self", "직접 표시")}
+                  </span>
+                ) : null}
+              </motion.p>
+            ) : null}
+          </div>
+          {/* On a phone the answers fill the bar's width, so the menu takes the head's top right corner instead of a
+              row of its own under them. */}
+          {menu ? <span className="-mr-1.5 flex-none md:hidden">{menu}</span> : null}
+        </motion.header>
+
+        <div className="-mb-0.5 mt-3 grid gap-1.5 py-2 empty:hidden">
+          {hasBar ? (
+            // career-dots-detail-bar names it for the one rule that sets two black buttons closer (career-dots-opportunities.css).
+            <div className="career-dots-detail-bar flex min-h-9 flex-wrap items-center gap-x-4.5 gap-y-1">
+              {actions}
+            </div>
+          ) : null}
+          {error ? (
+            <p className={detailError} role="alert">
+              {error}
+            </p>
           ) : null}
         </div>
-        {/* On a phone the answers fill the bar's width, so the menu takes the head's top right corner instead of a
-            row of its own under them. */}
-        {menu ? <span className="-mr-1.5 flex-none md:hidden">{menu}</span> : null}
-      </motion.header>
-
-      <div
-        ref={stickyRef}
-        className={STICKY}
-        data-stuck={stuck ? "" : undefined}
-      >
-        {hasBar ? (
-          // career-dots-detail-bar names it for the one rule that sets two black buttons closer (career-dots-opportunities.css).
-          <div className="career-dots-detail-bar flex min-h-9 flex-wrap items-center gap-x-4.5 gap-y-1">
-            {lead ?? live}
-            {secondary}
-            {askButton}
-            {passButton}
-            {menu}
-          </div>
-        ) : null}
-        {error ? (
-          <p className={detailError} role="alert">
-            {error}
-          </p>
-        ) : null}
       </div>
 
       {/* The person's own words come first: what they noted is what they come back for. */}

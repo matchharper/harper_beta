@@ -1,7 +1,4 @@
-import {
-  CAREER_BUBBLE_BREAK,
-  splitCareerMessageBubbles,
-} from "@/lib/career/conversationVersion";
+import { splitCareerMessageBubbles } from "@/lib/career/conversationVersion";
 import { CareerChatForms } from "./CareerChatForms";
 import { CareerBackgroundWorkCard } from "../backgroundWork/CareerBackgroundWork";
 import { ApplicationReviewEntry } from "./ApplicationReviewPanel";
@@ -82,7 +79,6 @@ import { extractCareerChoiceButtons } from "@/lib/career/choiceButtons";
 import CareerInlineUi, {
   CareerInlineUiUnavailable,
 } from "./inline/CareerInlineUi";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { DOTS_CHAT } from "../dots/dotsChat";
 import { CareerMessageReaction } from "./CareerMessageReaction";
 import {
@@ -125,7 +121,7 @@ type Props = {
   hideAssistantChoices?: boolean;
   selectedAssistantChoice?: string;
   isCallStartPending?: boolean;
-  /** Theme B: clicking the reaction shown on the bubble takes it off. */
+  /** Clicking the reaction shown on the bubble takes it off. */
   onReactToMessage?: (
     messageId: string | number,
     emoji: string | null
@@ -349,9 +345,6 @@ const CareerMessageBubbleContent = ({
   const friendly = useCareerWorkspaceUiStore(
     (state) => state.conversationVersion === "friendly"
   );
-  // Theme B draws Harper's replies in gray bubbles, as Dots does; the conversation version itself stays as chosen.
-  const dotsSkin = useCareerDotsSkin();
-  const useAssistantBubble = !isUser && (friendly || dotsSkin);
   const callActionOpeningText = t(
     "career.chat.career_message_bubble.0jnmgxp",
     "좋아요. 최근 업데이트나 요즘 재밌게 하고 계신 일부터 편하게 들려주세요."
@@ -455,14 +448,14 @@ const CareerMessageBubbleContent = ({
       />
     );
 
-  // The answers Harper suggests. Theme B keeps them inside the bubble, in the size of the message's own words.
+  // The answers Harper suggests, inside the bubble, in the size of the message's own words.
   const choiceList =
     !isUser && !hideAssistantChoices && assistantChoices.length > 0 ? (
         <ChatChoiceList
           choices={assistantChoices}
-          className={dotsSkin ? DOTS_CHAT.choices : undefined}
-          itemClassName={dotsSkin ? DOTS_CHAT.choice : undefined}
-          data-career-choices={dotsSkin ? "dots" : undefined}
+          className={DOTS_CHAT.choices}
+          itemClassName={DOTS_CHAT.choice}
+          data-career-choices="dots"
           selectedValue={selectedAssistantChoice}
           disabled={choiceActionsDisabled || !onSelectAssistantChoice}
           hint={t(
@@ -478,14 +471,12 @@ const CareerMessageBubbleContent = ({
               choiceIndex: index,
             })
           }
-          typographyClassName={
-            dotsSkin ? careerTimelineMessageTextClassName : careerTimelineMetaTextClassName
-          }
+          typographyClassName={careerTimelineMessageTextClassName}
         />
     ) : null;
 
   // What a Harper message carries besides its words: its form, the browser or background work it started, a
-  // document, the answers it suggests (theme B: inside the bubble), a call it proposes.
+  // document, a call it proposes. The answers it suggests go inside the bubble.
   const carried = (
     <>
       {!isUser && !message.typing && message.careerForm ? (
@@ -515,7 +506,6 @@ const CareerMessageBubbleContent = ({
       {!isUser && !message.typing && message.messageType === "chat" && message.workReplyId ? (
         <CareerBackgroundWorkCard replyId={message.workReplyId} />
       ) : null}
-      {dotsSkin ? null : choiceList}
       {!isUser && !message.typing && reengagementActions.length > 0 && (
         <div className="mt-4 flex flex-col max-w-[640px] flex-wrap gap-2">
           {reengagementActions.map((item, index) => {
@@ -699,11 +689,10 @@ const CareerMessageBubbleContent = ({
         ))}
     </>
   );
-  // Theme B keeps the bubble for the words and attaches what the message carries under it, so a running task or a
-  // form reads as its own thing rather than part of the text. A message that is only such things has no bubble.
-  const carriedBelow = dotsSkin && !isUser;
-  const bubble = !carriedBelow || Boolean(message.typing) || Boolean(assistantContent.trim()) || isCallTranscript;
-  const choicesInBubble = carriedBelow && bubble && choiceList !== null;
+  // The bubble is for the words; what the message carries is attached under it, so a running task or a form reads as
+  // its own thing rather than part of the text. A message that is only such things has no bubble.
+  const bubble = isUser || Boolean(message.typing) || Boolean(assistantContent.trim()) || isCallTranscript;
+  const choicesInBubble = bubble && choiceList !== null;
 
   return (
     <>
@@ -717,18 +706,13 @@ const CareerMessageBubbleContent = ({
         animateEntrance={isUser && !message.inputPending && String(message.id).startsWith("temp-user-")}
         active={isAssistantSpeaking}
         className={cn(
-          isUser && "my-0 md:my-0",
-          useAssistantBubble && [
-            "career-bubble-enter ml-0 my-0 self-start rounded-message bg-message-assistant text-message-assistant-foreground shadow-(--shadow-message) backdrop-blur-message px-4 py-3",
-          ],
-          isUser || useAssistantBubble
-            ? "max-w-[min(700px,92%)] md:max-w-[min(670px,87%)]"
-            : "max-w-[min(700px,100%)] md:max-w-[min(670px,87%)]",
+          isUser
+            ? "my-0 md:my-0"
+            : "career-bubble-enter ml-0 my-0 self-start rounded-message bg-message-assistant text-message-assistant-foreground shadow-(--shadow-message) backdrop-blur-message px-4 py-3",
+          "max-w-[min(700px,92%)] md:max-w-[min(670px,87%)]",
           friendly && "md:max-w-[min(640px,92%)]",
-          // !isUser && !useAssistantBubble && !isOpportunityFeedbackNote &&
-          !isUser && !carriedBelow && (message.browserSession || message.careerForm) && "w-full",
           choicesInBubble && "w-full",
-          dotsSkin && !isOpportunityFeedbackNote && [DOTS_CHAT.bubble, isUser && DOTS_CHAT.userBubbleOpen],
+          !isOpportunityFeedbackNote && [DOTS_CHAT.bubble, isUser && DOTS_CHAT.userBubbleOpen],
           isOpportunityFeedbackNote
             ? cn(
                 "ml-auto px-1 py-0 text-right text-neutral-soft",
@@ -739,7 +723,7 @@ const CareerMessageBubbleContent = ({
         isUser={isUser}
         // Harper's bubble narrows to its longest line when its words wrap early; one that spans the bubble for
         // suggested answers keeps its width.
-        fitToLines={useAssistantBubble && !choicesInBubble && !isOpportunityFeedbackNote}
+        fitToLines={!isUser && !choicesInBubble && !isOpportunityFeedbackNote}
         startAdornment={
           isCallTranscript ? (
             <span
@@ -769,24 +753,22 @@ const CareerMessageBubbleContent = ({
           <CareerFormResponseHistory response={message.formResponse} />
         ) : isUser ? (
           <>
-            {dotsSkin && message.replyTo ? (
+            {message.replyTo ? (
               <CareerMessageReplyQuote replyTo={message.replyTo} />
             ) : null}
             {/* An opportunity the message was sent about (질문하기) is not named in its text. */}
-            {dotsSkin
-              ? (message.opportunityMentions ?? [])
-                  .filter(
-                    (mention) =>
-                      mention.label && !displayContent.includes(mention.label)
-                  )
-                  .map((mention) => (
-                    <CareerMessageAboutOpportunity
-                      key={mention.roleId}
-                      mention={mention}
-                      onOpen={handleHarperLinkClick}
-                    />
-                  ))
-              : null}
+            {(message.opportunityMentions ?? [])
+              .filter(
+                (mention) =>
+                  mention.label && !displayContent.includes(mention.label)
+              )
+              .map((mention) => (
+                <CareerMessageAboutOpportunity
+                  key={mention.roleId}
+                  mention={mention}
+                  onOpen={handleHarperLinkClick}
+                />
+              ))}
             <div className="whitespace-pre-wrap wrap-break-word">
               {renderUserContent(
                 displayContent,
@@ -820,9 +802,8 @@ const CareerMessageBubbleContent = ({
             )}
           </>
         )}
-        {carriedBelow ? null : carried}
         {choicesInBubble ? choiceList : null}
-        {dotsSkin && !isOpportunityFeedbackNote ? (
+        {!isOpportunityFeedbackNote ? (
           <CareerMessageReaction
             reaction={message.reaction ?? null}
             isUser={isUser}
@@ -834,7 +815,7 @@ const CareerMessageBubbleContent = ({
           />
         ) : null}
       </ChatMessageBubbleFrame> : null}
-      {carriedBelow ? (
+      {!isUser ? (
         <div className={DOTS_CHAT.carried}>
           {carried}
           {/* A message that is only answers to pick has no bubble to hold them. */}
@@ -847,25 +828,11 @@ const CareerMessageBubbleContent = ({
 
 /** Keep one persisted message/action identity; only its presentation is segmented. */
 const CareerMessagePresentation = (props: Props) => {
-  const friendly = useCareerWorkspaceUiStore(
-    (state) => state.conversationVersion === "friendly"
-  );
-  // Theme B splits a reply into bubbles too: Harper may write [[bubble]] there (career/events/channels.ts).
-  const dotsSkin = useCareerDotsSkin();
   const { message, isUser } = props;
   const bubbleProps = props;
   if (isUser) return <CareerMessageBubbleContent {...bubbleProps} />;
-  if (!friendly && !dotsSkin)
-    return (
-      <CareerMessageBubbleContent
-        {...bubbleProps}
-        message={{
-          ...message,
-          content: message.content.replaceAll(CAREER_BUBBLE_BREAK, "\n\n"),
-        }}
-      />
-    );
 
+  // A reply is split into bubbles where Harper wrote [[bubble]] (career/events/channels.ts).
   const parts = splitCareerMessageBubbles(
     message.content,
     Boolean(message.typing)
@@ -925,7 +892,6 @@ const CareerMessagePresentation = (props: Props) => {
 /** UI references keep their position in the message, outside the text bubble's surface. */
 const CareerMessageBubble = (props: Props) => {
   const { message, isUser } = props;
-  const dotsSkin = useCareerDotsSkin();
   if (isUser || message.simulation)
     return <CareerMessagePresentation {...props} />;
   const parts = parseCareerInlineUi(message.content, Boolean(message.typing));
@@ -951,12 +917,8 @@ const CareerMessageBubble = (props: Props) => {
     message.applicationReviewMessageId ||
     message.mockInterviewOffers?.length
   );
-  // One reaction per message, shown on its last bubble. Theme B draws the tail under the words without a bubble of
-  // its own, so there the reaction stays on the last words.
-  const reactionOnTail = hasTail && !dotsSkin;
-  const reactionPartIndex = reactionOnTail
-    ? -1
-    : parts.findLastIndex((part) => part.kind === "text");
+  // One reaction per message, on its last words: the tail is drawn under them without a bubble of its own.
+  const reactionPartIndex = parts.findLastIndex((part) => part.kind === "text");
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-3">
       {parts.map((part, index) =>
@@ -999,7 +961,7 @@ const CareerMessageBubble = (props: Props) => {
           message={{
             ...message,
             content: "",
-            reaction: reactionOnTail ? message.reaction : undefined,
+            reaction: undefined,
           }}
         />
       ) : null}

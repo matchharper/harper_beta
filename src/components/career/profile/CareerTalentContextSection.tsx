@@ -11,7 +11,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerComposerReply } from "../CareerComposerReplyContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import type {
   CareerTalentContext,
   CareerTalentContextChange,
@@ -53,9 +52,8 @@ export default function CareerTalentContextSection({
   const [label, setLabel] = useState("");
   const [content, setContent] = useState("");
   const [briefEditMode, setBriefEditMode] = useState(false);
-  // Theme B: 수정 asks Harper first. The chat opens beside with the criteria as what the next message is about,
+  // 수정 asks Harper first. The chat opens beside with the criteria as what the next message is about,
   // and the button becomes 직접 수정, which opens the fields for editing by hand.
-  const dots = useCareerDotsSkin();
   const logCareerEvent = useCareerLogEvent();
   const { setReplyTarget } = useCareerComposerReply();
   const navigation = useCareerWorkspaceNavigation();
@@ -245,7 +243,7 @@ export default function CareerTalentContextSection({
                 <Plus className="h-3.5 w-3.5" />
                 {t("career.profile.context.add", "추가")}
               </MuteButton>
-              {dots && askedHarper ? (
+              {askedHarper ? (
                 <MuteButton
                   className="gap-1.5"
                   disabled={!mutate || pending}
@@ -265,8 +263,8 @@ export default function CareerTalentContextSection({
               ) : (
                 <MuteButton
                   className="gap-1.5"
-                  disabled={dots ? pending : !mutate || pending || brief.length === 0}
-                  onClick={dots ? askHarperToEditBrief : beginBriefEdit}
+                  disabled={pending}
+                  onClick={askHarperToEditBrief}
                   size="sm"
                   type="button"
                   variant="transparent"

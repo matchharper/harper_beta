@@ -516,6 +516,11 @@ test("a run without the person adds to USER.md but leaves what they stated for t
   // A row this run wrote itself is still its own to correct.
   await session.edit({ path: "USER.md", edits: [{ old: "Prefers mornings for calls", new: "" }] });
   assert.deepEqual(calls[1].changes.map((change: Row) => change.op), ["delete"]);
+  // When something they wrote themselves started the run, that is their word: what they said before can change by it.
+  const started = await sessionFor({ ...scope, theirWord: true, provenance: { externalRead: false, sourceRefs: [] } });
+  await started.edit({ path: "USER.md", edits: [{ old: "Likes tea", new: "Likes coffee" }] });
+  assert.deepEqual(calls[2].changes.map((change: Row) => change.op), ["update"]);
+  assert.doesNotMatch(await started.read({ path: "USER.md" }), /written by Harper without them\] Likes coffee/);
 });
 
 test("a row a run without the person wrote stays Harper's record until they say it in conversation", async () => {

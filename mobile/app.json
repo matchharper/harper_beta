@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Harper",
+    "slug": "harper",
+    "scheme": "harper",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F5F6F8",
+    "ios": {
+      "bundleIdentifier": "com.matchharper.harper",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Harper와 음성으로 대화하고 말로 입력할 때 마이크를 사용해요.",
+        "NSSpeechRecognitionUsageDescription": "말한 내용을 글로 받아 적을 때 음성 인식을 사용해요.",
+        "NSCameraUsageDescription": "이력서나 자료를 사진으로 올릴 때 카메라를 사용해요.",
+        "NSPhotoLibraryUsageDescription": "이력서나 자료를 사진에서 골라 올릴 때 사진 보관함을 사용해요.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.matchharper.harper",
+      "adaptiveIcon": {
+        "backgroundColor": "#F5F6F8",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS"],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-web-browser",
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "color": "#111111"
+        }
+      ]
+    ]
+  }
+}

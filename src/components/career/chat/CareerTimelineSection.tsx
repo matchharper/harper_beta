@@ -75,7 +75,6 @@ import {
   careerTimelineMetaTextClassName,
   useCareerTimelineTypography,
 } from "./careerTimelineTypography";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { DOTS_CHAT } from "../dots/dotsChat";
 import { OnboardingCompletionNotice } from "./elements/OnboardingCompletionNotice";
 import { OnboardingCompletionWrapup } from "./elements/OnboardingCompletionWrapup";
@@ -282,7 +281,6 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
   onReactToMessage,
 }: TimelineMessageRowProps) {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const isUser = message.role === "user";
   const { latestStatus, textLogs } = useMemo(
     () => splitRecommendJobPostingStatusLogs(thinkingLogs),
@@ -365,7 +363,8 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
       aria-busy={isUser && message.inputPending ? true : undefined}
       className={cn(
         "group relative flex flex-col gap-2",
-        dots && [DOTS_CHAT.rows, DOTS_CHAT.messageRow],
+        DOTS_CHAT.rows,
+        DOTS_CHAT.messageRow,
         isUser && "career-user-message",
         startsNewSpeaker && "mt-3"
       )}
@@ -769,7 +768,6 @@ const CareerTimelineSection = ({
 }: CareerTimelineSectionProps) => {
   const t = useCareerT();
   const friendly = useCareerWorkspaceUiStore(state => state.conversationVersion === "friendly");
-  const dots = useCareerDotsSkin();
   const typography = useCareerTimelineTypography();
   const timelineStyle = useMemo(() => ({ ...typography.style, ...TIMELINE_SCROLL_STYLE }), [typography.style]);
 
@@ -1330,7 +1328,7 @@ const CareerTimelineSection = ({
         className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent", typography.className)}
         style={timelineStyle}
       >
-        <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-4 px-5 py-1", friendly && "md:px-8", dots && DOTS_CHAT.rows)}>
+        <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-4 px-5 py-1", friendly && "md:px-8", DOTS_CHAT.rows)}>
           <div className="mt-1 flex flex-col gap-2">
             <CareerMessageBubble
               message={{
@@ -1469,7 +1467,7 @@ const CareerTimelineSection = ({
           )}
         </div>
       )}
-      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1", dots && DOTS_CHAT.rows)}>
+      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1", DOTS_CHAT.rows)}>
         {sessionPending && !hasTimelineMessages && (
           <div className="flex min-h-[52vh] items-center justify-center">
             <FaceLoading

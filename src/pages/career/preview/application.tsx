@@ -36,6 +36,7 @@ import {
   projectLocalAnswers,
   type LocalQuestionAnswers,
 } from "@/lib/career/simulation/localQuestionAnswers";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 function initial(suggestions?: ApplicationSuggestion[]) {
   const s = createSimulationSession({
     roleName: "Example Labs · Software Engineer",
@@ -549,6 +550,7 @@ export default function ApplicationPreview({
 }: {
   initialStage: Stage;
 }) {
+  useCareerDotsRootSkin(true);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const restore = installApplicationPreviewRuntime();

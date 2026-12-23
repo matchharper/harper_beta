@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { unregisterHarperAppDevice } from "@/hooks/career/useHarperAppDevice";
 import { postLogEvent } from "@/lib/logEvent";
 import { buildLandingLoginEmailType } from "@/lib/landingLogTypes";
 import { linkOfficialJobEventsToCurrentUser } from "@/lib/officialJobs/events";
@@ -180,6 +181,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async (options) => {
+    await unregisterHarperAppDevice();
     const { error } = await supabase.auth.signOut(options);
     if (error) throw error;
     set({ session: null, user: null, persona: null, loading: false });

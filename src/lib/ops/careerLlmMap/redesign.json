@@ -201,6 +201,10 @@
     "resume_work": {"event": "맡긴 검색·브라우저 작업이 끝남"},
     "form": {"event": "질문 양식에 답함"},
     "busy": {"event": "응답 중 새 입력"},
-    "delivery_retry": {"event": "보내려던 메일 재시도", "skills": ["proactive-contact"]}
+    "delivery_retry": {"event": "보내려던 메일 재시도", "skills": ["proactive-contact"]},
+    "connection_ask": {"event": "다른 사람의 요청이 이 사람에게 닿았거나, 좋다고 한 요청에 결정·쪽지·닫힘이 옴, 미팅이 잡히거나 바뀜, 미팅 하루 전과 끝난 뒤 30분 (연결 기능이 켜진 사람만)", "bundle": "asks/<이름>.md: 전해도 되는 글, 이 사람을 떠올린 이유, 오간 말", "skills": ["asks"], "note": "src/lib/connections. 깨우기는 harper/connectionWakes.ts가 백그라운드 실행으로 만든다. 알릴지, 미룰지, 대신 거절할지는 이 사람 편에서 Harper가 정한다."},
+    "connection_request": {"event": "이 사람이 받는 분이 읽는 글을 좋다고 해서 사람을 찾기 시작함, 이 사람의 요청에 좋다는 답·손들기·쪽지가 옴, 상대 쪽이 미팅을 잡거나 옮기거나 취소함, 미팅 하루 전과 끝난 뒤 30분, 또는 맞을 만한 사람이 새로 생김. 풀타임 채용은 connection_hire (연결 기능이 켜진 사람만)", "bundle": "requests/<이름>/people.md: 물어본 사람과 손든 사람의 지금 상태", "skills": ["people-request"], "note": "src/lib/connections. 사람을 찾고 묻는 도구(find_people, ask_people)는 이런 실행과 정기 실행에만 있고 대화에는 없다. 좋다는 답은 처음 것을 바로 알리고 그 뒤 세 시간 안에 온 것은 모은다. 답이 없으면 3·6·12일 뒤에 깨운다. 상대에게 건너가는 말은 따로 부르는 호출이 쓴다(harper/crossingNote.ts). 두 사람이 연결되면 양쪽 Harper가 깨워지고, 미팅이 잡히면 시작 24시간 전과 끝난 뒤 30분에 양쪽을 다시 깨운다(connections/meetings.ts). 가입하지 않은 사람은 메일 스레드에서 같은 깨우기를 받는다(harper/guestTurn.ts)."},
+    "connection_hire": {"event": "이 사람 회사의 풀타임 채용에 새 소식이 옴: 볼 사람(SEARCH.md)이나 물어볼 것(QUESTIONS.md)이 생겼거나, 며칠째 답이 없거나, 연결한 뒤 미팅 없이 며칠이 지남 (연결 기능이 켜진 사람만)", "bundle": "requests/<이름>/SEARCH.md: 회사가 그대로 읽는 글, QUESTIONS.md: Harper만 읽는 물어볼 것", "skills": ["hiring", "hiring-people"], "note": "src/lib/connections/hiringDesk.ts. 찾고 평가하고 연락하는 일은 헤드헌터 책상(headhunter/)이 하고, 회사와 이야기하는 일만 이 실행이 한다. 후보가 답한 소식은 책상이 먼저 받는다."},
+    "connection_category": {"event": "이 사람이 기회 화면에서 더보기를 누르거나 카테고리를 만듦. 대화에서 Harper가 카테고리를 만든 직후에도 (연결 기능이 켜진 사람만)", "bundle": "카테고리의 지침, 채점했지만 보여 주지 않은 후보 12개, 맞을 만한 열어 둔 요청 다섯 개", "skills": ["categories", "opportunity-search", "recommendation-writing"], "note": "src/lib/connections/categories.ts, harper/categoryRuns.ts. 채운 것은 기회 화면에만 보이고 메일과 채팅은 보내지 않는다."}
   }
 }

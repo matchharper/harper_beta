@@ -68,6 +68,12 @@ export const EMAIL_HARPER_TOOL_NAMES = [
   "send_as_user", "schedule", "delegate", "get_role_context", "search_opportunities", "upsert_opportunities",
   "read_companies", "upsert_company", "save_job_posting", "update_profile", "upsert_document", "update_settings",
   "follow_company", "manage_action_items",
+  // The tools of requests between people that work by email (src/lib/career/harper/tools/connections.ts, every one
+  // whose channels include "email"). People are asked by email, so their answer often comes as a reply to it: without
+  // these names here, "Saturday at 10 works" by email could neither be passed on nor set as a meeting, and the turn
+  // searched its files for a tool it did not have (a world run, 2026-12-23). The registry leaves them out for a person
+  // without connections.
+  "answer_ask", "answer_person", "pass_note", "set_meeting", "set_request",
 ] as const;
 
 // One shared schema/executor for each existing business capability. Only the

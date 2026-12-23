@@ -452,7 +452,7 @@ export function CareerScheduleDetail({
   );
 }
 
-/** The schedule helpers Harper's panel in theme B draws its own rows with. */
+/** The schedule helpers Harper's panel draws its own rows with. */
 export {
   isEnded as isCareerScheduleEnded,
   isRecurring as isCareerScheduleRecurring,
@@ -460,7 +460,7 @@ export {
   useScheduleText as useCareerScheduleText,
 };
 
-/** The arrow back above an opened item, where the screen has no panel bar to hold it (theme A, mobile). */
+/** The arrow back above an opened item, where the screen has no panel bar to hold it (a phone). */
 export function WorkBackButton({
   label,
   onClick,

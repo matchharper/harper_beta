@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { CONNECTIONS_AVAILABLE } from "@/lib/connections/types";
 import {
   isHarperSlackAppId,
   verifyHarperSlackSignature,
@@ -66,6 +67,30 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json({ ok: true });
+  }
+
+  // An @Harper in a channel linked to a Career room and to no company workspace is that room's
+  // (src/lib/connections/roomSlack.ts, loaded only here). Every other event goes on as before. The room's reply runs
+  // after this response, so turning rooms on in production needs this route's time limit (or a queue) decided first.
+  if (CONNECTIONS_AVAILABLE && body.event?.type === "app_mention") {
+    try {
+      const [{ roomMentionOf, takeRoomSlackMention }, { getTalentSupabaseAdmin }] = await Promise.all([
+        import("@/lib/connections/roomSlack"), import("@/lib/talentOnboarding/admin"),
+      ]);
+      const admin = getTalentSupabaseAdmin();
+      const mention = await roomMentionOf(admin, body);
+      if (mention) {
+        after(() =>
+          takeRoomSlackMention(admin, mention).catch((error) =>
+            console.error("[harper-slack/events:room-mention]", error)
+          )
+        );
+        return NextResponse.json({ ok: true });
+      }
+    } catch (error) {
+      // A failure to look the room up leaves the event to the company path, as if rooms were off.
+      console.error("[harper-slack/events:room]", error);
+    }
   }
 
   try {

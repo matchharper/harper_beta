@@ -108,6 +108,8 @@ export function indexedTitleCandidatesSql(args: {
   excludeIntern: boolean;
   excludeParttime?: boolean;
   excludeContract?: boolean;
+  /** Keep only internships, part-time and contract roles; one that names no kind counts as full-time. */
+  excludeFulltime?: boolean;
   remoteMode?: TitleRemoteMode;
   remoteOnlyCountries?: string[];
   vector: number[];
@@ -161,6 +163,7 @@ export function indexedTitleCandidatesSql(args: {
       country !== null ||
       !!args.excludeParttime ||
       !!args.excludeContract ||
+      !!args.excludeFulltime ||
       remote !== "any" ||
       (country === "JP" && args.excludeIntern);
     const indexed =
@@ -198,6 +201,11 @@ export function indexedTitleCandidatesSql(args: {
                   "NOT public.external_role_has_type(type, ARRAY['contract','contractor','계약','계약직']::text[])",
                 ]
               : []),
+            ...(args.excludeFulltime
+              ? [
+                  "public.external_role_has_type(type, ARRAY['internship','intern','인턴','part_time','part-time','part time','파트타임','contract','contractor','계약','계약직']::text[])",
+                ]
+              : []),
             ...(remote === "any"
               ? []
               : [
@@ -212,6 +220,7 @@ export function indexedTitleCandidatesSql(args: {
         !(args.excludeIntern && bucket & 1) &&
         !(args.excludeParttime && bucket & 2) &&
         !(args.excludeContract && bucket & 4) &&
+        !(args.excludeFulltime && !(bucket & 7)) &&
         (remote === "any" ||
           (remote === "only" ? !!(bucket & 8) : !(bucket & 8)))
     );

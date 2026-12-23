@@ -1,7 +1,11 @@
 import "server-only";
 
-import { CAREER_THEME_AB_START } from "@/lib/career/themeExperiment";
-import { buildCareerThemeAb, type CareerThemeAbResponse, type CareerThemeAbRow } from "@/lib/ops/careerThemeExperiment";
+import {
+  buildCareerThemeAb,
+  CAREER_THEME_AB_START,
+  type CareerThemeAbResponse,
+  type CareerThemeAbRow,
+} from "@/lib/ops/careerThemeExperiment";
 import { CAREER_THEME_AB_SQL } from "@/lib/ops/careerThemeExperiment.sql";
 import {
   NOT_SUBMITTED_SENTENCE,
@@ -12,7 +16,7 @@ import { listTestTalentAccountEmails } from "@/lib/testAccounts";
 
 export async function fetchCareerThemeAb(args: {
   excludedEmails?: readonly string[];
-  /** Count only people who signed up from this round on (CAREER_THEME_AB_ROUND); 1 is everyone. */
+  /** Count only people who signed up from this round on (`round` in their exposure rows); 1 is everyone. */
   fromRound: number;
 }): Promise<CareerThemeAbResponse> {
   // Test accounts never count as talents.

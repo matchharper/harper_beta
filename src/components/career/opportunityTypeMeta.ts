@@ -351,7 +351,7 @@ const buildCareerOpportunityTypeMeta = (
     positiveActionIcon: null,
     positiveActionLabel: t(
       "career.common.opportunity_type_meta.1n5sz4w",
-      "연결 요청"
+      "바로 소개받기"
     ),
     savedStageLabels: {
       applied: t(

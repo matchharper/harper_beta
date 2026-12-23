@@ -87,7 +87,6 @@ async function mountDetail() {
   const { RESUME_RENDER_VERSION } = await import("@/lib/resumes/template");
   const { CareerOpenFormsSnapshotContext } = await import("@/hooks/career/useCareerOpenForms");
   const { CareerDotsPanelChromeContext } = await import("../dots/CareerDotsPanelChrome");
-  const { CareerDotsSkinContext } = await import("../dots/CareerDotsSkin");
   const { CareerDocumentDetail } = await import("./CareerDocumentDetail");
   if (broadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", broadcastChannel);
 
@@ -126,7 +125,7 @@ async function mountDetail() {
   const client = new QueryClient();
   const root = createRoot(container);
   const backs: string[] = [];
-  const show = ({ dots, work }: { dots: boolean; work: CareerOpenFormsSnapshot }) =>
+  const show = ({ panelBar, work }: { panelBar: boolean; work: CareerOpenFormsSnapshot }) =>
     act(async () => {
       root.render(
         <RouterContext.Provider
@@ -135,14 +134,12 @@ async function mountDetail() {
           <QueryClientProvider client={client}>
             <MessagesProvider locale="ko">
               <CareerOpenFormsSnapshotContext.Provider value={work}>
-                <CareerDotsSkinContext.Provider value={dots}>
-                  <CareerDotsPanelChromeContext.Provider value={dots ? { backTarget, actionsTarget } : null}>
-                    <CareerDocumentDetail
-                      document={{ id: "doc-1", title: "김하퍼 이력서" }}
-                      onBack={() => backs.push("list")}
-                    />
-                  </CareerDotsPanelChromeContext.Provider>
-                </CareerDotsSkinContext.Provider>
+                <CareerDotsPanelChromeContext.Provider value={panelBar ? { backTarget, actionsTarget } : null}>
+                  <CareerDocumentDetail
+                    document={{ id: "doc-1", title: "김하퍼 이력서" }}
+                    onBack={() => backs.push("list")}
+                  />
+                </CareerDotsPanelChromeContext.Provider>
               </CareerOpenFormsSnapshotContext.Provider>
             </MessagesProvider>
           </QueryClientProvider>
@@ -169,10 +166,10 @@ async function mountDetail() {
   return { container, backTarget, actionsTarget, server, reads, backs, show, wait, close };
 }
 
-test("theme B: one way back in the panel bar, and Harper's change shows up on the open resume while it works", async () => {
+test("one way back in the panel bar, and Harper's change shows up on the open resume while it works", async () => {
   const page = await mountDetail();
   try {
-    await page.show({ dots: true, work: idle });
+    await page.show({ panelBar: true, work: idle });
     await page.wait(50);
 
     // The panel bar holds the only way back and the page's tools; the page itself has no trail.
@@ -191,7 +188,7 @@ test("theme B: one way back in the panel bar, and Harper's change shows up on th
     assert.deepEqual(page.reads, ["/api/talent/documents/doc-1/content"]);
 
     // Harper starts a reply and saves a new revision; the page picks it up at its next four-second read.
-    await page.show({ dots: true, work: working });
+    await page.show({ panelBar: true, work: working });
     page.server.revision = 2;
     page.server.bullet = "초당 2천 건 정산 시스템 운영";
     await page.wait(4_300);
@@ -203,7 +200,7 @@ test("theme B: one way back in the panel bar, and Harper's change shows up on th
     assert.equal(page.container.querySelector(".career-dots-doc-changed")?.textContent, "방금 수정됨");
 
     // The reply ends: one more read, with nothing new to mark.
-    await page.show({ dots: true, work: idle });
+    await page.show({ panelBar: true, work: idle });
     await page.wait(50);
     assert.equal(page.reads.length, 3);
     assert.deepEqual(
@@ -215,10 +212,10 @@ test("theme B: one way back in the panel bar, and Harper's change shows up on th
   }
 });
 
-test("theme A keeps its trail and opens the resume as the PDF preview", async () => {
+test("on a phone, with no panel bar, the page keeps its trail and shows the resume the same way", async () => {
   const page = await mountDetail();
   try {
-    await page.show({ dots: false, work: idle });
+    await page.show({ panelBar: false, work: idle });
     await page.wait(50);
     const trail = page.container.querySelector("nav");
     assert.equal(trail?.querySelector("button")?.textContent, "문서");
@@ -226,8 +223,7 @@ test("theme A keeps its trail and opens the resume as the PDF preview", async ()
     assert.deepEqual(page.backs, ["list"]);
     assert.equal(page.backTarget.childElementCount, 0);
     assert.equal(page.actionsTarget.childElementCount, 0);
-    assert.equal(page.container.querySelector(".career-dots-resume"), null);
-    assert.ok(page.container.querySelector("[aria-busy='true'] iframe"), "the PDF preview is being prepared");
+    assert.equal(page.container.querySelector(".career-dots-resume h2")?.textContent, "김하퍼");
     assert.ok(
       [...page.container.querySelectorAll("button")].some((button) => button.textContent === "PDF 다운로드")
     );

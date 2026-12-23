@@ -8,7 +8,6 @@ import { Radio } from "@/components/ui/radio";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerT } from "@/i18n/useCareerT";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { CareerFormCheckboxRow, CareerFormField, isCareerFormCheckbox } from "./CareerFormCard";
 import { CareerChecklistRows } from "./CareerChecklistRows";
 import { careerFormDraftsKey, useApplicationComposerDraft } from "./useApplicationComposerDraft";
@@ -65,7 +64,7 @@ export function approvedAction(form: CareerForm, chosen?: string) {
 }
 
 /**
- * Theme B's form in a sheet or beside the chat. `fill`: every level that carries data-career-form-fill grows to the
+ * The form in a sheet or beside the chat. `fill`: every level that carries data-career-form-fill grows to the
  * height, so the answering bar can sit on the bottom edge (mt-auto). The bar is white like the panel, its buttons
  * full size and each as wide as its words ask, so a long one stays on one line on a phone. Beside the chat (md:) the
  * bar reaches the panel's edges and its bottom, over what scrolls under it.
@@ -94,7 +93,6 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const context = useOptionalCareerChatPanelContext();
   const { fetchWithAuth } = useCareerApi();
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
   const client = useQueryClient();
   const id = useId();
   const [open, setOpen] = useState(!grouped || sheet);
@@ -325,13 +323,13 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   };
   const closedText = t("career.forms.closed", "종료된 질문이에요.");
   // In a sheet the answering buttons stay at its bottom edge, over what scrolls under them.
-  const stickyBar = cn("sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3", dots && DOTS_FORM.bar);
+  const stickyBar = cn("sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3", DOTS_FORM.bar);
   if (originChanged) return <MuteButton onClick={onOriginChange}>
     {t("career.forms.load_latest", "최신 질문 확인")}
   </MuteButton>;
   // In a sheet or panel every level down to the form fills the height, so the answering buttons can sit at the bottom.
   const fill = sheet ? "" : undefined;
-  const fillLook = dots ? DOTS_FORM.fill : undefined;
+  const fillLook = DOTS_FORM.fill;
   return <section ref={formReferenceRef} className={cn("w-full min-w-0 space-y-3", fillLook)} data-career-form-group={formIds.join(",")} data-career-form-fill={fill}>
     {allEntries.filter(entry => !ownsForm(entry.form.formId)).map(({ form }) =>
       <MuteButton key={form.formId} onClick={() => revealForm(form.formId)}>
@@ -388,8 +386,8 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
                 // Arranged, only an answer still missing carries the mark; a filled one needs nothing from them.
                 const required = item.required && (!arranged || emptyNow.has(item.id))
                   && <span className="ml-1.5 text-xs font-normal text-critical">{t("career.forms.required", "필수")}</span>;
-                // Theme B reads a resume's note where the resume opens (ResumeReview), not over its card.
-                const description = item.description && !(dots && item.type === "resume") && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
+                // A resume's note is read where the resume opens (ResumeReview), not over its card.
+                const description = item.description && item.type !== "resume" && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
                 const field = { item, id: fieldId, value: values[item.id], disabled, readOnly: current.state !== "open",
                   onChange: (value: CareerFormValue) => update(form, { ...values, [item.id]: value }, draft?.actionId) };
                 return isCareerFormCheckbox(item)

@@ -8,7 +8,7 @@ import { DOTS_DURATION, DOTS_EASE_OUT, dotsPop } from "../dots/motion";
 
 /**
  * The pill: white on the lightest shadow, the emoji at 15px. It grows a little under the pointer and gives under a
- * press. `!` on the transition: theme A's rule for every button sits outside Tailwind's layer.
+ * press. `!` on the transition: the shared rule for every button sits outside Tailwind's layer.
  */
 const PILL = cn(
   "grid h-[26px] min-w-9 place-items-center rounded-full bg-white px-[9px] text-[15px] shadow-dots-1",
@@ -29,7 +29,7 @@ const FLOATS = [
 ];
 
 /**
- * Theme B: the person's reaction to a message, a small white pill over the bubble's bottom edge (Harper's at the
+ * The person's reaction to a message, a small white pill over the bubble's bottom edge (Harper's at the
  * right, their own at the left). It stays mounted in every bubble so it can tell a reaction that was already there
  * (drawn still) from one set or changed on this screen (pops in, with a few copies of the emoji floating up).
  */

@@ -52,6 +52,20 @@ export function careerEmailUnsubscribeHeaders(unsubscribeUrl: string) {
   };
 }
 
+/**
+ * The language the person set, for the unsubscribe page; read only for a valid link. Null when the link is not valid
+ * or they set none, so the page goes by the browser's language.
+ */
+export async function careerUnsubscribeLocale(args: { token: string; userId: string }) {
+  const userId = args.userId.trim();
+  if (!UUID_PATTERN.test(userId) || !verifyCareerEmailUnsubscribe(userId, args.token)) return null;
+  const { data, error } = await (getTalentSupabaseAdmin().from as any)("talent_setting")
+    .select("setting_locale,preferred_locale").eq("user_id", userId).maybeSingle();
+  const locale = String(data?.setting_locale ?? data?.preferred_locale ?? "").toLowerCase();
+  if (error || !locale) return null;
+  return locale.startsWith("ko") ? "ko" : "en";
+}
+
 /** The unsubscribe link in a career agent email. Idempotent. */
 export async function unsubscribeCareerEmailByLink(args: {
   token: string;

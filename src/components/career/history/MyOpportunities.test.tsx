@@ -13,17 +13,9 @@ import {
 import {
   getEndedOpportunityTabs,
   getMyOpportunityActiveTabs,
-  getMyOpportunityTab,
-  getMyOpportunityTabs,
-  getOpportunityListStage,
-  getOpportunityListTab,
 } from "./savedOpportunityStatus";
 import { getOpportunityDeadlineLabel } from "./opportunityPostingStatus";
 import CareerOpportunityTabs from "./CareerOpportunityTabs";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-require.extensions[".css"] = (module) => { module.exports = {}; };
-const OpportunityListCard = require("./OpportunityListCard").default;
 import type { CareerHistoryOpportunity } from "../types";
 
 const day = 86_400_000;
@@ -122,12 +114,6 @@ test("My Opportunities groups application and archive stages without moving expi
   );
   assert.equal(getJobsTabTotal("applied", counts), 2);
   assert.equal(getJobsTabTotal("hidden", counts), 2);
-  assert.equal(getMyOpportunityTab("connected"), "applied");
-  assert.equal(getMyOpportunityTab("closed"), "hidden");
-  assert.deepEqual(
-    getMyOpportunityTabs((_key, source) => source).map((x) => x.label),
-    ["저장함", "진행중", "종료/보관"]
-  );
   assert.deepEqual(
     getHistoryFiltersForJobsTab("hidden").map((x) => x.savedStage),
     ["closed", "hidden"]
@@ -162,11 +148,6 @@ test("My Opportunities groups application and archive stages without moving expi
     getEndedOpportunityTabs((_key, source) => source).map((x) => x.label),
     ["종료", "보관", "싫어요"]
   );
-  assert.equal(getOpportunityListTab("offer"), "applied");
-  assert.equal(getOpportunityListTab("closed"), "closed");
-  assert.equal(getOpportunityListTab("hidden"), "kept");
-  assert.equal(getOpportunityListStage("hidden"), "hidden");
-  assert.equal(getOpportunityListStage("connected"), "applied");
 });
 
 test("deadline labels cover the ten-day boundary, missing dates and expired dates", () => {
@@ -203,41 +184,4 @@ test("deadline labels cover the ten-day boundary, missing dates and expired date
     getOpportunityDeadlineLabel({ expiresAt: iso(-1) }, "ko", undefined, now),
     null
   );
-});
-
-function card(item: CareerHistoryOpportunity, locale: "ko" | "en" = "ko") {
-  return renderToStaticMarkup(
-    <MessagesProvider locale={locale} persistPreference={false}>
-      <OpportunityListCard
-        item={item}
-        pending={false}
-        savedStatus={item.savedStage ?? "saved"}
-        onOpenDetail={() => {}}
-      />
-    </MessagesProvider>
-  );
-}
-
-test("cards use posting age and deadline, hide onsite and recommendation age, and show progress instead of dates", () => {
-  const saved = card(fixture("saved"));
-  assert.match(saved, /에 게시됨/);
-  assert.match(saved, /5일 뒤 마감/);
-  assert.doesNotMatch(saved, /onsite|2시간 전/);
-  assert.ok(saved.indexOf("에 게시됨") < saved.indexOf("5일 뒤 마감"));
-  assert.match(card(fixture("saved", { isExpired: true })), /마감됨/);
-  assert.doesNotMatch(
-    card(fixture("saved", { postedAt: null, expiresAt: null })),
-    /게시됨|뒤 마감/
-  );
-  for (const [stage, label] of [
-    ["applied", "지원함"],
-    ["connected", "진행중"],
-  ] as const) {
-    const html = card(fixture(stage, { isExpired: true }));
-    assert.match(html, new RegExp(label));
-    assert.doesNotMatch(html, /게시됨|뒤 마감|마감됨/);
-  }
-  const english = card(fixture("saved"), "en");
-  assert.match(english, /Posted /);
-  assert.match(english, /Closes in 5 days/);
 });

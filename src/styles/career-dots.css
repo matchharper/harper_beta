@@ -1,4 +1,4 @@
-/* Career theme B (dev controls): muse.ai-based structure and tokens over Floating Sky.
+/* /career's design: muse.ai-based structure and tokens over Floating Sky, which /org still wears as it is.
    Values are read from muse.ai's own stylesheet (the app CSS its public page ships, 2026-12-13): ink #111112 with
    secondary and tertiary text at the alphas below, fills of black at 5% (7.5% hover, 10% pressed), 10% dividers,
    the #fcfcfc page and #f3f4f5 wash, the 16px/26px reply text, #e9eaeb and #cbe5ff bubbles with 22px corners, the
@@ -6,9 +6,9 @@
    signed-in app: 26px rail icons in 48px round tiles on a 64px pitch, centered in the rail's height; a bubble
    padded 12px by 18px; the 60px panel bar with its chat toggle at the left.
    The same selector weight as Floating Sky and a later import (src/pages/_app.tsx, after globals.css) let these
-   values win only while B is on. Motion uses one set of speeds and curves here and in dots/motion.ts. */
-/* B's page (its chat's background) is also the full-screen loading screens' background, which show before the skin
-   is known: so it is defined for every page, and B's block below repeats it. */
+   values win only where the skin is on (data-career-skin, dots/CareerDotsSkin.tsx). Motion uses one set of speeds and curves here and in dots/motion.ts. */
+/* /career's page (its chat's background) is also the full-screen loading screens' background, which show before the
+   skin is on the document: so it is defined for every page, and the skin's block below repeats it. */
 :root {
   --career-dots-page: #fcfcfc;
 }
@@ -16,13 +16,21 @@
   --career-dots-ink: #111112;
   /* Every icon at rest, in every control (rail, buttons, tabs): near black. Hovered or chosen it is full ink. */
   --career-dots-icon: rgb(17 17 18 / 0.85);
-  --career-dots-secondary: rgb(0 4 9 / 0.59);
-  --career-dots-tertiary: rgb(0 7 17 / 0.37);
+  --career-dots-secondary: rgb(0 4 9 / 0.62);
+  --career-dots-tertiary: rgb(0 7 17 / 0.55);
   --career-dots-fill: rgb(0 0 0 / 0.05);
   --career-dots-fill-hover: rgb(0 0 0 / 0.075);
   --career-dots-fill-strong: rgb(0 0 0 / 0.1);
-  --career-dots-border: rgb(0 0 0 / 0.06);
-  --career-dots-border-heavy: rgb(0 0 0 / 0.16);
+  /* The soft button: solid, so it looks the same on the page and on a wash. */
+  --career-dots-soft: #e9eaeb;
+  --career-dots-soft-hover: #dfe0e2;
+  --career-dots-ink-hover: #333335;
+  /* A white button on hover. */
+  --career-dots-white-hover: #f6f6f7;
+  /* The edge of a white button or chip, drawn as a shadow so it takes no room. */
+  --career-dots-ring: 0 0 0 1px rgb(0 0 0 / 0.09);
+  --career-dots-border: rgb(0 0 0 / 0.07);
+  --career-dots-border-heavy: rgb(0 0 0 / 0.2);
   /* The edge of a company's logo: just enough to keep a white logo off a white page. */
   --career-dots-logo-border: rgb(0 0 0 / 0.04);
   /* In a list the logos stack one under another, so the edge goes lighter still. */
@@ -30,6 +38,8 @@
   --career-dots-page: #fcfcfc;
   --career-dots-wash: #f3f4f5;
   --career-dots-blue: #0088ff;
+  /* Blue as words: a link, what comes through Harper. */
+  --career-dots-link: #0064d4;
   --career-dots-attention: #fa6400;
   --career-dots-positive: #0a8f4d;
   --career-dots-ease: cubic-bezier(0, 0, 0.2, 1);
@@ -43,18 +53,16 @@
   --career-dots-duration: var(--career-dots-base);
   --career-dots-page-width: 760px;
   --career-dots-aside-width: 440px;
-  /* Two weights only: 400 for reading and 500 for every name, title, label and number, however large. Hangul comes
-     from Apple SD Gothic Neo, which has fixed weights only (it draws 430 as 400 and 460 as 500), while Latin and digits
-     come from the variable SF and take any value. So both weights are ones the Hangul face has, and a line mixing
-     the two scripts reads as one weight.
+  /* Weights, from the feed of the confirmed screens (2026-12-22): 400 for reading (a reason, a description), 500 for
+     every name, fact, label, tab and button, 600 for a list's heading and a segment, 700 for bold in the chat. They
+     are set for Pretendard, whose 400 is drawn heavier than Apple SD Gothic Neo's: change the face and these change.
      Every weight in the product goes through design-tokens.css's scale (Tailwind's font-* utilities, the Typography
-     roles, and the font-weight of theme A's rules), so collapsing the whole scale here is what holds B to two weights;
-     a component never picks its own. */
+     roles, and the font-weight of Floating Sky's rules), so this is where /career's weights are set. */
   --career-dots-weight-body: 400;
   --career-dots-weight-medium: 500;
   /* The chat's words alone (Harper's and the person's messages), apart from the rest of the screen. Its bold (**text**)
      and headings follow it a step up: medium +100, semibold +200, bold +300 (careerTimelineTypography.ts sets them on
-     the chat). Keep it a multiple of 100: the Hangul face has fixed weights and draws 450 as 500. */
+     the chat). */
   --career-dots-weight-chat: 500;
   --font-weight-thin: var(--career-dots-weight-body);
   --font-weight-extralight: var(--career-dots-weight-body);
@@ -67,15 +75,17 @@
   --font-weight-bold: 700;
   --font-weight-extrabold: var(--career-dots-weight-medium);
   --font-weight-black: var(--career-dots-weight-medium);
-  /* One stroke for every line icon. */
-  /* The one stroke of every icon in theme B; DotsIcon's "tab" variant is the only heavier one. */
-  --career-dots-icon-stroke: 1.75;
-  /* What is chosen in a rail or a set of tabs: a tint lighter than a hover fill, so the icon's ink carries it. */
-  --career-dots-fill-selected: rgb(0 0 0 / 0.035);
+  /* The one stroke of every icon; DotsIcon's "tab" variant is the only heavier one. */
+  --career-dots-icon-stroke: 1.6;
+  /* What is chosen in a rail or a set of tabs: the same tint as a hover, so the icon's ink carries it. */
+  --career-dots-fill-selected: rgb(0 0 0 / 0.05);
   --career-dots-fill-faint: rgb(0 0 0 / 0.025);
 
-  --career-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo",
-    "PretendardVariable", "Segoe UI", system-ui, sans-serif;
+  /* Pretendard on every device, so the sizes and weights here look the same on a Mac, Windows and a phone; the
+     device's own face shows only until it loads. */
+  --career-font-family: "PretendardVariable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Segoe UI", system-ui, sans-serif;
+  --font-glass: var(--career-font-family);
   --career-sky-background: var(--career-dots-page);
   --career-glass-image: none;
   --career-work-image: none;
@@ -100,8 +110,9 @@
   --career-surface-pressed: var(--career-dots-fill-strong);
   --career-surface-selected: var(--career-dots-fill);
   --career-stroke: var(--career-dots-border);
-  --career-stroke-subtle: rgb(0 0 0 / 0.06);
-  --career-focus: #0064e0;
+  --career-stroke-subtle: rgb(0 0 0 / 0.07);
+  --career-focus: var(--career-dots-blue);
+  --color-link: var(--career-dots-link);
   --career-selected-shadow: none;
   --career-duration-press: var(--career-dots-fast);
   --career-duration-state: var(--career-dots-base);
@@ -142,14 +153,13 @@
   --radius-message-tail: 22px;
   --shadow-message: none;
 
-  /* A chosen tab or row is told by its fill and ink alone: no raised shadow anywhere in theme B. */
+  /* A chosen tab or row is told by its fill and ink alone: no raised shadow anywhere. */
   --color-tab-list: var(--career-dots-wash);
   --color-tab-neutral: transparent;
   --color-tab-selected-bg: #fff;
   --color-tab-selected: var(--career-ink);
   --shadow-tab-selected: none;
   --color-interaction-selected: var(--career-dots-fill-selected);
-  --color-button-hover: var(--career-dots-fill);
   --color-control-focus: #fff;
 
   --color-surface: #fff;
@@ -178,8 +188,20 @@
   --color-control-border: var(--career-dots-border);
   --control-border-width: 1px;
   --shadow-control: none;
-  --color-button: var(--career-dots-fill);
+  /* The shared MuteButton, drawn as DotsButton is (dots/dotsStyles.ts). */
+  --color-surface-inverse-hover: var(--career-dots-ink-hover);
+  --color-button: var(--career-dots-soft);
+  --color-button-hover: var(--career-dots-soft-hover);
+  --color-button-pressed: var(--career-dots-soft-hover);
+  --color-button-selected: var(--career-dots-soft);
+  --color-button-transparent-hover: var(--career-dots-fill);
+  --color-button-neutral-border: transparent;
   --color-button-border: transparent;
+  --font-weight-button: var(--career-dots-weight-medium);
+  --font-weight-tab-neutral: var(--career-dots-weight-medium);
+  --button-tracking: -0.1px;
+  /* With the 1px edge: 13px each side, as the 32px button of the feed. */
+  --button-md-px: 12px;
   --button-border-width: 1px;
   --shadow-button: none;
   --color-composer: #fff;
@@ -202,7 +224,7 @@
   font-weight: var(--career-dots-weight-body);
 }
 
-/* Menus are white sheets whose rows fill on hover; theme A's grouped rows inside them lose their own tint. Every
+/* Menus are white sheets whose rows fill on hover; the shared menu's grouped rows lose their own tint. Every
    menu has the same padding, and its rows the corner that nests inside the menu's. */
 :root[data-career-skin="dots"] [role="menu"] {
   --color-bg-basement: #fff;
@@ -221,29 +243,6 @@
   background: var(--career-dots-border);
 }
 
-/* Settings, as muse.ai lays them out: a window sized to its rows, a quiet list of sections on the left under the
-   word 설정, and the chosen section on the right under its name. It closes from its corner button alone; a second
-   way out named "back" leads nowhere new. */
-:root[data-career-skin="dots"] .career-settings-back {
-  display: none;
-}
-:root[data-career-skin="dots"] .career-settings-nav-title {
-  padding: 10px 12px 12px;
-  color: var(--career-dots-ink);
-  font-size: 16px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 22px;
-}
-:root[data-career-skin="dots"] .career-settings-panel > h2 {
-  font-size: 20px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 28px;
-  letter-spacing: -0.3px;
-}
-:root[data-career-skin="dots"] .career-settings-panel svg {
-  stroke-width: var(--career-dots-icon-stroke);
-}
-
 /* The chat's two selected bubbles: while a message's menu is open its bubble stays marked, Harper's a shade under
    #ebeced (globals.css reads --color-message-selected) and the person's a step deeper than #cbe5ff. The chat's own
    look is Tailwind in its components (chat/, dots/dotsChat.ts). */
@@ -251,13 +250,13 @@
   --color-message-selected: #dddfe1;
   --career-dots-message-user-selected: #b8dcff;
 }
-/* One sans face everywhere: theme A's serif display headings are set in the body face, at the one heading weight. */
+/* One sans face everywhere: Floating Sky's serif display headings are set in the body face, at the one heading weight. */
 [data-career-skin="dots"] :is(.font-hedvig, .font-halant) {
   font-family: inherit;
   font-weight: var(--career-dots-weight-medium);
   letter-spacing: -0.2px;
 }
-/* The home's day and section names read a step larger than theme A's small caps line. */
+/* The home's day and section names read a step larger than Floating Sky's small caps line. */
 [data-career-skin="dots"] .career-followups-date {
   font-size: 14px;
   line-height: 20px;
@@ -267,8 +266,8 @@
   font-weight: var(--career-dots-weight-medium);
   line-height: 26px;
 }
-/* The home's 할 일 button and 지원 현황's labels (its name and 추천 · 저장함 · 진행중) read a step larger than theme A's,
-   at the heading weight. */
+/* The home's 할 일 button and 지원 현황's labels (its name and 추천 · 저장함 · 진행중) read a step larger than
+   Floating Sky's, at the heading weight. */
 [data-career-skin="dots"] [data-career-followup-run] {
   font-size: 14px;
   font-weight: var(--career-dots-weight-medium);
@@ -286,7 +285,7 @@
 :root[data-career-skin="dots"] .career-glass {
   background: var(--career-dots-wash);
 }
-/* Theme B draws no glass, so nothing filters what is behind it. Its blur tokens are 0px, but blur(0px) is not "none":
+/* /career draws no glass, so nothing filters what is behind it. Its blur tokens are 0px, but blur(0px) is not "none":
    each such element still gets a layer that re-reads and filters the page behind it, every frame a menu opens or the
    chat scrolls under it. Floating glass that does blur (DOTS_FLOAT) uses its own class and keeps it. */
 :root[data-career-skin="dots"]
@@ -445,8 +444,7 @@
     max-width: var(--career-dots-page-width);
     margin-inline: auto;
   }
-  /* Sticky things on a page stop flush under the panel bar: the scroller's top padding is taken back.
-     둘러보기's categories scroll sideways across the panel's whole width, not just the page's 760px column: the row
+  /* 둘러보기's categories scroll sideways across the panel's whole width, not just the page's 760px column: the row
      reaches out past the column and the scroller's 28px padding to both edges, and pads itself back by as much, so the
      first category still starts at the page's edge and the last can scroll all the way in. The panel is measured as a
      container (cqi is its width inside the padding). */
@@ -455,12 +453,8 @@
   }
   .career-workspace[data-career-rail] .career-explore-tabs {
     --career-explore-bleed: calc(max(0px, (100cqi - var(--career-dots-page-width)) / 2) + 28px);
-    position: sticky;
-    top: calc(-1 * var(--career-dots-scroll-top, 0px));
-    z-index: 2;
     margin-inline: calc(-1 * var(--career-explore-bleed));
     padding: 8px 0 4px;
-    background: var(--career-dots-page);
   }
   .career-workspace[data-career-rail] .career-explore-tabs > * {
     margin-inline: 0;
@@ -493,12 +487,12 @@
   }
 }
 
-/* Theme B's shared controls are Tailwind, not rules here: buttons, chips, counts and round icon buttons in
+/* The shared controls are Tailwind, not rules here: buttons, chips, counts and round icon buttons in
    dots/dotsStyles.ts; the segment, pill tabs and search field in dots/CareerDotsControls.tsx. */
 
 /* 자료 (CareerDotsLibrary.tsx) is Tailwind: its LIBRARY and CARD constants. */
 
-/* ---- Theme B on a phone (CareerDotsMobileNav): a bar with the menu button and the page's name, or Harper's face
+/* ---- On a phone (CareerDotsMobileNav): a bar with the menu button and the page's name, or Harper's face
    in the chat; the rail's places in a drawer that pushes the screen aside; the composer under every page. ---- */
 @media (max-width: 767px) {
   .career-workspace[data-career-skin="dots"] {
@@ -555,6 +549,21 @@
   .career-workspace[data-career-skin="dots"]:has(.career-chat-column[data-career-dock]) .career-right-scroll {
     padding-bottom: calc(112px + env(safe-area-inset-bottom));
   }
+}
+
+/* ---- A room's conversation (connections/ConnectionRoomPage.tsx) has the whole height under the bar: its messages scroll
+   inside it and its composer stays at the foot, where the person's own chat has them. ---- */
+.career-workspace[data-career-skin="dots"] .career-right-scroll:has(.career-room-talk) {
+  overflow: hidden;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+.career-workspace[data-career-skin="dots"] .career-right-scroll > :has(> .career-room-talk) {
+  height: 100%;
+  padding-bottom: 0;
+}
+.career-room-talk {
+  flex: 1;
+  min-height: 0;
 }
 
 /* ---- Something in a panel or sheet opened as a page of it (CareerPanelPage): what stands beside it in the scroller is

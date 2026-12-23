@@ -181,6 +181,8 @@
   --color-button-hover: var(--color-interaction-hover);
   --color-button-pressed: var(--color-interaction-pressed);
   --color-button-selected: var(--color-interaction-selected);
+  --color-button-transparent-hover: var(--color-button-hover);
+  --color-button-neutral-border: var(--color-stroke-subtle);
   --color-button-selected-border: var(--color-stroke-strong);
   --background-image-button-image: var(--background-image-surface-image);
   --radius-button: var(--radius-control);
@@ -188,6 +190,8 @@
   --blur-button: var(--blur-surface);
   --button-border-width: var(--surface-border-width);
   --font-weight-button: var(--font-weight-control);
+  --button-tracking: inherit;
+  --button-md-px: 9px;
 
   --color-button-glass-hover: rgb(236 239 245 / 26%);
   --color-button-glass-pressed: rgb(224 229 239 / 28%);
@@ -240,6 +244,7 @@
   --radius-tab: var(--radius-md);
   --shadow-tab-selected: 0 0 #0000;
   --font-weight-tab: var(--font-weight-label);
+  --font-weight-tab-neutral: var(--font-weight-normal);
 
   --color-badge: var(--color-bg-weak);
   --shadow-badge: 0 0 #0000;

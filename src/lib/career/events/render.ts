@@ -28,6 +28,11 @@ export function formatEventTime(value: unknown, timeZone?: string | null): strin
   return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
 }
 
+/** The time with its weekday. Given the date alone, a model put "this Saturday" on the Sunday after it (2026-12-22). */
+function formatNow(now: Date, zone: string) {
+  return `${new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(now)} ${formatEventTime(now, zone)} (${zone})`;
+}
+
 /** A time with how long ago it was, so the model does not work out the gap itself: `2026-11-20 14:03 (4 days ago)`. */
 export function formatEventTimeAgo(value: unknown, now: Date, timeZone?: string | null): string {
   const time = formatEventTime(value, timeZone);
@@ -59,6 +64,6 @@ export function renderEvent(event: HarperEvent, now: Date, timeZone: string): st
     `What woke you: ${event.summary.replace(/\s+/g, " ").trim()}`,
     ...(facts.length ? ["Facts:", ...facts.map(bullet)] : []),
     ...(refs.length ? ["References:", ...refs.map(bullet)] : []),
-    `Now: ${formatEventTime(now, zone)} (${zone})`,
+    `Now: ${formatNow(now, zone)}`,
   ].join("\n");
 }

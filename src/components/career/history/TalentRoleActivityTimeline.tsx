@@ -413,7 +413,7 @@ const LOG_DETAIL = "min-w-0 flex-auto truncate text-dots-secondary";
 const LOG_TIME = dotsText("meta", "ml-auto flex-none tabular-nums");
 
 /**
- * Theme B's 기록: what happened with one opportunity, newest first, one line each (meetings, changes of state, what
+ * 기록: what happened with one opportunity, newest first, one line each (meetings, changes of state, what
  * the company did). The person's own memos are under 메모.
  */
 export function TalentRoleActivityLog({
@@ -544,7 +544,7 @@ export function TalentRoleActivityLog({
   );
 }
 
-/** Theme B's 메모: the person's own notes on one opportunity, the field first, then what they wrote, newest first. */
+/** 메모: the person's own notes on one opportunity, the field first, then what they wrote, newest first. */
 export function TalentRoleMemo({
   item,
   onAddTalentMemo,

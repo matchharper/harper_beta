@@ -23,7 +23,7 @@ const STATE_LABELS: Record<HarperFaceState, string> = {
   stuck: "막힘",
 };
 
-/** The chat's avatar and the panel's, at the sizes theme B shows them, with either face inside. */
+/** The chat's avatar and the panel's, at the sizes /career shows them, with either face inside. */
 function InPlace({ label, chat, panel }: { label: string; chat: ReactNode; panel: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center gap-4">
@@ -43,7 +43,7 @@ export default function CareerHarperBallDevModal({ onClose }: { onClose: () => v
   const [state, setState] = useState<HarperFaceState>("idle");
   const [followCursor, setFollowCursor] = useState(true);
   const [turns, setTurns] = useState(0);
-  // The preview below is drawn in theme B's tokens, which hang on the document.
+  // The preview below is drawn in /career's tokens, which hang on the document.
   useCareerDotsRootSkin(true);
   return (
     <TalentCareerModal open onClose={onClose} title="구체 아바타" panelClassName="max-w-[640px]">

@@ -61,7 +61,7 @@ const OpportunityPreferenceFit = ({
 }: {
   className?: string;
   items?: CareerPreferenceFitItem[];
-  /** plain: theme B's opportunity page, each condition as its name, a small mark and the note, with no tiles. */
+  /** plain: the opportunity page, each condition as its name, a small mark and the note, with no tiles. */
   variant?: "compact" | "detail" | "icons" | "plain";
 }) => {
   const visibleItems = (items ?? []).filter((item) => item.note.trim());

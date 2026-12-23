@@ -1,0 +1,8 @@
+{
+  "name": "smoke",
+  "cast": {
+    "seoyun": { "persona": "seoyun", "firstRunInDays": 1 },
+    "hannah": { "persona": "hannah", "periodic": false },
+    "jihoon": { "persona": "jihoon", "periodic": false, "played": false }
+  }
+}

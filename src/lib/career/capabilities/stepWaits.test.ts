@@ -50,3 +50,20 @@ test("before a model call, the Stop check and new input run together; the transc
   await assert.rejects(stopped.runtime.beforeCompletion(noStep, { transport: "openai" as never, messages: [] }), /stopped/);
   assert.equal(stopped.log.includes("saved"), false);
 });
+
+test("a reply that something more urgent waits on is saved for its continuation before its next step", async () => {
+  let waits = false;
+  const saved: unknown[] = [];
+  const runtime = new CareerCapabilityRuntime({
+    mode: "progressive", eligibleTools: [],
+    promptArgs: () => ({ channel: "chat", isOnboardingDone: true, profile: null, structuredProfileText: "",
+      talentContextSection: "", currentPreferences: { preferredLocale: "ko" }, gmailCapability: "available" }) as never,
+    yieldWhen: async () => waits,
+    checkpoint: async checkpoint => { saved.push(checkpoint); },
+  });
+  await runtime.beforeCompletion(noStep, { transport: "openai" as never, messages: [] });
+  assert.equal(saved.length, 0);
+  waits = true;
+  await assert.rejects(runtime.beforeCompletion(noStep, { transport: "openai" as never, messages: ["so far"] as never }), /saved for continuation/);
+  assert.deepEqual((saved[0] as { messages: unknown }).messages, ["so far"]);
+});

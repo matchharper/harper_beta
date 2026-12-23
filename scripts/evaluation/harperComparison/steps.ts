@@ -6,6 +6,9 @@
  * email reply. Rows only an outside system writes (a company decision, a daily source) are written as that system does.
  */
 import { randomUUID } from "node:crypto";
+import { isConnectionStep, runConnectionStep } from "./connectionSteps";
+
+export { connectionState } from "./connectionSteps";
 
 type Row = Record<string, any>;
 
@@ -18,6 +21,8 @@ export type StepContext = {
   scheduleAfter: (work: () => Promise<void>) => void;
   /** The default reservation production makes when signup finishes (seed.ts checkInSchedule). */
   checkIn: () => Row;
+  /** The dataset's personas, for steps where other people act (connectionSteps.ts). */
+  dataset?: Row;
 };
 
 const TIME_ZONE = "Asia/Seoul";
@@ -61,7 +66,7 @@ async function chatTurn(ctx: StepContext, row: Row, extra: Row = {}) {
 }
 
 /** A run already handed to Harper, as accept_career_agent_run leaves it, processed as the reply worker does. */
-async function backgroundRun(ctx: StepContext, row: Row) {
+export async function backgroundRun(ctx: StepContext, row: Row) {
   const runId = row.id ?? randomUUID();
   const at = nowIso();
   const run = {
@@ -87,7 +92,7 @@ async function backgroundRun(ctx: StepContext, row: Row) {
 /** The message with the first search's results, queued once the first message went out (background/runStart.ts). */
 async function firstRecommendations(ctx: StepContext) {
   const queued = (ctx.admin.tables.opportunity_discovery_run ?? []).find((row: Row) =>
-    row.trigger === "career_first_recommendations" && row.status === "handed_off");
+    row.talent_id === ctx.userId && row.trigger === "career_first_recommendations" && row.status === "handed_off");
   return queued ? backgroundRun(ctx, queued) : undefined;
 }
 
@@ -148,6 +153,11 @@ async function dailySource(ctx: StepContext, source: Row) {
 }
 
 export async function runStep(ctx: StepContext, step: Row): Promise<any> {
+  // Requests between people (connectionSteps.ts): the other people's actions, wakes and room conversations.
+  if (isConnectionStep(step.type)) {
+    if (!ctx.dataset) throw new Error("A connections step needs the dataset's personas");
+    return runConnectionStep(ctx, step, ctx.dataset, row => backgroundRun(ctx, row));
+  }
   switch (step.type) {
     case "chat":
       return chatTurn(ctx, addUserMessage(ctx, step.message, step.messageType ? { message_type: step.messageType } : {}));
@@ -256,7 +266,7 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
     }
     // The person answers the latest saved form (POST /api/talent/forms), then that answer is the next turn.
     case "form": {
-      const forms = ctx.admin.tables.talent_messages.filter((row: Row) => row.message_type === "career_form");
+      const forms = ctx.admin.tables.talent_messages.filter((row: Row) => row.user_id === ctx.userId && row.message_type === "career_form");
       const form = step.formTitle ? [...forms].reverse().find((row: Row) => String(row.payload?.title ?? "").includes(step.formTitle)) : forms.at(-1);
       // An optional answer: Harper may have gone ahead without asking (a button can already be the consent).
       if (!form && step.optional) return { skipped: "Harper saved no form, so there was nothing to answer." };
@@ -285,11 +295,12 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
     case "first_contact": {
       const receipt = step.receipt ?? (ctx.persona.profile?.resume_text ? "이력서를 제출했습니다." : "프로필을 제출했습니다.");
       // finalize_career_entry writes the receipt once.
-      if (!ctx.admin.tables.talent_messages.some((row: Row) => row.message_type === "profile_submit"))
+      if (!ctx.admin.tables.talent_messages.some((row: Row) => row.user_id === ctx.userId && row.message_type === "profile_submit"))
         addUserMessage(ctx, receipt, { message_type: "profile_submit" });
-      Object.assign(ctx.admin.tables.talent_setting[0], { is_onboarding_done: true, updated_at: nowIso() });
-      Object.assign(ctx.admin.tables.talent_conversations[0], { stage: "completed", updated_at: nowIso() });
-      if (!(ctx.admin.tables.talent_agent_schedules ?? []).some((row: Row) => row.schedule_key === "career_check_in"))
+      // The rows are this person's: a world (world.ts) holds several people in one set of tables.
+      Object.assign(ctx.admin.tables.talent_setting.find((row: Row) => row.user_id === ctx.userId), { is_onboarding_done: true, updated_at: nowIso() });
+      Object.assign(ctx.admin.tables.talent_conversations.find((row: Row) => row.user_id === ctx.userId), { stage: "completed", updated_at: nowIso() });
+      if (!(ctx.admin.tables.talent_agent_schedules ?? []).some((row: Row) => row.talent_id === ctx.userId && row.schedule_key === "career_check_in"))
         (ctx.admin.tables.talent_agent_schedules ??= []).push(ctx.checkIn());
       const first = await backgroundRun(ctx, { trigger: "conversation_completed", run_mode: "initial", dedupe_key: `career-onboarding:${ctx.userId}`,
         trigger_payload: { source: "career_entry", instruction: "Onboarding is complete. Continue the candidate's current Career purpose in this conversation." } });
@@ -300,7 +311,7 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
     case "first_recommendations":
       return firstRecommendations(ctx);
     case "periodic": {
-      const schedule = (ctx.admin.tables.talent_agent_schedules ?? []).find((row: Row) => row.schedule_key === "career_check_in");
+      const schedule = (ctx.admin.tables.talent_agent_schedules ?? []).find((row: Row) => row.talent_id === ctx.userId && row.schedule_key === "career_check_in");
       if (!schedule) throw new Error("A periodic step needs the default reservation");
       return backgroundRun(ctx, { trigger: "career_schedule_due", run_mode: "career_agent", trigger_payload: { contactScope: "career_periodic",
         sourceEvents: [{ sourceKind: "schedule", scheduleKey: "career_check_in", sourceId: schedule.id, revision: schedule.revision ?? 1,
@@ -414,7 +425,7 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       const { isHarperRuntime } = await import("@/lib/career/harper/runtimeSwitch");
       const scope = { admin: ctx.admin, userId: ctx.userId, conversationId: ctx.conversationId };
       const now = new Date();
-      const previousChatAt = [...ctx.admin.tables.talent_messages].sort((a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.created_at ?? null;
+      const previousChatAt = ctx.admin.tables.talent_messages.filter((row: Row) => row.user_id === ctx.userId).sort((a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.created_at ?? null;
       const idleMs = previousChatAt ? now.getTime() - Date.parse(previousChatAt) : 0;
       const history = await fetchCareerReengagementHistory(scope as any);
       // The steps waiting on them, as the return route reads them (talent/session/reengagement).

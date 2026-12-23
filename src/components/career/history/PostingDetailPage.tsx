@@ -1,23 +1,14 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useCareerCompanyFollowContext } from "@/components/career/CareerSidebarContext";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
-import {
-  getCareerPositiveActionIcon,
-  getCareerPositiveActionLabel,
-} from "../opportunityTypeMeta";
 import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
 import type { CareerHistoryOpportunity } from "../types";
-import { getExternalOpportunityApplyLabel } from "./hiringPost";
-import {
-  OpportunityActionGrid,
-  opportunityActionClass,
-} from "./HistoryOpportunityDetailActions";
 import OpportunityDetailPage from "./OpportunityDetailPage";
 import { OpportunityPageSkeleton } from "./OpportunitySkeletons";
 import { postingDetailQueryKey } from "./postingDetail";
@@ -152,7 +143,6 @@ export default function PostingDetailPage({
       onOpenLink={onOpenLink}
       onOpenSimilar={onOpenSimilar}
       posting
-      // Theme B draws the same two answers in its own action bar; `actions` below is theme A's.
       decision={
         item.sourceType === "external"
           ? {
@@ -165,74 +155,6 @@ export default function PostingDetailPage({
       }
       error={error}
       onUpdateTalentMemo={item.sourceType === "external" ? addMemo : undefined}
-      actions={
-        item.sourceType === "external" ? (
-          <PostingActions
-            item={item}
-            liked={liked}
-            pending={pending}
-            error={error}
-            onLike={() => void run("like")}
-            onApply={() => void run("apply")}
-          />
-        ) : undefined
-      }
     />
-  );
-}
-
-function PostingActions({
-  error,
-  item,
-  liked,
-  onApply,
-  onLike,
-  pending,
-}: {
-  error: string;
-  item: CareerHistoryOpportunity;
-  liked: boolean;
-  onApply: () => void;
-  onLike: () => void;
-  pending: "like" | "apply" | null;
-}) {
-  const t = useCareerT();
-  const PositiveIcon = liked ? Check : getCareerPositiveActionIcon(item.opportunityType);
-  return (
-    <div>
-      {error ? (
-        <p role="alert" className="mb-3 text-sm text-critical">
-          {error}
-        </p>
-      ) : null}
-      <OpportunityActionGrid>
-        <MuteButton
-          disabled={pending !== null || liked}
-          onClick={onLike}
-          size="md"
-          variant="neutral"
-          className={opportunityActionClass}
-        >
-          {pending === "like" ? (
-            <Loader2 aria-hidden className="size-3.5 animate-spin" />
-          ) : PositiveIcon ? (
-            <PositiveIcon aria-hidden className="size-3.5" />
-          ) : null}
-          {getCareerPositiveActionLabel(item.opportunityType, t)}
-        </MuteButton>
-        <MuteButton
-          disabled={pending !== null}
-          onClick={onApply}
-          size="md"
-          variant="primary"
-          className={opportunityActionClass}
-        >
-          {pending === "apply" ? (
-            <Loader2 aria-hidden className="size-3.5 animate-spin" />
-          ) : null}
-          {getExternalOpportunityApplyLabel(item, t)}
-        </MuteButton>
-      </OpportunityActionGrid>
-    </div>
   );
 }

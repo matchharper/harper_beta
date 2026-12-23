@@ -5,7 +5,7 @@ import type {
 } from "../../../types";
 
 /**
- * Where one opportunity stands, in the person's terms, for the chip at the top of its page (theme B). One page
+ * Where one opportunity stands, in the person's terms, for the chip at the top of its page. One page
  * serves every state, so this is the single place that decides which state it is. It reads the same records, in
  * the same order, as the 진행 상황 list (progressStatus.ts): an application that is moving comes before the stage
  * the opportunity was left at, and who applied is said only when a record says it.

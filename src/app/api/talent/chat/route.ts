@@ -162,7 +162,6 @@ import {
 import { buildFirstTurnUploadedDocumentContext } from "@/lib/talentOnboarding/documentPromptContext";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { canUseCareerDevControls } from "@/lib/internalAccess";
-import { careerThemeExperimentArm } from "@/lib/career/themeExperiment";
 import { resolveCareerDevSkill } from "@/lib/career/devSkill";
 import { careerTextChatModelRecord, resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModelConfig";
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
@@ -220,7 +219,7 @@ type Body = {
   textChatModel?: unknown;
   promptVariant?: unknown;
   conversationVersion?: unknown;
-  /** The chat on screen splits a reply into bubbles on [[bubble]] (theme B). */
+  /** The chat on screen splits a reply into bubbles on [[bubble]]; a page opened before that shipped sends nothing. */
   messageBubbles?: unknown;
   recommendationPace?: unknown;
   decisionsModel?: unknown;
@@ -719,9 +718,7 @@ export async function POST(req: NextRequest) {
     const browserServiceTier = resolveCareerRequestBrowserServiceTier(req, user);
     const conversationVersion = resolveCareerConversationVersion(body.conversationVersion,
       requestChannel === "chat" && canUseCareerDevControls(user.email));
-    // Only theme B's users (staff who picked it, and its half of the theme A/B) see replies split into bubbles.
-    const messageBubbles = body.messageBubbles === true && requestChannel === "chat"
-      && (canUseCareerDevControls(user.email) || careerThemeExperimentArm(user) === "dots");
+    const messageBubbles = body.messageBubbles === true && requestChannel === "chat";
     const recommendationPace = resolveCareerRecommendationPace(body.recommendationPace,
       requestChannel === "chat" && canUseCareerDevControls(user.email));
     const decisionsModel = resolveCareerDecisionsModel(body.decisionsModel,

@@ -21,12 +21,18 @@ type Row = Record<string, any>;
 
 const RECENT_RECOMMENDATIONS = "\n## Recent recommended opportunities";
 
+/**
+ * Sign-up saves full_time alone for everyone. It says nothing of what this person would take on, and read as their
+ * words it kept side work from people who had never been asked (src/lib/connections; left as it is for everyone else).
+ */
+export const onlySignupKind = (types: readonly string[]) => types.length === 1 && types[0] === "full_time";
+
 /** Facts of the person's settings, as they are saved. */
-function settingLines(setting: Row | null, gmailConnected: boolean | null) {
+function settingLines(setting: Row | null, gmailConnected: boolean | null, connections: boolean) {
   if (!setting) return ["Settings are not saved yet."];
   return [
     `- Preferred language: ${setting.preferred_locale ?? "not set"}`,
-    Array.isArray(setting.engagement_types) && setting.engagement_types.length ? `- Kinds of work they are open to: ${setting.engagement_types.map((type: string) => ENGAGEMENT_MEANING[type] ?? type).join("; ")}` : "",
+    Array.isArray(setting.engagement_types) && setting.engagement_types.length && !(connections && onlySignupKind(setting.engagement_types)) ? `- Kinds of work they are open to: ${setting.engagement_types.map((type: string) => ENGAGEMENT_MEANING[type] ?? type).join("; ")}` : "",
     gmailConnected === null ? "- Gmail: unknown" : `- Gmail: ${gmailConnected ? "connected" : "not connected"}`,
   ].filter(Boolean);
 }
@@ -69,7 +75,7 @@ export async function readProfileFile(scope: WorkspaceScope, inputs?: WorkspaceP
     (cut >= 0 ? block.slice(0, cut) : block).trimEnd(),
     "",
     "## Settings",
-    ...settingLines(setting as Row | null, gmail),
+    ...settingLines(setting as Row | null, gmail, Boolean(scope.connections)),
   ].join("\n")}\n`;
   return {
     path: "profile.md",

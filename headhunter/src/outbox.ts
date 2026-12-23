@@ -8,6 +8,11 @@ import type { DeskId, Message, Party, Store } from "./store.js";
 // `later`: not sent and not failed, it waits in the queue for the next pass.
 export type DispatchResult = { delivery: "sent" | "failed"; detail?: string; providerId?: string; rfcMessageId?: string; later?: boolean };
 
+// A search that a member of Harper asked for in their own conversation: what is written to the company, and to people who
+// are members, goes to the Harper who talks with them, and the web app takes it from the queue
+// (src/lib/connections/hiringDesk.ts takeFromDesks). Nothing here sends it.
+export const THEIR_HARPER = "harper";
+
 // The outside world as the harness sees it. Simulations and live channels implement this.
 export interface Channels {
   // When true, messages to people outside wait for the Harper team to release them.
@@ -88,11 +93,12 @@ export async function flushOutbox(store: Store, channels: Channels, clock: Clock
   // channels have no such key, so the message is marked failed for the team to look at.
   const stale = (await store.messagesByDelivery("sending")).filter((m) => !m.claimedAt || Date.now() - new Date(m.claimedAt).getTime() > 20 * 60_000);
   for (const m of stale) {
-    if (m.channel === "email") await store.claimDelivery(m.id, "sending", "queued");
+    if (m.channel === "email" || m.channel === THEIR_HARPER) await store.claimDelivery(m.id, "sending", "queued");
     else if (await store.claimDelivery(m.id, "sending", "failed")) await store.setDelivery(m.id, { delivery: "failed", detail: "The runner stopped while sending it; it may or may not have arrived." });
   }
   const sent: string[] = [];
   for (const m of await store.messagesByDelivery("queued")) {
+    if (m.channel === THEIR_HARPER) continue;
     const result = await deliver(store, channels, m.id, now);
     if (result.later) continue;
     if (m.meta?.releasedBy) {

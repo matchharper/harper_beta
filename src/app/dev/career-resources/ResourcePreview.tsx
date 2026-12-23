@@ -18,6 +18,10 @@ import {
 import { MuteButton } from "@/components/ui/button";
 import type { CareerView } from "@/lib/career/resources/views";
 import type { CareerOpportunity } from "@/lib/career/opportunities/store";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
+import "@/styles/career-dots.css";
+import "@/styles/career-dots-opportunities.css";
+import "@/styles/career-dots-documents.css";
 
 const owner = "00000000-0000-4000-8000-000000000001",
   viewId = "00000000-0000-4000-8000-000000000002",
@@ -95,6 +99,7 @@ const initialOpportunity: CareerOpportunity = {
 };
 
 export default function ResourcePreview() {
+  useCareerDotsRootSkin(true);
   const [client] = useState(
     () =>
       new QueryClient({

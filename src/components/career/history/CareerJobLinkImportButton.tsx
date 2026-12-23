@@ -17,7 +17,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerHistoryContext } from "@/components/career/CareerSidebarContext";
-import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { DotsButton } from "../dots/CareerDotsControls";
 
 const MAX_IMPORT_ITEMS = 20;
@@ -77,8 +76,6 @@ function pastedJobUrls(value: string) {
 
 export default function CareerJobLinkImportButton() {
   const t = useCareerT();
-  // Theme B names the button; theme A's is a + with its name as a tooltip.
-  const dots = useCareerDotsSkin();
   const { locale } = useMessages();
   const router = useRouter();
   const { fetchWithAuth } = useCareerApi();
@@ -333,10 +330,6 @@ export default function CareerJobLinkImportButton() {
     ]
   );
 
-  const buttonLabel = t(
-    "career.history.job_link_import.button",
-    "기회 직접 추가"
-  );
   const hasIncompleteRow = rows.some(
     (row) =>
       row.status !== "success" &&
@@ -348,25 +341,10 @@ export default function CareerJobLinkImportButton() {
 
   return (
     <>
-      {dots ? (
-        <DotsButton
-          onClick={() => setOpen(true)}
-        >
-          <PlusSign size={18} />
-          {t("career.dots.progress.add", "직접 추가")}
-        </DotsButton>
-      ) : (
-        <MuteButton
-          type="button"
-          size="sm"
-          variant="default"
-          aria-label={buttonLabel}
-          title={buttonLabel}
-          onClick={() => setOpen(true)}
-        >
-          <Plus className="h-4 w-4" />
-        </MuteButton>
-      )}
+      <DotsButton onClick={() => setOpen(true)}>
+        <PlusSign size={18} />
+        {t("career.dots.progress.add", "직접 추가")}
+      </DotsButton>
 
       <TalentCareerModal
         open={open}
@@ -377,19 +355,8 @@ export default function CareerJobLinkImportButton() {
         bodyClassName="min-h-0 overflow-y-auto"
         headerClassName="shrink-0"
         footerClassName="shrink-0"
-        title={
-          dots
-            ? t("career.dots.progress.add", "직접 추가")
-            : t("career.history.job_link_import.title", "기회 직접 추가")
-        }
-        description={
-          dots
-            ? t("career.dots.progress.add_description", "관심 있는 공고를 추가해주세요.")
-            : t(
-                "career.history.job_link_import.description",
-                "관심 있는 기회의 링크를 추가해 주세요."
-              )
-        }
+        title={t("career.dots.progress.add", "직접 추가")}
+        description={t("career.dots.progress.add_description", "관심 있는 공고를 추가해주세요.")}
         footer={
           <div className="flex items-center justify-end gap-2">
             <MuteButton

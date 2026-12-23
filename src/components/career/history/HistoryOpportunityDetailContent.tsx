@@ -1,8 +1,6 @@
-import OpportunityStatusDropdown from "./OpportunityStatusDropdown";
-import ApplicationPreparationSteps from "./ApplicationPreparationSteps";
 import OpportunityDevelopmentMetrics from "./OpportunityDevelopmentMetrics";
 import { formatEstimatedAnnualSalary } from "@/lib/career/estimatedSalary";
-import React, { useEffect, useRef, useState, type ReactNode } from "react";
+import React, { type ReactNode } from "react";
 import {
   CareerOpportunityType,
   type CareerCallStartRequest,
@@ -38,29 +36,12 @@ import { useMessages } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerInternalOpportunityDecisionAction } from "@/lib/career/internalOpportunityDecision";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
-import {
-  canChangeCareerOpportunityManagementStatus,
-  type CareerOpportunityManagementStatus,
-} from "./savedOpportunityStatus";
-import UpcomingAppointments from "../UpcomingAppointments";
-import TalentRoleActivityTimeline from "./TalentRoleActivityTimeline";
+import { type CareerOpportunityManagementStatus } from "./savedOpportunityStatus";
 import NewOpportunityCompanyRoleSwitcher from "./NewOpportunityCompanyRoleSwitcher";
 import HistoryOpportunityRoleActions from "./HistoryOpportunityRoleActions";
-import OpportunityCard, { OpportunityRoleInformation } from "./OpportunityCard";
-import OpportunityPostingSummary from "./OpportunityPostingSummary";
 import OpportunityCompanySummary from "./OpportunityCompanySummary";
-import OpportunityPendingTasks from "./OpportunityPendingTasks";
-import { OpportunityReviews } from "./OpportunityReviews";
-import SimilarOpportunities, {
-  useSimilarOpportunities,
-} from "./SimilarOpportunities";
-import OpportunityDetailTabs from "./OpportunityDetailTabs";
-import OpportunitySharedMaterials from "./OpportunitySharedMaterials";
 import OpportunityAgentMessages from "./OpportunityAgentMessages";
-import HistoryOpportunityDetailActions from "./HistoryOpportunityDetailActions";
-import OpportunityCompanyTab from "./OpportunityCompanyTab";
 import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import CareerDotsOpportunityDetail from "../dots/opportunities/detail/CareerDotsOpportunityDetail";
 
 const EMPTY_COMPANY_OPPORTUNITIES: readonly CareerHistoryOpportunity[] = [];
@@ -539,8 +520,6 @@ export const HistoryOpportunityAdditionalDetails = ({
 type HistoryOpportunityInlinePageProps = {
   /** Opens one of the similar opportunities shown with the posting. */
   onOpenSimilar?: (item: CareerHistoryOpportunity) => void;
-  /** Replaces the status actions for an opportunity the talent has not answered yet. */
-  decisionActions?: ReactNode;
   className?: string;
   item: CareerHistoryOpportunity;
   onBack: () => void;
@@ -563,20 +542,17 @@ type HistoryOpportunityInlinePageProps = {
   ) => void | Promise<void>;
   pending: boolean;
   onKeepDecision?: (action: "accept" | "decline") => void;
-  roleActionsOnDesktop?: boolean;
   savedStatus?: CareerOpportunityManagementStatus;
 };
 
 /**
- * An opportunity the person kept, answered or passed, as its own page. Theme B draws it with the one design every
- * state of an opportunity shares (CareerDotsOpportunityDetail); theme A keeps the tabbed page below.
+ * An opportunity the person kept, answered or passed, as its own page, in the one design every state of an
+ * opportunity shares (CareerDotsOpportunityDetail).
  */
 export const HistoryOpportunityInlinePage = (
   props: HistoryOpportunityInlinePageProps
 ) => {
   const t = useCareerT();
-  const dots = useCareerDotsSkin();
-  if (!dots) return <ClassicHistoryOpportunityInlinePage {...props} />;
   const backLabel =
     props.backLabel ?? t("career.history.back_to_list", "전체 목록");
   return (
@@ -595,7 +571,6 @@ export const HistoryOpportunityInlinePage = (
         </CareerPageBack>
       }
       pending={props.pending}
-      legacyActions={props.decisionActions}
       savedStatus={props.savedStatus}
       timelineError={props.timelineError}
       onApply={props.onApply}
@@ -609,194 +584,6 @@ export const HistoryOpportunityInlinePage = (
       onStartMockInterview={props.onStartMockInterview}
       onUpdateTalentMemo={props.onUpdateTalentMemo}
     />
-  );
-};
-
-const ClassicHistoryOpportunityInlinePage = ({
-  className,
-  item,
-  onBack,
-  backLabel,
-  timelineError,
-  onOpenCompanyInfo,
-  onOpenChat,
-  onOpenLink,
-  onOpenSimilar,
-  onApply,
-  onInternalDecisionAction,
-  onSavedStatusChange,
-  onUpdateTalentMemo,
-  onStartMockInterview,
-  pending,
-  onKeepDecision,
-  decisionActions,
-  roleActionsOnDesktop = true,
-  savedStatus,
-}: HistoryOpportunityInlinePageProps) => {
-  const t = useCareerT();
-  const pageRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      pageRef.current?.focus({ preventScroll: true });
-      pageRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [item.id]);
-  const canChangeStatus = canChangeCareerOpportunityManagementStatus(item);
-  const inProgress =
-    savedStatus === "applied" ||
-    savedStatus === "connected" ||
-    savedStatus === "offer";
-  const [archiveExpanded, setArchiveExpanded] = useState(true);
-  const archived = savedStatus === "archived";
-  const external = !(item.isInternal || item.sourceType === "internal");
-  // The list sits in the 기회 정보 tab; loading starts when the detail opens.
-  useSimilarOpportunities(item, external && Boolean(onOpenSimilar));
-  // Every detail shows its buttons in one place, right under the card.
-  const actions = decisionActions ?? (
-    <HistoryOpportunityDetailActions
-      item={item}
-      pending={pending}
-      onApply={onApply}
-      onSavedStatusChange={onSavedStatusChange}
-      onKeepDecision={onKeepDecision}
-      onInternalDecisionAction={onInternalDecisionAction}
-    />
-  );
-  return (
-    <section
-      data-opportunity-detail={archived ? undefined : true}
-      ref={pageRef}
-      tabIndex={-1}
-      aria-label={item.title}
-      className={cn(
-        "min-w-0 pb-24 text-neutral-primary outline-none md:pb-8",
-        className
-      )}
-    >
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <CareerPageBack
-          label={backLabel ?? t("career.history.back_to_list", "전체 목록")}
-          onBack={onBack}
-        >
-          <MuteButton variant="transparent" onClick={onBack}>
-            <ArrowLeft aria-hidden className="size-4" />
-            {backLabel ?? t("career.history.back_to_list", "전체 목록")}
-          </MuteButton>
-        </CareerPageBack>
-        {savedStatus ? (
-          <OpportunityStatusDropdown
-            includeArchive={!archived && external}
-            prominent={archived}
-            disabled={pending}
-            status={savedStatus}
-            onChange={canChangeStatus ? onSavedStatusChange : undefined}
-          />
-        ) : null}
-      </div>
-
-      <header className="mb-2">
-        <h1 className="sr-only">{item.title}</h1>
-        <OpportunityCard
-          item={item}
-          expanded={archived && archiveExpanded}
-          onToggle={
-            archived ? () => setArchiveExpanded(!archiveExpanded) : undefined
-          }
-          onOpenCompanyInfo={onOpenCompanyInfo}
-          onOpenLink={(_, url) => onOpenLink(url)}
-          headerFooter={
-            !archived && !inProgress ? (
-              <OpportunityPostingSummary item={item} />
-            ) : undefined
-          }
-          showUnreadIndicator={false}
-        />
-        <div className="pt-3 empty:hidden">{actions}</div>
-      </header>
-      {archived ? (
-        <>
-          <OpportunityReviews roleId={item.roleId} />
-          <ApplicationPreparationSteps
-            item={item}
-            onOpenChat={onOpenChat}
-            onOpenLink={onOpenLink}
-          />
-          <TalentRoleActivityTimeline
-            item={item}
-            pending={pending}
-            loadError={timelineError}
-            onAddTalentMemo={onUpdateTalentMemo}
-          />
-          <HistoryOpportunityRoleActions
-            item={item}
-            className={cn("mt-10", !roleActionsOnDesktop && "md:hidden")}
-            onOpenChat={onOpenChat}
-            onStartMockInterview={onStartMockInterview}
-          />
-        </>
-      ) : (
-        <OpportunityDetailTabs
-          key={item.id}
-          activity={
-            <div className="space-y-6">
-              <OpportunityReviews roleId={item.roleId} />
-              <OpportunityPendingTasks roleId={item.roleId} />
-              <OpportunitySharedMaterials item={item} onOpenChat={onOpenChat} />
-              <ApplicationPreparationSteps
-                item={item}
-                onOpenChat={onOpenChat}
-                onOpenLink={onOpenLink}
-              />
-              <UpcomingAppointments
-                roleId={item.roleId}
-                position={
-                  inProgress
-                    ? { title: item.title, companyName: item.companyName }
-                    : undefined
-                }
-                fallbackMeeting={item.upcomingMeeting}
-              />
-              <TalentRoleActivityTimeline
-                showMemo
-                item={item}
-                pending={pending}
-                loadError={timelineError}
-                onAddTalentMemo={onUpdateTalentMemo}
-              />
-              {!inProgress && (
-                <HistoryOpportunityRoleActions
-                  className={cn(!roleActionsOnDesktop && "md:hidden")}
-                  item={item}
-                  onOpenChat={onOpenChat}
-                  onStartMockInterview={onStartMockInterview}
-                />
-              )}
-            </div>
-          }
-          opportunity={
-            <div className="space-y-5">
-              <OpportunityRoleInformation
-                item={item}
-                factsSection="role"
-                fullDescription
-                onOpenLink={onOpenLink}
-              />
-              {external && onOpenSimilar ? (
-                <SimilarOpportunities item={item} onOpen={onOpenSimilar} />
-              ) : null}
-            </div>
-          }
-          company={
-            <OpportunityCompanyTab
-              item={item}
-              onOpenCompanyInfo={onOpenCompanyInfo}
-              onOpenLink={onOpenLink}
-            />
-          }
-        />
-      )}
-    </section>
   );
 };
 

@@ -9,10 +9,8 @@ import React, {
 } from "react";
 import { useRouter } from "next/router";
 import { useEventCallback } from "@/hooks/useEventCallback";
-import { motion, type MotionStyle } from "motion/react";
 import { FaceLoading } from "@/components/ui/face-loading";
 import { CareerPanelPageHost } from "./CareerPanelPage";
-import { CareerBackButton, CareerMobileBackButton } from "./CareerBackButton";
 import CareerChatPanel from "./CareerChatPanel";
 import {
   CareerFormPanelProvider,
@@ -31,24 +29,19 @@ import CareerResourcePanel from "./resources/CareerResourcePanel";
 import CareerHistoryPanel from "./CareerHistoryPanel";
 import CareerTasksPanel from "./CareerTasksPanel";
 import { CareerExplorePage } from "./explore/CareerExplorePage";
+import { ConnectionRequestsPage } from "./connections/ConnectionRequestsPage";
+import { ConnectionRoomPage } from "./connections/ConnectionRoomPage";
+import { ConnectionRoomsPage } from "./connections/ConnectionRoomsPage";
+import { RoomMobileNav, RoomRail } from "./connections/RoomRail";
+import { useCareerConnections } from "@/hooks/career/useCareerConnections";
 // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
 // import { CareerFeedPage } from "./feed/CareerFeedPage";
 import CareerProfileWorkspace from "./profile/CareerProfileWorkspace";
-import CareerCompanyWatchlistPanel from "./watchlist/CareerCompanyWatchlistPanel";
-import { CareerWorkSection } from "./CareerWorkSection";
-import CareerWorkspaceNav, {
-  type CareerWorkspaceTab,
-} from "./CareerWorkspaceNav";
+import { getRequestFromPath, getRoomFromPath, type CareerWorkspaceTab } from "./CareerWorkspaceNav";
 import {
   useCareerHistoryContext,
-  useCareerProfileContext,
-  useCareerSidebarContext,
 } from "./CareerSidebarContext";
-import {
-  CareerDotsSkinContext,
-  useResolveCareerDotsSkin,
-  useCareerDotsRootSkin,
-} from "./dots/CareerDotsSkin";
+import { useCareerDotsRootSkin } from "./dots/CareerDotsSkin";
 import CareerDotsRail, { type CareerDotsPlace } from "./dots/CareerDotsRail";
 import { CareerDotsMobileNav } from "./dots/CareerDotsMobileNav";
 import { PushNavigationFrame } from "@/components/ui/push-navigation";
@@ -65,12 +58,10 @@ import { CareerDotsPanelResizer } from "./dots/CareerDotsPanelResizer";
 import { DotsSegment } from "./dots/CareerDotsControls";
 import { CareerDotsChatHeader } from "./dots/CareerDotsChatHeader";
 import { CareerDotsHarperPanel } from "./dots/CareerDotsHarperPanel";
-import { CareerPanelResizer } from "./CareerPanelResizer";
 import {
   CAREER_DOTS_PANEL_DEFAULT_RATIO,
   useCareerWorkspaceUiStore,
 } from "@/store/useCareerWorkspaceUiStore";
-import { useCareerContentSuggestions } from "@/hooks/career/useCareerContentSuggestions";
 import {
   CareerWorkspaceNavigationContext,
   type CareerWorkspaceNavigationOptions,
@@ -80,10 +71,7 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useIsMobile } from "@/hooks/useMediaQuery";
 import { CareerMePanel } from "./CareerSettingsModal";
 import { CareerDotsSettingsPage } from "./dots/CareerDotsSettingsPage";
-import {
-  useCareerMobilePager,
-  type CareerMobilePage,
-} from "./mobile/useCareerMobilePager";
+import { getDotsPlaceLabels } from "./dots/opportunities/labels";
 import { cn } from "@/lib/utils";
 import type { CareerComposerPendingAction } from "@/lib/career/pendingActions";
 import { careerPanelScroller } from "./careerPanelScroller";
@@ -126,7 +114,7 @@ function CareerBackgroundWorkScreen() {
 
 type FormOpenHandler = RefObject<((form: CareerOpenedForm) => void) | null>;
 
-/** How long theme B's columns take to open or close; career-dots.css moves them at --career-dots-layout. */
+/** How long the columns take to open or close; career-dots.css moves them at --career-dots-layout. */
 const CAREER_DOTS_LAYOUT_MS = 220;
 
 // The right column's pages, kept from re-rendering with the workspace around them (the chat opening beside them, a
@@ -164,21 +152,11 @@ function CareerWorkspaceLayout({
   const detectedMobile = useIsMobile();
   const mobile = forcedViewport ? forcedViewport === "mobile" : detectedMobile;
   const { inputMode } = useCareerChatActivityContext();
-  const { isOnboardingDone } = useCareerSidebarContext();
   const { historyOpportunityCounts } = useCareerHistoryContext();
-  const { user } = useCareerProfileContext();
-  // Theme B (dev controls): Dots-based structure and tokens. Desktop swaps the top tabs for a left rail.
-  const dots = useResolveCareerDotsSkin(user);
-  useCareerDotsRootSkin(dots);
+  useCareerDotsRootSkin(true);
   const dotsPanelRatio = useCareerWorkspaceUiStore((state) => state.dotsPanelRatio);
   const setDotsPanelRatio = useCareerWorkspaceUiStore((state) => state.setDotsPanelRatio);
-  const panelWidths = useCareerWorkspaceUiStore((state) => state.panelWidths);
-  const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
-  const dotsRail = dots && !mobile;
-  // Theme B on a phone: one page at a time chosen from a drawer, with the composer under every page.
-  const dotsMobile = dots && mobile;
   const formPanel = useCareerFormPanel();
-  const contentSuggestions = useCareerContentSuggestions();
   const [localTab, setLocalTab] = useState<CareerWorkspaceTab>(
     initialMobileChatOpen ? "chat" : "home"
   );
@@ -199,13 +177,24 @@ function CareerWorkspaceLayout({
     (routeTab === "home" || routeTab === "tasks")
       ? "chat"
       : routeTab;
+  // A room (/career/rooms/<room>/<part>) is a place of its own: its pages fill the screen, its rail replaces the
+  // person's, and nothing of theirs, their chat included, is in view. An address of a room they are not in shows the
+  // list of rooms.
+  const { data: connections, loading: connectionsLoading } = useCareerConnections();
+  const roomAddress = activeTab === "rooms" ? getRoomFromPath(router.asPath) : null;
+  const roomMissing = Boolean(roomAddress && !connectionsLoading && !connections?.rooms.some((item) => item.slug.normalize("NFC") === roomAddress.room));
+  const room = roomMissing ? null : roomAddress;
+  // One request's own page (/career/requests/<request>, or the same in a room), or one file of a room: the bar leads
+  // back to the list.
+  const requestOpen = activeTab === "requests" ? getRequestFromPath(router.asPath) : (room?.item ?? null);
+  const roomName = room ? (connections?.rooms.find((item) => item.slug.normalize("NFC") === room.room)?.name ?? "") : "";
   const isHome = activeTab === "home" || activeTab === "tasks";
   const isConversation = isHome || activeTab === "chat";
   const isDetail = !isConversation && activeTab !== "history";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [mobileHistoryBackTarget, setMobileHistoryBackTarget] =
     useState<HTMLDivElement | null>(null);
-  // Theme B on desktop shows the chat alone, a page alone, or the two side by side. A page picked from the rail
+  // Desktop shows the chat alone, a page alone, or the two side by side. A page picked from the rail
   // opens alone; one opened from the chat (a card, a link, Harper's own panel) opens beside it; moving between
   // pages keeps what was showing. `fromRail` marks a rail pick until its page is in view. An entry link that asks for
   // the chat (`start=chat`: a posting's card after signing up) opens its page beside it.
@@ -225,6 +214,7 @@ function CareerWorkspaceLayout({
   const [panelBackTarget, setPanelBackTarget] = useState<HTMLElement | null>(null);
   const [panelActionsTarget, setPanelActionsTarget] = useState<HTMLElement | null>(null);
   const [panelIdentityTarget, setPanelIdentityTarget] = useState<HTMLElement | null>(null);
+  const [panelTabsTarget, setPanelTabsTarget] = useState<HTMLElement | null>(null);
   // These keep one identity: they reach every card through the navigation context, so a new one each time the
   // chat opens or the route changes would re-render all of them in the frame the chat starts to move.
   const navigate = useEventCallback(
@@ -238,17 +228,16 @@ function CareerWorkspaceLayout({
       document.getElementById("career-chat-composer")?.focus()
     );
   }, []);
-  // Theme B: the chat opening beside a page showing alone starts at the default width; a width dragged to lasts
+  // The chat opening beside a page showing alone starts at the default width; a width dragged to lasts
   // while the chat stays open.
   const chatBeside = beside.chat;
   const showChatBeside = useEventCallback((show: boolean) => {
     if (show && !chatBeside) setDotsPanelRatio(null);
     setBeside((current) => (current.chat === show ? current : { ...current, chat: show }));
   });
-  // 질문하기 and the like. On a theme B phone the composer is already under the page, so it is focused in place.
+  // 질문하기 and the like. On a phone the composer is already under the page, so it is focused in place; on desktop a
+  // page showing alone makes room for the chat.
   const openChat = useEventCallback(() => {
-    if (mobile && !dots) navigate("chat");
-    // Theme B: a page showing alone makes room for the chat.
     showChatBeside(true);
     focusComposer();
   });
@@ -271,7 +260,7 @@ function CareerWorkspaceLayout({
   // "aside": a narrow column beside the chat that cannot be resized. The conversation's own (지금 할 일) and
   // Harper's panel, opened from Harper's face, live there.
   type DotsLayout = "chat" | "panel" | "split" | "aside";
-  const dotsLayout: DotsLayout | undefined = !dotsRail
+  const dotsLayout: DotsLayout | undefined = mobile
     ? undefined
     : inputMode === "call"
       ? "chat"
@@ -279,7 +268,7 @@ function CareerWorkspaceLayout({
         ? "aside"
         : !panelShown
           ? "chat"
-          : isConversation || beside.chat
+          : !room && (isConversation || beside.chat)
             ? "split"
             : "panel";
   // While a column opens or closes, each column's content is laid out once at the width it will end at and only
@@ -330,6 +319,8 @@ function CareerWorkspaceLayout({
         : "recommended"
       : activeTab === "explore"
         ? "explore"
+        : activeTab === "requests" || activeTab === "rooms"
+          ? activeTab
         : activeTab === "feed"
           ? "feed"
         : activeTab === "documents"
@@ -366,7 +357,7 @@ function CareerWorkspaceLayout({
   );
   // Every page shares the right column's scroll, so another page (추천 and 진행 상황 are both the history tab) starts
   // at its top instead of where the last one was scrolled to. A page that opens at an item scrolls there after this.
-  const pageKey = `${activeTab}:${typeof historyTabQuery === "string" ? historyTabQuery : ""}`;
+  const pageKey = `${activeTab}:${room ? `${room.room}/${room.part}` : typeof historyTabQuery === "string" ? historyTabQuery : ""}`;
   useEffect(() => {
     scrollToTop();
   }, [pageKey, scrollToTop]);
@@ -415,42 +406,16 @@ function CareerWorkspaceLayout({
       : null;
   const isResourceRoute = /^\/career\/(opportunities|views|resources)(?:\/|$)/.test(router.asPath);
   const isHistoryPage = activeTab === "history";
-  const historyDetail = isHistoryPage && Boolean(
-    historyContent || isResourceRoute || router.query.id || router.query.company ||
-      router.query.posting || router.query.reviewed
-  );
-  const mainPage = isHome ? "home" : activeTab === "chat" || isHistoryPage ? activeTab : null;
-  // Theme A's phone pages sit side by side and swipe; theme B's come from its drawer, one at a time.
-  const mobilePage =
-    mobile && !dots && router.isReady && isOnboardingDone && inputMode !== "call" && !historyDetail
-      ? mainPage
-      : null;
   // A message sent from under a page is answered in the chat, so the chat comes forward.
   const showChatAfterSend = useEventCallback(() => {
-    if (dotsMobile && !isConversation) return void navigate("home");
+    if (mobile && !isConversation) return void navigate("home");
     openChat();
   });
-  // Under a page on a theme B phone, the chat keeps only its composer.
-  const chatDocked = dotsMobile && !isConversation;
-  const { viewportRef, position, transition } = useCareerMobilePager(
-    mobilePage,
-    navigate
-  );
-  const pageVisible = (page: CareerMobilePage) =>
-    mobilePage !== null &&
-    (mobilePage === page || transition?.from === page || transition?.to === page);
-  const showMobileChat = pageVisible("chat");
-  const showMobileHome = pageVisible("home");
-  const showMobileHistory = pageVisible("history");
-  const showPanelBack = isDetail && activeTab !== "me";
-  // Theme B's 자료 draws its own header (title, sort, view, search, 추가) the way Dots' library does.
-  const dotsLibrary =
-    dots && activeTab === "documents" && !router.query.documentId && !router.query.callNoteId;
-  const showWorkspaceHeading =
-    (showPanelBack && !dotsLibrary) ||
-    (activeTab === "history" &&
-      Boolean(historyContent || isResourceRoute) &&
-      !router.query.id);
+  // Under a page on a phone, the chat keeps only its composer.
+  const chatDocked = mobile && !isConversation;
+  // A room has a composer of its own, for the room's conversation: the chat's docked one steps aside there, so
+  // that a message meant for the room is not typed to Harper alone.
+  const chatDockHidden = chatDocked && Boolean(room);
   const detailTitle =
     activeTab === "documents"
       ? t("career.sky.documents", "자료")
@@ -467,32 +432,26 @@ function CareerWorkspaceLayout({
               ? t("career.background.title", "백그라운드 작업")
               : activeTab === "explore"
                 ? t("career.explore.title", "둘러보기")
+                : requestOpen
+                  ? ""
+                : activeTab === "requests" || room?.part === "requests"
+                  ? t("career.connections.requests.title", "요청")
+                : activeTab === "rooms"
+                  ? !room
+                    ? t("career.connections.rooms.nav", "방")
+                    : room.part === "files"
+                      ? t("career.connections.room.files", "자료")
+                      : room.part === "settings"
+                        ? t("career.connections.room.settings", "방 설정")
+                        : ""
                 : activeTab === "feed"
                   ? t("career.feed.title", "피드")
-                : dots
-                ? t("career.dots.library.profile", "프로필")
-                : t("career.workspace.my_information", "내 정보");
+                : t("career.dots.library.profile", "프로필");
   // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
   const meSheet = mobile && activeTab === "me";
-  // Pages outside the pager scroll with the document, so iOS Safari draws them under its floating toolbar. The pager
-  // keeps its own scrollers: home, chat and opportunities sit side by side, each at its own scroll position.
-  // Theme B's drawer pushes the whole screen aside, so its pages keep their own scroller.
-  const documentScroll =
-    mobile && !dots && !fillParent && !isConversation && mobilePage === null && inputMode !== "call";
-  const BackButton = mobile ? CareerMobileBackButton : CareerBackButton;
-  // In theme B the profile is a card inside 자료, so its back button returns there.
-  const backToLibrary = dots && activeTab === "profile";
-  // Dragged panel widths: a share of the two columns in theme B, one width per size in theme A
-  // (career-floating-sky.css has A's defaults).
+  // The dragged panel width, as a share of the two columns.
   const panelWidthStyle = (
-    dots
-      ? dotsRail
-        ? { "--career-dots-panel-share": `${(dotsPanelRatio ?? CAREER_DOTS_PANEL_DEFAULT_RATIO) * 100}%` }
-        : {}
-      : {
-          ...(panelWidths.small && { "--career-panel-small-width": `${panelWidths.small}px` }),
-          ...(panelWidths.large && { "--career-panel-large-width": `${panelWidths.large}px` }),
-        }
+    mobile ? {} : { "--career-dots-panel-share": `${panelShare * 100}%` }
   ) as React.CSSProperties;
   const dotsPanelTitle =
     activeTab === "history"
@@ -500,7 +459,7 @@ function CareerWorkspaceLayout({
         ? t("career.workspace.opportunities", "기회")
         : historyTabQuery === "saved"
           ? t("career.dots.nav.progress", "진행 상황")
-          : t("career.dots.nav.recommended", "추천")
+          : getDotsPlaceLabels(t, Boolean(connections)).recommended
       : activeTab === "work"
         ? ""
         : dotsPlace === "me"
@@ -512,20 +471,22 @@ function CareerWorkspaceLayout({
   const dotsAsidePanel = dotsLayout === "aside" && activeTab === "work";
   const dotsPanelChrome = useMemo(
     () =>
-      dotsRail && !isConversation
+      !mobile && !isConversation
         ? {
             backTarget: panelBackTarget,
             actionsTarget: dotsAsidePanel ? null : panelActionsTarget,
             identityTarget: dotsAsidePanel ? null : panelIdentityTarget,
+            tabsTarget: dotsAsidePanel ? null : panelTabsTarget,
           }
         : null,
     [
-      dotsRail,
+      mobile,
       isConversation,
       dotsAsidePanel,
       panelBackTarget,
       panelActionsTarget,
       panelIdentityTarget,
+      panelTabsTarget,
     ]
   );
   // The panel's scroller, as state: the bar follows how far it is scrolled.
@@ -535,22 +496,10 @@ function CareerWorkspaceLayout({
     setPanelScroller(node);
   }, []);
   useDotsPanelScroll(panelScroller, Boolean(dotsPanelChrome) && !dotsAsidePanel);
-  // Theme B reaches these pages from its rail or drawer, not from the chat.
-  const panelBackButton = showPanelBack && !dots ? (
-    <BackButton
-      aria-label={
-        backToLibrary
-          ? t("career.dots.library.back", "자료로 돌아가기")
-          : t("career.sky.back_to_chat", "채팅으로 돌아가기")
-      }
-      onClick={() => navigate(backToLibrary ? "documents" : activeTab === "explore" ? "home" : "chat")}
-    />
-  ) : null;
 
   // 내 정보's two pages: in the desktop panel's bar, at the top of the page on a phone. 관심 회사 is a list on 내 선호.
-  const meTabs = dots && dotsPlace === "me" ? (
+  const meTabs = dotsPlace === "me" ? (
     <DotsSegment<"profile" | "brief">
-      size="sm"
       className={DOTS_PANEL_TABS}
       label={t("career.workspace.my_information", "내 정보")}
       value={activeTab === "brief" || activeTab === "watchlist" ? "brief" : "profile"}
@@ -570,27 +519,29 @@ function CareerWorkspaceLayout({
           fillParent && "!h-full"
         )}
         data-career-theme="sky"
-        data-career-skin={dots ? "dots" : undefined}
-        data-career-rail={dotsRail || undefined}
+        data-career-skin="dots"
+        data-career-rail={!mobile || undefined}
         data-career-layout={dotsLayout}
         style={panelWidthStyle}
         data-career-sheet={meSheet || undefined}
-        data-career-document-scroll={documentScroll || undefined}
       >
-        {mobile && panelBackButton}
         {mobile && activeTab === "history" && (
           // History's fixed back button sits outside the animated scroll content.
           <div ref={setMobileHistoryBackTarget} />
         )}
         {mobile && <CareerFormSheet />}
-        {mobile && (
+        {mobile && !room && (
           <CareerMobileReplyNotice
-            chatOpen={dotsMobile ? isConversation : activeTab === "chat"}
-            aboveComposer={dotsMobile || mobilePage === "home"}
-            onOpenChat={() => navigate(dotsMobile ? "home" : "chat")}
+            chatOpen={isConversation}
+            onOpenChat={() => navigate("home")}
           />
         )}
-        {dotsMobile && !meSheet ? (
+        {room ? (
+          mobile
+            // The bar names the room, and which of its pages when it is not the conversation.
+            ? <RoomMobileNav {...room} title={[roomName, detailTitle].filter(Boolean).join(" · ")} />
+            : <RoomRail {...room} />
+        ) : mobile && !meSheet ? (
           <CareerDotsMobileNav
             place={dotsPlace}
             title={dotsPanelTitle}
@@ -606,27 +557,16 @@ function CareerWorkspaceLayout({
             }
             onSelect={selectDotsPlace}
           />
-        ) : dotsRail ? (
+        ) : !mobile ? (
           <CareerDotsRail
             place={dotsPlace}
             chatShown={dotsLayout !== "panel"}
             recommendedCount={historyOpportunityCounts.new}
             onSelect={selectDotsPlace}
           />
-        ) : !meSheet ? (
-          <CareerWorkspaceNav
-            activeTab={activeTab}
-            isMobile={mobile}
-            opportunityCount={historyOpportunityCounts.new}
-            homeCount={contentSuggestions.newCount}
-            onChangeTab={(tab) => navigate(tab)}
-          />
         ) : null}
-        <motion.div
-          ref={viewportRef}
+        <div
           className="career-workspace-body"
-          data-career-mobile-pager={mobilePage === null ? undefined : mobilePage}
-          style={{ "--career-mobile-page-position": position } as MotionStyle}
           data-panel={
             activeTab === "history"
               ? "history"
@@ -640,12 +580,12 @@ function CareerWorkspaceLayout({
           <section
             id="career-chat-panel"
             className="career-chat-column"
-            hidden={mobile && !dots && !isConversation && !showMobileHome && !showMobileChat}
-            inert={mobilePage === "history" || dotsLayout === "panel"}
-            data-career-dock={chatDocked || undefined}
+            hidden={chatDockHidden}
+            inert={dotsLayout === "panel"}
+            data-career-dock={(chatDocked && !chatDockHidden) || undefined}
             aria-label={t("career.sky.chat", "채팅")}
           >
-            {dotsRail && inputMode !== "call" ? (
+            {!mobile && inputMode !== "call" ? (
               <CareerDotsChatHeader
                 open={activeTab === "work"}
                 onToggle={() => navigate(activeTab === "work" ? "home" : "work")}
@@ -654,10 +594,6 @@ function CareerWorkspaceLayout({
             <CareerChatPanel
               pendingAction={pendingAction}
               onPendingActionHandled={clearPendingAction}
-              // Theme B's phone has no home page: the drawer leads to its parts and Harper's panel lists what waits.
-              homeContent={mobile && !dots && (isHome || showMobileHome) ? followups : undefined}
-              mobilePage={mobilePage}
-              showMobileChat={showMobileChat}
               docked={chatDocked}
               onMessageSubmit={showChatAfterSend}
             />
@@ -666,11 +602,10 @@ function CareerWorkspaceLayout({
             id="career-right-panel"
             className={cn(
               "career-right-column group/panel",
-              // Theme B's settings page sets its white cards on a grey page, as Pickle's My Pickle does.
-              dots && !mobile && activeTab === "me" && "[--career-dots-page:#f7f7f7]"
+              // The settings page sets its white cards on a grey page, as Pickle's My Pickle does.
+              !mobile && activeTab === "me" && "[--career-dots-page:#f7f7f7]"
             )}
-            data-career-mobile-page-surface="history"
-            hidden={mobile && isConversation && !showMobileHistory}
+            hidden={mobile && isConversation}
             inert={(mobile && isConversation) || dotsLayout === "chat"}
             aria-label={
               formOpenBeside
@@ -682,26 +617,18 @@ function CareerWorkspaceLayout({
                   : detailTitle
             }
           >
-            {!mobile &&
-              (dots ? (
-                dotsLayout === "split" && (
-                  <CareerDotsPanelResizer
-                    onResize={setDotsPanelRatio}
-                    onClosePanel={() => {
-                      closeFormPanel?.();
-                      if (!isConversation) void navigate("home");
-                    }}
-                    onCloseChat={() => {
-                      if (!isConversation) setBeside((current) => ({ ...current, chat: false }));
-                    }}
-                  />
-                )
-              ) : (
-                <CareerPanelResizer
-                  variable={(size) => `--career-panel-${size}-width`}
-                  onResize={setPanelWidth}
-                />
-              ))}
+            {dotsLayout === "split" && (
+              <CareerDotsPanelResizer
+                onResize={setDotsPanelRatio}
+                onClosePanel={() => {
+                  closeFormPanel?.();
+                  if (!isConversation) void navigate("home");
+                }}
+                onCloseChat={() => {
+                  if (!isConversation) setBeside((current) => ({ ...current, chat: false }));
+                }}
+              />
+            )}
             {dotsAsidePanel ? (
               <CareerDotsAsideHeader
                 closeLabel={t("career.dots.harper.close", "Harper 닫기")}
@@ -712,9 +639,10 @@ function CareerWorkspaceLayout({
               <CareerDotsPanelHeader
                 title={dotsPanelTitle}
                 chatOpen={beside.chat}
-                onToggleChat={() => showChatBeside(!beside.chat)}
+                onToggleChat={room ? undefined : () => showChatBeside(!beside.chat)}
                 onBackTarget={setPanelBackTarget}
                 onIdentityTarget={setPanelIdentityTarget}
+                onTabsTarget={setPanelTabsTarget}
                 onActionsTarget={setPanelActionsTarget}
               />
             ) : null}
@@ -726,46 +654,34 @@ function CareerWorkspaceLayout({
                 {dotsPanelChrome && !dotsAsidePanel ? (
                   <CareerDotsPageTitle title={dotsPanelTitle} />
                 ) : null}
-                {dotsMobile && meTabs ? <div className="mb-4">{meTabs}</div> : null}
-                {/* Theme B names the page in its panel bar or, on a phone, its top bar. */}
-                {showWorkspaceHeading && !dots && (
-                  <header className="career-panel-heading">
-                    {!mobile && panelBackButton}
-                    <h1 className="me-auto">
-                      {activeTab === "history"
-                        ? t("career.workspace.opportunities", "기회")
-                        : detailTitle}
-                    </h1>
-                  </header>
-                )}
-
-                {isHistoryPage || showMobileHistory ? (
+                {mobile && meTabs ? <div className="mb-4">{meTabs}</div> : null}
+                {isHistoryPage ? (
                   historyContent ?? (isResourceRoute ? (
                     <ResourcePanel />
                   ) : (
                     <CareerHistoryPanel
-                      isActive={isHistoryPage}
-                      mobileBackTarget={
-                        mobile && isHistoryPage ? mobileHistoryBackTarget : null
-                      }
+                      mobileBackTarget={mobile ? mobileHistoryBackTarget : null}
                     />
                   ))
                 ) : isConversation ? (
                   !mobile && (formOpenBeside ? <FormPanelView /> : followups)
                 ) : activeTab === "background" ? (
                   <BackgroundWorkScreen />
+                ) : activeTab === "requests" ? (
+                  <ConnectionRequestsPage item={requestOpen} />
+                ) : room ? (
+                  <ConnectionRoomPage key={room.room} slug={room.room} part={room.part} item={room.item} />
+                ) : activeTab === "rooms" ? (
+                  <ConnectionRoomsPage missing={roomMissing} />
                 ) : activeTab === "explore" ? (
                   <ExplorePage onOpenChat={openChat} />
                   /* 2026-12-14: the feed is switched off.
                 ) : activeTab === "feed" ? (
                   <CareerFeedPage />
                   */
-                ) : activeTab === "watchlist" && !dots ? (
-                  // Theme B has no 관심 회사 page: its list is on 내 선호, shown below for this address too.
-                  <CareerCompanyWatchlistPanel />
                 ) : activeTab === "work" ? (
-                  dots ? <HarperPanel /> : <CareerWorkSection />
-                ) : activeTab === "me" && dots && !mobile ? (
+                  <HarperPanel />
+                ) : activeTab === "me" && !mobile ? (
                   <SettingsPage />
                 ) : activeTab === "me" ? (
                   <CareerMePanel
@@ -795,7 +711,7 @@ function CareerWorkspaceLayout({
                     view={
                       activeTab === "documents"
                         ? "documents"
-                        : activeTab === "brief" || (dots && activeTab === "watchlist")
+                        : activeTab === "brief" || activeTab === "watchlist"
                           ? "brief"
                           : "profile"
                     }
@@ -807,15 +723,14 @@ function CareerWorkspaceLayout({
             </DocumentEditorPanelProvider>
             </CareerDotsPanelChromeContext.Provider>
           </section>
-        </motion.div>
+        </div>
       </div>
   );
 
   return (
-    <CareerDotsSkinContext.Provider value={dots}>
     <CareerWorkspaceNavigationContext.Provider value={navContext}>
       {/* The drawer slides the whole screen aside, as /org's does. */}
-      {dotsMobile ? (
+      {mobile ? (
         <PushNavigationFrame className="h-dvh" surfaceClassName="bg-dots-page">
           {workspace}
         </PushNavigationFrame>
@@ -823,7 +738,6 @@ function CareerWorkspaceLayout({
         workspace
       )}
     </CareerWorkspaceNavigationContext.Provider>
-    </CareerDotsSkinContext.Provider>
   );
 }
 

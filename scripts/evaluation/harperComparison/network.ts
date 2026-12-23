@@ -99,7 +99,19 @@ async function captureStream(response: Response) {
   const anthropicStart = events.find(event => event?.type === "message_start")?.message;
   const anthropicDelta = [...events].reverse().find(event => event?.type === "message_delta");
   if (completed) return { final: completed, events: events.length };
-  if (anthropicStart) return { final: { ...anthropicStart, usage: { ...anthropicStart.usage, ...anthropicDelta?.usage } }, events: events.length };
+  if (anthropicStart) {
+    // The words of the answer, which message_start does not carry: a background run that ends without a tool call
+    // leaves nothing else to read its decision from.
+    const said = events.flatMap(event => event?.type === "content_block_delta" && event.delta?.type === "text_delta" ? [String(event.delta.text ?? "")] : []).join("");
+    // The tools it called, which arrive as blocks after message_start: a run's record names them from here.
+    const blocks = new Map<number, { type: "tool_use"; id?: string; name: string; json: string }>();
+    for (const event of events) {
+      if (event?.type === "content_block_start" && event.content_block?.type === "tool_use") blocks.set(event.index, { type: "tool_use", id: event.content_block.id, name: event.content_block.name, json: "" });
+      if (event?.type === "content_block_delta" && event.delta?.type === "input_json_delta" && blocks.has(event.index)) blocks.get(event.index)!.json += event.delta.partial_json ?? "";
+    }
+    const called = [...blocks.values()].map(({ json, ...block }) => { let input: unknown = {}; try { input = json ? JSON.parse(json) : {}; } catch { input = { unparsed: json }; } return { ...block, input }; });
+    return { final: { ...anthropicStart, ...(called.length ? { content: called } : {}), usage: { ...anthropicStart.usage, ...anthropicDelta?.usage }, stop_reason: anthropicDelta?.delta?.stop_reason ?? anthropicStart.stop_reason }, events: events.length, ...(said ? { text: said } : {}) };
+  }
   const chunks = events.filter(event => event?.choices);
   const usageChunk = [...chunks].reverse().find(event => event.usage);
   return { final: { usage: usageChunk?.usage }, events: events.length, raw: text.length > 200_000 ? text.slice(0, 200_000) : text };

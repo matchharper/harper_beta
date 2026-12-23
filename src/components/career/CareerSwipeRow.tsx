@@ -86,7 +86,6 @@ export function CareerSwipeRow({
   return (
     <div
       ref={row}
-      data-career-workspace-swipe-ignore={!disabled || undefined}
       className={cn(
         "relative isolate -my-1 rounded-opportunity py-1",
         offset ? "overflow-hidden" : "overflow-visible",

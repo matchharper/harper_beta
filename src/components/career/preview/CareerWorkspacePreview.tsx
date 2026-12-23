@@ -24,7 +24,6 @@ import {
   CareerSidebarProvider,
   type CareerSidebarContextValue,
 } from "@/components/career/CareerSidebarContext";
-import CareerSettingsModal from "@/components/career/CareerSettingsModal";
 import CareerWorkspaceScreen from "@/components/career/CareerWorkspaceScreen";
 import {
   isCareerWorkspaceTab,
@@ -1130,7 +1129,6 @@ const CareerWorkspacePreview = ({
     () => getPreviewPendingActions(t),
     [t]
   );
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeTabState, setActiveTab] = useState<CareerWorkspaceTab | "chat">(
     initialTab
   );
@@ -1573,7 +1571,7 @@ const CareerWorkspacePreview = ({
       answeredCount: talentPreferences.isOnboardingDone ? 8 : 6,
       targetQuestions: 8,
       progressPercent: talentPreferences.isOnboardingDone ? 100 : 75,
-      onOpenSettings: () => setIsSettingsOpen(true),
+      onOpenSettings: () => handleWorkspaceTabChange("me"),
       onLogout: () => undefined,
       activeCompanyRoleCount: 1284,
       opportunityRun: null,
@@ -2172,27 +2170,6 @@ const CareerWorkspacePreview = ({
               !(embedded && resolvedViewport === "mobile")
             }
             onChangeTab={handleWorkspaceTabChange}
-          />
-          <CareerSettingsModal
-            initialTab={
-              router.query.settingsTab === "profile" ? "profile" : null
-            }
-            open={isSettingsOpen || router.query.panel === "settings"}
-            onClose={() => {
-              setIsSettingsOpen(false);
-              if (router.query.panel !== "settings") return;
-              const query = { ...router.query };
-              delete query.panel;
-              delete query.settingsTab;
-              void router.replace(
-                { pathname: router.pathname, query },
-                undefined,
-                {
-                  shallow: true,
-                  scroll: false,
-                }
-              );
-            }}
           />
         </CareerSidebarProvider>
       </CareerChatPanelProvider>

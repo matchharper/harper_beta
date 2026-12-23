@@ -35,7 +35,6 @@ export function CareerExplorePage({ onOpenChat }: { onOpenChat: () => void }) {
   ];
   return (
     <div ref={viewRef} className="pb-10">
-      {/* Theme B keeps the categories under the panel bar while the cards scroll. */}
       <div className="career-explore-tabs">
         <TabBoxes aria-label={t("career.explore.categories", "둘러보기 분류")} items={items} activeValue={tab} onValueChange={setTab} animateSelection className="-mx-1 px-1 pb-1" />
       </div>

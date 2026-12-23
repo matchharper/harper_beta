@@ -200,3 +200,7 @@ V2 v9의 현재 rankScore는 `0.55*mutualFit + 0.35*candidateInterest + 0.1*comp
 - 모바일 390×844에서 기존 상단 메뉴·채팅 launcher와 카드, 보류·숨기기·되돌리기를 확인했다. 가로 넘침이 없고, toolbar 아래 scroll 영역이 viewport 안에 들어온다. 화면 캡처는 `output/playwright/career-opportunities-{desktop,mobile,current}.png`다.
 - 예시 API를 로컬에서 차단한 뒤 공통 preview를 마운트한다. 확인한 저장·보류·숨기기·화면 이동 중 실제 `/api/` 네트워크 요청은 0건이었다. 실제 `/career`와 운영 데이터는 이 화면 확인에 사용하지 않았다.
 - 새 dev 파일 lint 오류·경고 0개, 새 파일 및 두 연결 파일의 TypeScript 구문·의미 진단 0개. production 접근 차단은 page의 `NODE_ENV` 가드를 코드로 확인했으며 production 빌드·배포는 실행하지 않았다. 전체 저장소 테스트·실제 모델 평가·지원·발송도 실행하지 않았다.
+
+## 이후 변경
+
+- 2026-12-22: "현재 방식"은 제품의 기회 화면(`CareerHistoryPanel`)을 그대로 그린다. 비교하던 예전 목록(`NewOpportunityList`)은 Career 테마 A와 함께 지웠다.

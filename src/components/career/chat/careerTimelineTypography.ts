@@ -1,5 +1,4 @@
 import type React from "react";
-import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 /**
  * Timeline chat typography controls.
@@ -104,7 +103,7 @@ export const careerTimelineTypographyStyle = {
     CAREER_TIMELINE_TYPOGRAPHY.code.desktop.lineHeight,
 } as React.CSSProperties;
 
-/** Theme B's chat text, as muse.ai sets it: 15px on a 24px line on a phone and a desktop alike. */
+/** The chat's text, as muse.ai sets it: 15px on a 24px line on a phone and a desktop alike. */
 const careerDotsTimelineTypographyStyle = {
   ...careerTimelineTypographyStyle,
   "--career-timeline-message-font-size": "15px",
@@ -114,14 +113,11 @@ const careerDotsTimelineTypographyStyle = {
 } as React.CSSProperties;
 
 /**
- * The timeline's text sizes for the theme on screen: `style` carries the size variables the classes below read, and
- * `className` theme B's body weight and smoothing for the text under it.
+ * The timeline's text: `style` carries the size variables the classes below read, and `className` the weight and
+ * smoothing of the text under it.
  */
 export function useCareerTimelineTypography() {
-  const dots = useCareerDotsSkin();
-  return dots
-    ? { style: careerDotsTimelineTypographyStyle, className: "font-dots-body antialiased" }
-    : { style: careerTimelineTypographyStyle, className: undefined };
+  return { style: careerDotsTimelineTypographyStyle, className: "font-dots-body antialiased" };
 }
 
 export const careerTimelineMessageTextClassName =

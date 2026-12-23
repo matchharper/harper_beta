@@ -8,7 +8,8 @@ import type { DeskId } from "./store.js";
 
 export type Access = "rw" | "r" | "none";
 
-export const SEARCH_SYSTEM_FILES = new Set(["thread.md", "conversations.md", "log.md"]);
+// The last four are of a search a member asked for: the request's own files, and what this desk last gave its Harper.
+export const SEARCH_SYSTEM_FILES = new Set(["thread.md", "conversations.md", "log.md", "REQUEST.md", "SHARE.md", "SEARCH.md", "QUESTIONS.md"]);
 export const PERSON_SYSTEM_FILES = new Set(["thread.md", "log.md"]);
 export const REVIEW_SYSTEM_FILES = new Set(["thread.md", "log.md"]);
 
@@ -70,7 +71,8 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
     // Harper brought it: they stay closed. The pitch is written to be told.
     if (segs[2] === "people") return segs[3] === id ? "r" : "none";
     if (segs[2] === "docs") return "r";
-    return segs.slice(2).join("/") === "PITCH.md" ? "r" : "none";
+    // So does SHARE.md, the text a member's company said yes to.
+    return ["PITCH.md", "SHARE.md"].includes(segs.slice(2).join("/")) ? "r" : "none";
   }
   return "none";
 }

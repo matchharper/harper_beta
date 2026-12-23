@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { cn } from "@/lib/utils";
+import { CareerPanelActions, useCareerDotsPanelChrome } from "../dots/CareerDotsPanelChrome";
 import { useMessages, type Locale } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerMobileChatLauncherVisibility } from "@/components/career/mobile/CareerMobileChatLauncherVisibilityContext";
@@ -386,6 +387,7 @@ const CareerTalentProfilePanel = ({
   className?: string;
 }) => {
   const t = useCareerT();
+  const inPanel = useCareerDotsPanelChrome();
 
   const { locale } = useMessages();
   const logCareerEvent = useCareerLogEvent();
@@ -1087,36 +1089,43 @@ const CareerTalentProfilePanel = ({
       )}
     >
       {isEditing && (
-        <div
-          role="toolbar"
-          className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-40 !mt-0 flex items-center justify-end gap-2 md:sticky md:inset-x-auto md:bottom-auto md:top-2 md:z-20 md:ml-auto md:w-fit"
-        >
-          <MuteButton
-            type="button"
-            size="lg"
-            onClick={cancelEditing}
-            disabled={profileSavePending}
+        // In the desktop panel the two buttons are the bar's; on a phone they float over the bottom of the page.
+        <CareerPanelActions>
+          <div
+            role="toolbar"
+            className={cn(
+              "flex items-center justify-end gap-2",
+              !inPanel &&
+                "fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-40 !mt-0"
+            )}
           >
-            {t("career.settings.career_settings_modal.0jiry9t", "취소")}
-          </MuteButton>
-          <MuteButton
-            type="button"
-            size="lg"
-            variant="dark"
-            onClick={() => void handleSave()}
-            disabled={profileSavePending || !hasUnsavedChanges}
-          >
-            {profileSavePending
-              ? t(
-                  "career.profile.career_profile_settings_section.08zy6at",
-                  "저장 중..."
-                )
-              : t(
-                  "career.profile.career_talent_profile_panel.0x4dx7a",
-                  "저장하기"
-                )}
-          </MuteButton>
-        </div>
+            <MuteButton
+              type="button"
+              size={inPanel ? "md" : "lg"}
+              onClick={cancelEditing}
+              disabled={profileSavePending}
+            >
+              {t("career.settings.career_settings_modal.0jiry9t", "취소")}
+            </MuteButton>
+            <MuteButton
+              type="button"
+              size={inPanel ? "md" : "lg"}
+              variant="dark"
+              onClick={() => void handleSave()}
+              disabled={profileSavePending || !hasUnsavedChanges}
+            >
+              {profileSavePending
+                ? t(
+                    "career.profile.career_profile_settings_section.08zy6at",
+                    "저장 중..."
+                  )
+                : t(
+                    "career.profile.career_talent_profile_panel.0x4dx7a",
+                    "저장하기"
+                  )}
+            </MuteButton>
+          </div>
+        </CareerPanelActions>
       )}
 
       {profileSaveError && (

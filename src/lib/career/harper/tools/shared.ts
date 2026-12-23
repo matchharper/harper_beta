@@ -14,7 +14,7 @@ export const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
  * A Role ID as Harper writes it in its own input (candidate lists, periodic runs, links: `role:<id>`). Tools that take
  * a role read it the same way; refusing it failed 127 contact_company/get_role_context calls in 6 days (2026-12-10).
  */
-export const roleRef = (value: string) => value.trim().replace(/^role:(?=[\da-f]{8}-)/i, "");
+export { roleRef } from "@/lib/career/roleRef";
 const ID8 = /(?:^|--)([\da-f]{8})(?:[^\da-f]|$)/i;
 
 export type Row = Record<string, any>;

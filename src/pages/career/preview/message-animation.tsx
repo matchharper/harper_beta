@@ -9,10 +9,12 @@ import { ChatComposerFrame } from "@/components/chat/ChatComposer";
 import { ChatMessageBubbleFrame } from "@/components/chat/ChatTimeline";
 import { MuteButton } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
+import { useCareerDotsRootSkin } from "@/components/career/dots/CareerDotsSkin";
 
 type PreviewMessage = { id: number; text: string };
 
 export default function MessageAnimationPreview() {
+  useCareerDotsRootSkin(true);
   const [messages, setMessages] = useState<PreviewMessage[]>([]);
   const [draft, setDraft] = useState("");
   const nextId = useRef(0);

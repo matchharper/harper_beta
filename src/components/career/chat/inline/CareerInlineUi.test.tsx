@@ -193,7 +193,7 @@ test("streaming references render in place, share reads and save only on a user 
     assert.equal(requests.length, 0);
     assert.doesNotMatch(document.body.textContent!, /career_ui/);
     await render([
-      { content: "Before\n" + marker + "\nAfter", typing: true },
+      { content: "Before\n" + marker + "\nAfter[[bubble]]", typing: true },
       { content: marker },
     ]);
     assert.equal(requests.length, 1);
