@@ -152,12 +152,12 @@ test('actual schedule tool normalizes explicit timezones and recurrence follows 
   const db = await setup();
   try {
     const context = { admin: localAdmin(db), userId: owner, userMessageId: '88' } as any;
-    const base = { action: 'create', title: '검토', instruction: '현재 맥락을 검토해줘.', timezone: 'Asia/Seoul', next_run_at: '2026-11-02T09:30:00' };
+    const base = { action: 'create', title: '검토', instruction: '현재 맥락을 검토해줘.', timezone: 'Asia/Seoul', next_run_at: '2030-11-02T09:30:00' };
     const local = await CAREER_SCHEDULE_TOOLS.upsert_schedule.execute!(base, context) as any;
-    assert.equal(new Date(local.schedule.next_run_at).toISOString(), '2026-11-02T00:30:00.000Z');
-    assert.match(formatToolResultText(local), /2026-11-02 09:30/);
-    const absolute = await CAREER_SCHEDULE_TOOLS.upsert_schedule.execute!({ ...base, next_run_at: '2026-11-02T09:30:00Z' }, context) as any;
-    assert.equal(new Date(absolute.schedule.next_run_at).toISOString(), '2026-11-02T09:30:00.000Z');
+    assert.equal(new Date(local.schedule.next_run_at).toISOString(), '2030-11-02T00:30:00.000Z');
+    assert.match(formatToolResultText(local), /2030-11-02 09:30/);
+    const absolute = await CAREER_SCHEDULE_TOOLS.upsert_schedule.execute!({ ...base, next_run_at: '2030-11-02T09:30:00Z' }, context) as any;
+    assert.equal(new Date(absolute.schedule.next_run_at).toISOString(), '2030-11-02T09:30:00.000Z');
     for (const bad of [{ ...base, timezone: 'Not/AZone' }, { ...base, next_run_at: 'not-a-date' }, { ...base, next_run_at: null }, { ...base, recurrence: 'not a cron' }]) {
       await assert.rejects(CAREER_SCHEDULE_TOOLS.upsert_schedule.execute!(bad, context));
     }
