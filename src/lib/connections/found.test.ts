@@ -86,9 +86,13 @@ test("where an amount comes from is read from what the collector kept", async ()
     row(2, { ...paid, pay: { estimated: true }, extra: { pay_from_aggregator: true, pay_source: "estimate" } }),
     row(3, { ...paid, pay: { estimated: false }, extra: { pay_from_aggregator: true, pay_source: "band" } }),
     row(4, { ...paid, pay: { estimated: false }, extra: { pay_from_aggregator: true, pay_source: "listing" } }),
+    row(5, { hours_per_week: null, time_slots: ["full_time"], extra: { hours_text: "10 - 20 hrs a week" } }),
   ]);
   const basis = async (n: number) => (await foundByName(admin, foundName(id(n)), now))?.pay?.basis;
   assert.deepEqual([await basis(1), await basis(2), await basis(3), await basis(4)], ["stated", "estimated", "listed", "stated"]);
+  // Hours a board gives as a range, and a board's word that a contract is full-time, come through as written.
+  const ranged = await foundByName(admin, foundName(id(5)), now);
+  assert.deepEqual([ranged?.hoursPerWeek, ranged?.hoursText, ranged?.timeSlots], [null, "10 - 20 hrs a week", ["full_time"]]);
 });
 
 test("by name: only while it is open and may be shown", async () => {
@@ -118,6 +122,8 @@ test("the file states what the post states, and says so where it states nothing"
   assert.match(text, /- Posted 2026-12-20 · closes 2027-01-05\n/);
   assert.match(text, /They apply on Mercor themselves, through the link\. Harper cannot apply or write for them there\./);
   assert.doesNotMatch(text, /T\d\d:\d\d|Z\b/);
+  // A range of hours stays the range the board wrote.
+  assert.match(renderFound(work({ kind: "part_time", hoursPerWeek: null, hoursText: "10 - 20 hrs a week", timeSlots: [], duration: null })), /- Time: 10 - 20 hrs a week\n/);
   // An on-site contract a board marks as full-time is told as such: Harper must not offer it as something to do beside a job.
   assert.match(renderFound(work({ kind: "contract", workMode: "onsite", hoursPerWeek: null, timeSlots: ["full_time"], duration: "12개월" })), /- Time: full-time hours for its length · 12개월\n/);
   const bare = renderFound(work({ pay: null, hoursPerWeek: null, timeSlots: [], duration: null, countries: [], worldwide: null, workMode: null, deadline: null, openEnded: null, postedAt: null, respond: "interest", platform: null, bodyKept: false, must: [], summary: null }));

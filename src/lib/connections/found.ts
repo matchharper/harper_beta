@@ -62,6 +62,8 @@ export type FoundWork = {
   countries: string[];
   worldwide: boolean | null;
   hoursPerWeek: number | null;
+  /** Hours as the board writes them when it gives a range ("10 - 20 hrs a week"): a range is not cut down to one number. */
+  hoursText?: string | null;
   timeSlots: string[];
   duration: string | null;
   deadline: string | null;
@@ -131,7 +133,7 @@ function fromRow(row: Row): FoundWork | null {
     place: text(row.location_text), workMode: text(row.work_mode),
     countries: countries.length ? countries : country ? [country] : [],
     worldwide: typeof row.worldwide === "boolean" ? row.worldwide : null,
-    hoursPerWeek: number(row.hours_per_week), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
+    hoursPerWeek: number(row.hours_per_week), hoursText: text(extra.hours_text), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
     deadline: text(row.deadline), openEnded: typeof row.deadline_open_ended === "boolean" ? row.deadline_open_ended : null,
     postedAt: text(row.posted_at),
     respond: row.member_view, platform: text(row.platform), link,
@@ -342,7 +344,7 @@ export function foundWhere(item: FoundWork): string {
 
 export function foundTime(item: FoundWork): string {
   return [
-    item.hoursPerWeek !== null ? `about ${amount(item.hoursPerWeek)} hours a week` : "",
+    item.hoursPerWeek !== null ? `about ${amount(item.hoursPerWeek)} hours a week` : item.hoursText ?? "",
     item.timeSlots.map(slot => SLOTS[slot] ?? slot).join(", "),
     item.duration ?? "",
   ].filter(Boolean).join(" · ") || "not stated";
