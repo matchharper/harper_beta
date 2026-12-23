@@ -1,0 +1,460 @@
+/**
+ * Paid work found outside Harper that is not a full-time job: contract, freelance, part-time and advisory work.
+ *
+ * The collector (repo data_sc, `opportunities/`) reads boards and feeds and keeps each post as one row of
+ * `opportunity_items`, with what the post itself says: who posted it, what it pays, when and where, how to respond.
+ * Here a person's Harper reads those rows as files under `found/`, closest to the person first, and decides which
+ * are worth their time (docs/found-work-ko.md). Nothing in this file calls a model: it reads, orders and words facts.
+ *
+ * What the code keeps, whatever the judgment: only open posts that can be shown (`member_view`), not one whose time
+ * has passed, not one from a company the person blocked or works at, not a posting they were already recommended as a
+ * role, and never the poster's contact (the collector keeps contacts in a table this file does not read).
+ */
+import { sqlLiteral } from "@/lib/sqlLiteral";
+import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { readPersonCards, type PersonCard } from "./people";
+import { cardSearchText, cardVectors, textHash, textVector, wordScores } from "./peopleSearch";
+import { StoreConflict, type ConnectionStore } from "./types";
+
+type Row = Record<string, any>;
+
+/** The collector's table. Its draft is docs/opportunity-collection-tables-draft-ko.md; the name is not final. */
+export const FOUND_TABLE = "opportunity_items";
+
+/** First values, set by Claude on 2026-12-23 and not confirmed by anyone. */
+export const FOUND_NUMBERS = {
+  /** A fill of the page starts from this many, a default run from `weighedByDefault`. */
+  weighedPerFill: 8,
+  weighedByDefault: 5,
+  /** `list found/` shows this many. */
+  listed: 20,
+  /** One poster fills at most this many of the places, as postings are shown one per company (recommendation doc 2.22). */
+  perPoster: 1,
+  /** When a category's text is given, how much it counts beside the person's own card. */
+  aboutShare: 0.5,
+} as const;
+
+/** The kinds of work that are taken on beside a job. Internships and full-time postings come through the posting search. */
+export const BESIDE_JOB_KINDS = ["contract", "part_time", "freelance", "advisory"] as const;
+/** What the collector lets a person see: Harper can carry their interest, or they apply where it was posted. */
+const SHOWN_VIEWS = ["interest", "apply_link"] as const;
+
+/**
+ * `basis`: "stated" the post itself gives the amount; "estimated" the site that listed the post estimated it;
+ * "listed" a listing site gives it and nobody checked it against the post (a platform-wide range, or no source given).
+ */
+export type FoundPay = { min: number | null; max: number | null; currency: string | null; period: string | null; text: string | null; basis: "stated" | "estimated" | "listed" };
+
+export type FoundWork = {
+  id: string;
+  /** The file's name without .md: the first twelve hex digits of the id. */
+  name: string;
+  title: string;
+  kind: string | null;
+  poster: string | null;
+  posterType: string | null;
+  summary: string | null;
+  /** Null: the post states no amount. */
+  pay: FoundPay | null;
+  place: string | null;
+  workMode: string | null;
+  /** ISO codes of the countries it is open to; empty with `worldwide` true is anywhere, empty with null is not stated. */
+  countries: string[];
+  worldwide: boolean | null;
+  hoursPerWeek: number | null;
+  timeSlots: string[];
+  duration: string | null;
+  deadline: string | null;
+  openEnded: boolean | null;
+  postedAt: string | null;
+  respond: (typeof SHOWN_VIEWS)[number];
+  /** The board it has to be applied on, when there is one. */
+  platform: string | null;
+  link: string;
+  language: string | null;
+  must: string[];
+  nice: string[];
+  /** Where the collector read it. */
+  source: string;
+  /** False: the collector kept a summary and the link only, not the post's text. */
+  bodyKept: boolean;
+  roleId: string | null;
+  /** How close it is to the person (about 0 to 1). Absent when it was read by name. */
+  closeness?: number;
+};
+
+export const foundPath = (name: string) => `found/${name}.md`;
+export const foundName = (id: string) => id.replace(/-/g, "").slice(0, 12).toLowerCase();
+/** `found/<name>.md`, with or without the folder and the ending, as the name alone. Null when it is not one. */
+export function foundNameOf(written: unknown): string | null {
+  const match = typeof written === "string" ? /^\/?(?:found\/)?([\da-f]{12})(?:\.md)?$/i.exec(written.trim()) : null;
+  return match ? match[1].toLowerCase() : null;
+}
+export const isFoundPath = (value: unknown) => typeof value === "string" && /^\/?found\/[^/]+$/.test(value.trim());
+
+/** The ids a name can stand for: a uuid begins with eight digits, a dash and four more. */
+function idRange(name: string): [string, string] {
+  const head = `${name.slice(0, 8)}-${name.slice(8, 12)}`;
+  return [`${head}-0000-0000-000000000000`, `${head}-ffff-ffff-ffffffffffff`];
+}
+
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item.trim())) : [];
+const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+const number = (value: unknown) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+const json = (value: unknown): any => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return null; }
+};
+
+const COLUMNS = [
+  "id", "title", "kind", "poster_type", "poster_name", "summary", "pay", "pay_min", "pay_max", "pay_currency", "pay_period",
+  "location_text", "work_mode", "country_code", "countries", "worldwide", "hours_per_week", "time_slots", "duration_text",
+  "deadline", "deadline_open_ended", "posted_at", "member_view", "platform", "apply_url", "source_url", "canonical_url",
+  "language", "requirements", "role_id", "source", "extra",
+] as const;
+
+function fromRow(row: Row): FoundWork | null {
+  const id = text(row.id), title = text(row.title);
+  const link = text(row.apply_url) ?? text(row.canonical_url) ?? text(row.source_url);
+  if (!id || !title || !link || !(SHOWN_VIEWS as readonly string[]).includes(row.member_view)) return null;
+  const stated = json(row.pay) ?? {}, requirements = json(row.requirements) ?? {}, extra = json(row.extra) ?? {};
+  const min = number(row.pay_min), max = number(row.pay_max);
+  const countries = strings(json(row.countries)).map(code => code.toUpperCase());
+  const country = text(row.country_code)?.toUpperCase();
+  return {
+    id, name: foundName(id), title,
+    kind: text(row.kind), poster: text(row.poster_name), posterType: text(row.poster_type), summary: text(row.summary),
+    pay: min === null && max === null ? null : {
+      min, max, currency: text(row.pay_currency), period: text(row.pay_period), text: text(stated.text),
+      basis: stated.estimated === true ? "estimated" : extra.pay_from_aggregator === true && extra.pay_source !== "listing" ? "listed" : "stated",
+    },
+    place: text(row.location_text), workMode: text(row.work_mode),
+    countries: countries.length ? countries : country ? [country] : [],
+    worldwide: typeof row.worldwide === "boolean" ? row.worldwide : null,
+    hoursPerWeek: number(row.hours_per_week), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
+    deadline: text(row.deadline), openEnded: typeof row.deadline_open_ended === "boolean" ? row.deadline_open_ended : null,
+    postedAt: text(row.posted_at),
+    respond: row.member_view, platform: text(row.platform), link,
+    language: text(row.language), must: strings(requirements.must), nice: strings(requirements.nice),
+    source: text(row.source) ?? "", bodyKept: extra.body_kept !== false, roleId: text(row.role_id),
+    ...(number(row.closeness) === null ? {} : { closeness: Math.round(Number(row.closeness) * 100) / 100 }),
+  };
+}
+
+const table = (admin: TalentAdminClient) => (admin as any).from(FOUND_TABLE);
+const open = (query: any, now: Date) => query.eq("status", "open").eq("stage", "itemized").in("member_view", [...SHOWN_VIEWS])
+  .or(`deadline.is.null,deadline.gte.${now.toISOString()}`);
+
+/** One piece of found work by its file name, while it is open. */
+export async function foundByName(admin: TalentAdminClient, written: unknown, now: Date = new Date()): Promise<FoundWork | null> {
+  const name = foundNameOf(written);
+  if (!name) return null;
+  const [from, to] = idRange(name);
+  const { data, error } = await open(table(admin).select(COLUMNS.join(",")).gte("id", from).lte("id", to), now).limit(2);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Row[]).flatMap(row => fromRow(row) ?? []).find(item => item.name === name) ?? null;
+}
+
+/** Several by name, in the order given; ones that closed since are left out. */
+export async function foundByNames(admin: TalentAdminClient, names: readonly string[], now: Date = new Date()): Promise<FoundWork[]> {
+  const found = await Promise.all([...new Set(names)].map(name => foundByName(admin, name, now)));
+  return found.flatMap(item => item ?? []);
+}
+
+// --- reading the closest ones ----------------------------------------------------------------------------------------
+
+/** A company or person's name as compared between a post and a profile: case, spacing and legal forms aside. */
+export const posterKey = (name: string) => name.toLowerCase().replace(/\(주\)|주식회사|㈜|,? ?inc\.?$|,? ?ltd\.?$|,? ?llc\.?$/gi, "").replace(/[\s.,()·]+/g, "");
+
+const vectorSql = (vector: ArrayLike<number>) => {
+  const values = Array.from(vector);
+  if (!values.length || values.length > 1536 || !values.every(Number.isFinite)) throw new Error("found work is compared by a vector of numbers");
+  return `${sqlLiteral(`[${values.map(value => Number(value.toFixed(6))).join(",")}]`)}::public.halfvec(${values.length})`;
+};
+const uuid = (value: string) => {
+  if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)) throw new Error("not an id");
+  return `${sqlLiteral(value.toLowerCase())}::uuid`;
+};
+
+/** Posts that have any of the words in their title, summary or poster, as the workspace's search matches lines. */
+function wordsSql(words: readonly string[]): string {
+  const any = words.map(word => word.trim()).filter(word => word.length >= 2).slice(0, 8).map(word => {
+    const like = sqlLiteral(`%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`);
+    return `i.title ILIKE ${like} OR i.summary ILIKE ${like} OR i.poster_name ILIKE ${like}`;
+  });
+  return any.length ? `(${any.join(" OR ")})` : "";
+}
+
+export type FoundQuery = {
+  personId: string;
+  /** The person's card as numbers (peopleSearch.ts keeps 512). Without it the newest come first. */
+  person?: ArrayLike<number> | null;
+  /** A category's text as numbers of the same length, when one is being filled. */
+  about?: ArrayLike<number> | null;
+  /** The person's country when it is known. Without it nothing is left out for where it is. */
+  country?: string | null;
+  kinds?: readonly string[];
+  /** File names already on their page or answered. */
+  exclude?: readonly string[];
+  /** A search Harper typed: results have at least one of the words in their title, summary or poster. */
+  words?: readonly string[];
+  limit: number;
+};
+
+/**
+ * The SQL that reads open found work for one person, closest first. The collector keeps a title's meaning as 1,536
+ * numbers (the same as `role_search.embedding`); a person's card is kept as the first 512 of the same model, so the
+ * first 512 of a title are compared with it. Run through `search_external_roles_v2`, whose search path is empty:
+ * every name is written with its schema.
+ */
+export function foundSql(query: FoundQuery): string {
+  const kinds = (query.kinds?.length ? query.kinds : BESIDE_JOB_KINDS).filter(kind => /^[a-z_]+$/.test(kind));
+  const country = query.country && /^[A-Za-z]{2}$/.test(query.country) ? query.country.toUpperCase() : null;
+  const exclude = (query.exclude ?? []).flatMap(name => foundNameOf(name) ?? []);
+  // 512 in production (peopleSearch.ts INDEX_DIMENSIONS); a title's first numbers are compared with as many as the card has.
+  const dims = (query.person ?? query.about)?.length ?? 0;
+  if (query.person && query.about && query.person.length !== query.about.length) throw new Error("the two vectors differ in length");
+  const near = (name: string) => `(1 - (public.subvector(i.title_embedding, 1, ${dims}) OPERATOR(public.<=>) (SELECT ${name} FROM q)))`;
+  const closeness = query.person && query.about ? `(${1 - FOUND_NUMBERS.aboutShare} * ${near("person")} + ${FOUND_NUMBERS.aboutShare} * ${near("about")})`
+    : query.person ? near("person") : query.about ? near("about") : "NULL::float8";
+  const where = [
+    "i.status = 'open'", "i.stage = 'itemized'",
+    `i.member_view IN (${SHOWN_VIEWS.map(sqlLiteral).join(",")})`,
+    `i.kind IN (${kinds.map(sqlLiteral).join(",") || "''"})`,
+    "(i.deadline IS NULL OR i.deadline > now())",
+    query.person || query.about ? "i.title_embedding IS NOT NULL" : "",
+    // Open to their country, to anywhere, or the post does not say: what is not stated is not a no.
+    country ? `(i.worldwide IS TRUE OR i.country_code = ${sqlLiteral(country)} OR i.countries ? ${sqlLiteral(country)} OR (i.worldwide IS NULL AND i.country_code IS NULL AND i.countries = '[]'::jsonb))` : "",
+    exclude.length ? `left(replace(i.id::text, '-', ''), 12) NOT IN (${exclude.map(sqlLiteral).join(",")})` : "",
+    // A contract posting the posting search already brought them is on their page as that role.
+    `NOT EXISTS (SELECT 1 FROM public.talent_opportunity_recommendation r WHERE r.talent_id = ${uuid(query.personId)} AND r.role_id = i.role_id)`,
+    wordsSql(query.words ?? []),
+  ].filter(Boolean);
+  const limit = Math.max(1, Math.min(200, Math.floor(query.limit)));
+  return `${query.person || query.about ? `WITH q AS MATERIALIZED (SELECT ${query.person ? vectorSql(query.person) : "NULL::public.halfvec"} AS person, ${query.about ? vectorSql(query.about) : "NULL::public.halfvec"} AS about)\n` : ""}SELECT ${COLUMNS.map(column => `i.${column}`).join(", ")}, ${closeness} AS closeness
+FROM public.${FOUND_TABLE} i
+WHERE ${where.join("\n  AND ")}
+ORDER BY closeness DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
+LIMIT ${limit}`;
+}
+
+async function runSql(admin: TalentAdminClient, sql: string): Promise<Row[]> {
+  const { data, error } = await (admin as any).rpc("search_external_roles_v2", { p_sql: sql });
+  if (error) throw new Error(`found work: ${error.message}`);
+  return ((Array.isArray(data) ? data : data ? [data] : []) as unknown[]).map(row => json(row)).filter((row): row is Row => Boolean(row) && typeof row === "object");
+}
+
+async function countryOf(admin: TalentAdminClient, personId: string): Promise<string | null> {
+  const { data, error } = await (admin as any).from("talent_location_facets").select("country_code").eq("talent_id", personId).maybeSingle();
+  if (error) return null; // Not knowing where they are leaves nothing out.
+  return text(data?.country_code)?.toUpperCase() ?? null;
+}
+
+async function blockedBy(admin: TalentAdminClient, personId: string): Promise<string[]> {
+  const { data } = await (admin as any).from("talent_setting").select("blocked_companies").eq("user_id", personId).maybeSingle();
+  return strings(data?.blocked_companies);
+}
+
+export type FoundResult = {
+  items: FoundWork[];
+  /** "meaning": ordered by how close each title is to the person; "newest": no vector could be had. */
+  method: "meaning" | "words" | "newest";
+  /** Whether the person's country was known and used. */
+  country: string | null;
+};
+
+/**
+ * Found work for one person, closest first, with at most FOUND_NUMBERS.perPoster from one poster. `about` is a
+ * category's text when one is being filled; `words` a search Harper typed. The caller (Harper) reads them and decides
+ * which go on the person's page.
+ */
+export async function foundFor(admin: TalentAdminClient, store: ConnectionStore, args: {
+  personId: string; about?: string; words?: readonly string[]; exclude?: readonly string[]; limit: number; kinds?: readonly string[];
+}): Promise<FoundResult> {
+  const [[card], country, blocked] = await Promise.all([readPersonCards(admin, store, [args.personId]), countryOf(admin, args.personId), blockedBy(admin, args.personId)]);
+  if (!card || card.deleted) return { items: [], method: "newest", country };
+  const about = args.about?.trim() ?? "";
+  let person: Float32Array | null = null, aboutVector: Float32Array | null = null;
+  try {
+    [person, aboutVector] = await Promise.all([
+      cardVectors(store, [card]).then(vectors => vectors.get(card.personId) ?? null),
+      about ? textVector(store, `found-about:${textHash(about)}`, about) : null,
+    ]);
+  } catch (error) {
+    console.warn("[connections] found work is not ordered by meaning", error instanceof Error ? error.message : String(error));
+  }
+  const kept = (rows: Row[]) => withoutTheirOwn(rows.flatMap(row => fromRow(row) ?? []), card, blocked);
+  // Read more than is shown: some fall to the one-poster limit, the person's own company and companies they blocked.
+  const read = Math.min(200, args.limit * 4 + 8);
+  const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
+  if (person || aboutVector) return { items: spread(kept(rows), args.limit), method: "meaning", country };
+  // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
+  const items = kept(rows);
+  const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
+  const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
+  return shared.length ? { items: spread(shared, args.limit), method: "words", country } : { items: spread(items, args.limit), method: "newest", country };
+}
+
+function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
+  const kept = new Set([...card.currentCompanies, ...blocked.map(posterKey)].filter(Boolean));
+  return items.filter(item => !item.poster || !kept.has(posterKey(item.poster)));
+}
+
+/** At most perPoster from one poster, in the order given. A post without a poster counts for its source. */
+function spread(items: FoundWork[], limit: number): FoundWork[] {
+  const count = new Map<string, number>(), shown: FoundWork[] = [];
+  for (const item of items) {
+    const key = item.poster ? posterKey(item.poster) : `source:${item.source}`;
+    if ((count.get(key) ?? 0) >= FOUND_NUMBERS.perPoster) continue;
+    count.set(key, (count.get(key) ?? 0) + 1);
+    shown.push(item);
+    if (shown.length >= limit) break;
+  }
+  return shown;
+}
+
+// --- the text Harper reads -------------------------------------------------------------------------------------------
+
+const KINDS: Record<string, string> = {
+  contract: "contract work", part_time: "part-time work", freelance: "freelance project", advisory: "advising", internship: "internship",
+};
+const PERIODS: Record<string, string> = { hour: "an hour", day: "a day", week: "a week", month: "a month", year: "a year", project: "for the project" };
+const SLOTS: Record<string, string> = { weekend: "weekends", weekday_evening: "weekday evenings", weekday_day: "weekdays in working hours" };
+
+const amount = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** What the post says it pays, in the post's own money and period. */
+export function payLine(pay: FoundPay | null): string {
+  if (!pay) return "no amount is stated in the post";
+  const range = pay.min !== null && pay.max !== null && pay.min !== pay.max ? `${amount(pay.min)}–${amount(pay.max)}` : amount((pay.min ?? pay.max)!);
+  const amountText = [pay.currency, range, pay.period ? PERIODS[pay.period] ?? pay.period : ""].filter(Boolean).join(" ");
+  return pay.basis === "estimated" ? `${amountText} (an estimate by the site that listed it; the post states no amount)`
+    : pay.basis === "listed" ? `${amountText} (as the listing site gives it; not checked against the post)` : amountText;
+}
+
+export function foundWhere(item: FoundWork): string {
+  const mode = item.workMode === "remote" ? "remote" : item.workMode === "hybrid" ? "partly on site" : item.workMode === "onsite" ? "on site" : "";
+  // "Remote" says nothing of which countries may take it: where the post does not say, the line says so.
+  const from = item.worldwide ? "open to people anywhere" : item.countries.length ? `open to people in ${item.countries.join(", ")}` : "which countries it is open to is not stated";
+  return [mode, item.place, from].filter(Boolean).join(" · ");
+}
+
+export function foundTime(item: FoundWork): string {
+  return [
+    item.hoursPerWeek !== null ? `about ${amount(item.hoursPerWeek)} hours a week` : "",
+    item.timeSlots.map(slot => SLOTS[slot] ?? slot).join(", "),
+    item.duration ?? "",
+  ].filter(Boolean).join(" · ") || "not stated";
+}
+
+/** How a stored time is written for the reader: the caller passes the workspace's day formatter (LLM date contract). */
+export type DayText = (value: string) => string;
+const utcDay: DayText = value => new Date(value).toISOString().slice(0, 10);
+const dayWith = (day: DayText) => (value: string | null) => (value && !Number.isNaN(Date.parse(value)) ? day(value) : null);
+
+/** How the person answers it, in words Harper can act on. */
+export function respondLine(item: FoundWork): string {
+  if (item.respond === "apply_link")
+    return item.platform
+      ? `They apply on ${item.platform} themselves, through the link. Harper cannot apply or write for them there.`
+      : "They apply themselves, through the link.";
+  return "The post gives a way Harper can use for them (an address to write to, or an application form anyone can fill in). Nothing goes out until they say they want it to.";
+}
+
+/** One line for a list: enough to see whether the file is worth reading for this person. */
+export function foundIndexLine(item: FoundWork): string {
+  return `- ${foundPath(item.name)} · ${[item.title, item.poster, KINDS[item.kind ?? ""] ?? item.kind, `pay: ${payLine(item.pay)}`, foundWhere(item)].filter(Boolean).join(" · ")}`;
+}
+
+/**
+ * What every file under found/ is, said once where several are shown together. The wording keeps clear of how Harper
+ * looks for people ("outside Harper", "beyond"): a person's own inputs never say that (tools/connections.test.ts).
+ */
+export const FOUND_NOTE = "Paid work Harper's collector read on job boards: not a request from a member, and nobody at Harper has spoken with whoever posted it. Each states only what its post states. One is on their opportunities page only once you put it there (upsert_opportunities with its file as target and a line on why it is for them).";
+
+/** The facts of one post, as lines. */
+function factLines(item: FoundWork, day: DayText): string[] {
+  const dayOf = dayWith(day);
+  const closes = item.openEnded ? "open until filled" : dayOf(item.deadline) ? `closes ${dayOf(item.deadline)}` : "no closing date is stated";
+  return [
+    `- Kind: ${KINDS[item.kind ?? ""] ?? item.kind ?? "not stated"}`,
+    `- Posted by: ${item.poster ?? "not stated"}${item.posterType === "person" ? " (a person, not a company)" : ""}`,
+    `- Pay: ${payLine(item.pay)}`,
+    `- Time: ${foundTime(item)}`,
+    `- Where: ${foundWhere(item)}`,
+    `- ${[dayOf(item.postedAt) ? `Posted ${dayOf(item.postedAt)}` : "Posting date not stated", closes].join(" · ")}`,
+    item.language ? `- Language of the post: ${item.language}` : "",
+    item.must.length ? `- It asks for: ${item.must.join("; ")}` : "",
+    item.nice.length ? `- Good to have: ${item.nice.join("; ")}` : "",
+    item.summary ? `- In one line: ${item.summary}` : "",
+    `- Link: ${item.link}`,
+    `- How they answer it: ${respondLine(item)}`,
+    item.bodyKept ? "" : "- The collector kept one line and the link for this post, not its text: the rest is behind the link.",
+  ].filter(Boolean);
+}
+
+/** The file Harper reads. Only what the post states; where it states nothing, the file says so. */
+export function renderFound(item: FoundWork, day: DayText = utcDay): string {
+  return [`# ${foundPath(item.name)}`, FOUND_NOTE, "", `## ${item.title}`, ...factLines(item, day)].join("\n");
+}
+
+/** Several at once, for a run that weighs them: the note once, then each under its file name. */
+export function renderFoundList(items: readonly FoundWork[], day: DayText = utcDay): string {
+  return items.map(item => [`### ${foundPath(item.name)} · ${item.title}`, ...factLines(item, day)].join("\n")).join("\n\n");
+}
+
+// --- what the person said about them ---------------------------------------------------------------------------------
+
+/** `interested`: they want it; `applied`: they opened the link to apply; `dismissed`: not for them. */
+export type FoundAnswer = "interested" | "applied" | "dismissed";
+export type FoundState = { answers: Record<string, { answer: FoundAnswer; at: string; reason?: string }> };
+
+const stateFile = (personId: string) => `people/${personId}/found.json`;
+
+export async function foundState(store: ConnectionStore, personId: string): Promise<FoundState> {
+  const file = await store.readFile(stateFile(personId));
+  try {
+    const parsed = file ? JSON.parse(file.body) as Partial<FoundState> : {};
+    return { answers: parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {} };
+  } catch {
+    return { answers: {} };
+  }
+}
+
+/** Their answer to one piece of found work. A later answer replaces an earlier one. */
+export async function answerFound(store: ConnectionStore, args: { personId: string; name: string; answer: FoundAnswer; reason?: string; at?: Date }): Promise<void> {
+  const name = foundNameOf(args.name);
+  if (!name) throw new Error("not a file under found/");
+  for (let attempt = 0; ; attempt++) {
+    const file = await store.readFile(stateFile(args.personId));
+    let state: FoundState = { answers: {} };
+    try { if (file) state = { answers: { ...(JSON.parse(file.body) as FoundState).answers } }; } catch { /* written anew */ }
+    state.answers[name] = { answer: args.answer, at: (args.at ?? new Date()).toISOString(), ...(args.reason?.trim() ? { reason: args.reason.trim().slice(0, 300) } : {}) };
+    try {
+      await store.writeFile(stateFile(args.personId), JSON.stringify(state, null, 1), file?.revision ?? null, null);
+      return;
+    } catch (error) {
+      if (!(error instanceof StoreConflict) || attempt >= 4) throw error;
+    }
+  }
+}
+
+/**
+ * Where each found/ ref stands with the person, for the page and the categories: waiting while the post is open and
+ * they have not answered, answered at the time they did. One that closed unanswered is in neither, like anything else
+ * that is gone from the page.
+ */
+export async function foundStandings(admin: TalentAdminClient, store: ConnectionStore, personId: string, refs: readonly string[], now: Date = new Date()) {
+  const names = [...new Set(refs.flatMap(ref => (isFoundPath(ref) ? foundNameOf(ref) ?? [] : [])))];
+  const waiting = new Map<string, FoundWork>(), answered = new Map<string, string>();
+  if (!names.length) return { waiting, answered };
+  const [{ answers }, open] = await Promise.all([foundState(store, personId), foundByNames(admin, names, now)]);
+  for (const name of names) if (answers[name]) answered.set(foundPath(name), answers[name].at);
+  for (const item of open) if (!answers[item.name]) waiting.set(foundPath(item.name), item);
+  return { waiting, answered };
+}
+
+/** The person deleted their account. */
+export async function deleteFoundState(store: ConnectionStore, personId: string): Promise<void> {
+  await store.deleteFile(stateFile(personId));
+}

@@ -27,6 +27,7 @@ import type { RoomState } from "@/lib/connections/state";
 import { categoriesIndex } from "./categories";
 import { formatCareerInlineUiReference } from "@/lib/career/inlineUi";
 import { CORE_BUDGET, refuseOversizeWrite } from "../budget";
+import { FOUND_INDEX_LINE } from "./found";
 import { WorkspaceError, notFound, readOnly } from "../errors";
 import { asFolder, contentRevision, formatDay, formatTime } from "../paths";
 import { fileTokens, locateMatches, newestFirst, pageEntries, plural } from "../readContract";
@@ -598,6 +599,7 @@ export async function readConnectionsCore(scope: WorkspaceScope): Promise<{ matc
     ? [`open/ · ${plural(open.length, "request")} open to anyone on Harper${open.length > OPEN_LINES ? `, the newest ${OPEN_LINES} here (list or search open/ for the rest)` : ""}:`,
         ...open.slice(0, OPEN_LINES).map(request => `- open/${request.name}.md · opened ${day(scope)(request.openedAt)} · ${openTitle(request.body)}`)].join("\n")
     : "open/ · no request is open to anyone on Harper");
+  indexes.push(FOUND_INDEX_LINE);
   if (rooms.length) {
     const lines = await Promise.all(rooms.slice(0, CORE_LINES).map(async room => {
       const requests = await requestViews(scope.admin, files, { kind: "room", id: room.id });

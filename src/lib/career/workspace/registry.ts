@@ -12,6 +12,7 @@ import { documentsAdapter, profileAdapter, profilesAdapter } from "./adapters/pr
 import { sharedCompaniesAdapter } from "./adapters/shared";
 import { companyWeightsAdapter } from "./adapters/companyWeights";
 import { asksAdapter, matchingFileAdapter, openAdapter, requestsAdapter, roomsAdapter } from "./adapters/connections";
+import { foundAdapter } from "./adapters/found";
 import { categoriesAdapter } from "./adapters/categories";
 import { calendarAdapter, mailAdapter } from "./adapters/external";
 import { docsAdapter, skillsAdapter, toolResultsAdapter } from "./adapters/static";
@@ -39,6 +40,7 @@ export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
   requestsAdapter,
   asksAdapter,
   openAdapter,
+  foundAdapter,
   roomsAdapter,
   companiesAdapter,
   documentsAdapter,

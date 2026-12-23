@@ -6,6 +6,7 @@
  */
 import { HARPER_TOOL_CONNECTION_NOTES as N } from "@/lib/llm/toolDescriptions";
 import { categoryAt, placeInCategory, placeOnPage, setCategorySearch, type Category } from "@/lib/connections/categories";
+import { foundByName, foundNameOf, foundPath, isFoundPath } from "@/lib/connections/found";
 import { ConnectionError, asksFor, outsideName } from "@/lib/connections/requests";
 import { connectionStore } from "@/lib/connections/store";
 import { openViews } from "@/lib/connections/views";
@@ -90,6 +91,29 @@ export async function placeRequest(context: HarperToolContext, item: Row): Promi
   const why = text(item.explanation);
   if (!why) throw new HarperToolInputError(`${target} goes on their page with explanation: one line on why it is for them, which they read under it.`);
   return (await placeOnPage(store, { personId: userId, items: [{ ref: file, why }] })) ? "On the list of everything on their opportunities page." : "Already on the list of everything on their opportunities page.";
+}
+
+export { isFoundPath };
+
+/**
+ * An item whose target is found work (found/<name>.md): it goes on their page as it is, with the line they read under
+ * it. No recommendation is written for it; the page reads the post where the collector keeps it.
+ */
+export async function placeFound(context: HarperToolContext, item: Row): Promise<string> {
+  const target = String(item.target).trim().replace(/^\/+/, "");
+  if (!on(context)) throw new HarperToolInputError("This person's opportunities page does not show found work.");
+  const unused = ["rank", "visible", "stage", "decision"].filter(key => item[key] !== undefined && item[key] !== null);
+  if (unused.length) throw new HarperToolInputError(`${target} is found work: ${unused.join(", ")} ${unused.length > 1 ? "do" : "does"} not apply to it. It takes explanation and, when it belongs in one, category.`);
+  const name = foundNameOf(target);
+  const { admin, userId } = owner(context);
+  const found = name ? await foundByName(admin, name) : null;
+  if (!found) throw new HarperToolInputError(`${target} is not found work that is open now; found/ lists what is.`);
+  const why = text(item.explanation);
+  if (!why) throw new HarperToolInputError(`${target} goes on their page with explanation: one line on why it is for them, which they read under it.`);
+  const written = text(item.category);
+  if (written) return place(context, await categoryOf(context, written), foundPath(found.name), why);
+  return (await placeOnPage(await connectionStore(admin), { personId: userId, items: [{ ref: foundPath(found.name), why }] }))
+    ? "On the list of everything on their opportunities page." : "Already on the list of everything on their opportunities page.";
 }
 
 /** Where a recommendation points, as a category keeps it. Only what is already among their opportunities has one. */

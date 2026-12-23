@@ -1,0 +1,148 @@
+/**
+ * Found work as one person's Harper gets it: closest first, one per poster, nothing from where they work or from a
+ * company they blocked, and a file that states only what the post states.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { FakeAdmin } from "@/lib/career/workspace/testSupport";
+import { answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, payLine, renderFound, renderFoundList, type FoundWork } from "./found";
+import { LocalConnectionStore } from "./localStore";
+import { setPeopleEmbedder } from "./peopleSearch";
+
+const ME = "aaaaaaaa-0000-4000-a000-000000000001";
+const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+const newStore = () => new LocalConnectionStore(mkdtempSync(join(tmpdir(), "connections-found-")));
+
+const row = (n: number, over: Record<string, unknown> = {}) => ({
+  id: id(n), source: "wishket", source_url: `https://board.test/${n}`, canonical_url: null, apply_url: null, stage: "itemized", status: "open",
+  title: `Work ${n}`, kind: "freelance", poster_type: "company", poster_name: `Poster ${n}`, summary: null, pay: null, pay_min: null, pay_max: null,
+  pay_currency: null, pay_period: null, location_text: null, work_mode: "remote", country_code: "KR", countries: [], worldwide: null,
+  hours_per_week: null, time_slots: [], duration_text: null, deadline: null, deadline_open_ended: null, posted_at: "2026-12-20T03:00:00Z",
+  member_view: "apply_link", platform: "위시켓", language: "ko", requirements: null, role_id: null, extra: {}, ...over,
+});
+
+function world(rows: Array<Record<string, unknown>>, over: Record<string, Array<Record<string, unknown>>> = {}) {
+  const sql: string[] = [];
+  const admin = new FakeAdmin({
+    talent_users: [{ user_id: ME, name: "Mina Cho", email: "mina@mail.test", headline: "Data analyst", location: "Seoul" }],
+    talent_setting: [{ user_id: ME, profile_visibility: "open", engagement_types: ["fractional"], blocked_companies: ["Blocked Co., Ltd."] }],
+    talent_experiences: [{ talent_id: ME, role: "Data analyst", company_name: "Toss", start_date: "2022-03-01", end_date: null, description: "Dashboards" }],
+    talent_educations: [],
+    talent_location_facets: [{ talent_id: ME, country_code: "kr" }],
+    opportunity_items: rows,
+    ...over,
+  }, {
+    // The database orders them (found.database.test.ts); here it answers in the order given.
+    search_external_roles_v2: args => { sql.push(String(args.p_sql)); return rows.map((item, index) => ({ ...item, closeness: 0.9 - index * 0.1 })); },
+  });
+  return { admin: admin.asClient(), sql };
+}
+
+test("names: a file under found/ is the first twelve digits of the id", () => {
+  assert.equal(foundName("3F2A9C1E-7B4D-4000-8000-000000000000"), "3f2a9c1e7b4d");
+  assert.equal(foundPath("3f2a9c1e7b4d"), "found/3f2a9c1e7b4d.md");
+  for (const written of ["found/3f2a9c1e7b4d.md", "/found/3F2A9C1E7B4D", "3f2a9c1e7b4d.md"]) assert.equal(foundNameOf(written), "3f2a9c1e7b4d");
+  for (const written of ["open/request-3f2a9c1e.md", "found/short.md", "role:3f2a9c1e7b4d", null]) assert.equal(foundNameOf(written), null);
+  assert.ok(isFoundPath("found/3f2a9c1e7b4d.md") && !isFoundPath("open/x.md") && !isFoundPath("found/a/b.md"));
+});
+
+test("for one person: their country and card go into the search, one per poster, none from their own or a blocked company", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const { admin, sql } = world([
+    row(1), row(2, { poster_name: "Poster 1" }), row(3, { poster_name: "TOSS" }), row(4, { poster_name: "Blocked Co Ltd" }),
+    row(5, { poster_name: null }), row(6, { poster_name: null }), row(7, { member_view: "hidden" }), row(8),
+  ]);
+  const result = await foundFor(admin, newStore(), { personId: ME, limit: 5, exclude: [foundPath(foundName(id(9)))] });
+  assert.equal(result.method, "meaning");
+  assert.equal(result.country, "KR");
+  // 2 is the same poster as 1; 3 is where they work; 4 is blocked; 6 has no poster and the same source as 5; 7 cannot be shown.
+  assert.deepEqual(result.items.map(item => item.title), ["Work 1", "Work 5", "Work 8"]);
+  assert.equal(result.items[0].closeness, 0.9);
+  assert.match(sql[0], /i\.country_code = 'KR'/);
+  assert.match(sql[0], new RegExp(`NOT IN \\('${foundName(id(9))}'\\)`));
+  assert.match(sql[0], new RegExp(`r\\.talent_id = '${ME}'::uuid`));
+  assert.match(sql[0], /subvector\(i\.title_embedding, 1, 4\)/);
+  setPeopleEmbedder(null);
+});
+
+test("when meaning cannot be compared, the ones that share rare words with their card come first", async () => {
+  setPeopleEmbedder(async () => { throw new Error("no embedder"); });
+  const { admin, sql } = world([row(1, { title: "Logo design" }), row(2, { title: "Dashboards for a clinic" }), row(3, { title: "Video editing" })]);
+  const result = await foundFor(admin, newStore(), { personId: ME, limit: 5 });
+  assert.equal(result.method, "words");
+  assert.deepEqual(result.items.map(item => item.title), ["Dashboards for a clinic"]);
+  assert.doesNotMatch(sql[0], /subvector/);
+  setPeopleEmbedder(null);
+});
+
+test("where an amount comes from is read from what the collector kept", async () => {
+  const now = new Date("2026-12-23T00:00:00Z");
+  const paid = { pay_min: 20, pay_max: 40, pay_currency: "USD", pay_period: "hour" };
+  const { admin } = world([
+    row(1, { ...paid, pay: { estimated: false } }),
+    row(2, { ...paid, pay: { estimated: true }, extra: { pay_from_aggregator: true, pay_source: "estimate" } }),
+    row(3, { ...paid, pay: { estimated: false }, extra: { pay_from_aggregator: true, pay_source: "band" } }),
+    row(4, { ...paid, pay: { estimated: false }, extra: { pay_from_aggregator: true, pay_source: "listing" } }),
+  ]);
+  const basis = async (n: number) => (await foundByName(admin, foundName(id(n)), now))?.pay?.basis;
+  assert.deepEqual([await basis(1), await basis(2), await basis(3), await basis(4)], ["stated", "estimated", "listed", "stated"]);
+});
+
+test("by name: only while it is open and may be shown", async () => {
+  const { admin } = world([row(1), row(2, { status: "closed" }), row(3, { deadline: "2026-12-01T00:00:00Z" }), row(4, { member_view: "team_queue" }), row(5, { deadline: "2027-03-01T00:00:00Z" })]);
+  const now = new Date("2026-12-23T00:00:00Z");
+  assert.equal((await foundByName(admin, foundPath(foundName(id(1))), now))?.title, "Work 1");
+  assert.equal((await foundByName(admin, foundName(id(5)), now))?.title, "Work 5");
+  for (const n of [2, 3, 4]) assert.equal(await foundByName(admin, foundName(id(n)), now), null);
+  assert.equal(await foundByName(admin, "open/request-1.md", now), null);
+});
+
+const work = (over: Partial<FoundWork> = {}): FoundWork => ({
+  id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company",
+  summary: "Rate and correct Korean answers of a language model.", pay: { min: 40, max: 70, currency: "USD", period: "hour", text: "$40-70/hr", basis: "stated" },
+  place: null, workMode: "remote", countries: ["KR", "US"], worldwide: false, hoursPerWeek: 10, timeSlots: ["weekend", "weekday_evening"], duration: "3 months",
+  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", platform: "Mercor", link: "https://mercor.test/jobs/1",
+  language: "en", must: ["Native Korean"], nice: [], source: "aitrainer", bodyKept: true, roleId: null, ...over,
+});
+
+test("the file states what the post states, and says so where it states nothing", () => {
+  const seoul = (value: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(value));
+  const text = renderFound(work(), seoul);
+  assert.match(text, /^# found\/000000010000\.md\n/);
+  assert.match(text, /- Pay: USD 40–70 an hour\n/);
+  assert.match(text, /- Time: about 10 hours a week · weekends, weekday evenings · 3 months\n/);
+  assert.match(text, /- Where: remote · open to people in KR, US\n/);
+  assert.match(text, /- Posted 2026-12-20 · closes 2027-01-05\n/);
+  assert.match(text, /They apply on Mercor themselves, through the link\. Harper cannot apply or write for them there\./);
+  assert.doesNotMatch(text, /T\d\d:\d\d|Z\b/);
+  const bare = renderFound(work({ pay: null, hoursPerWeek: null, timeSlots: [], duration: null, countries: [], worldwide: null, workMode: null, deadline: null, openEnded: null, postedAt: null, respond: "interest", platform: null, bodyKept: false, must: [], summary: null }));
+  assert.match(bare, /- Pay: no amount is stated in the post\n- Time: not stated\n- Where: which countries it is open to is not stated\n- Posting date not stated · no closing date is stated\n/);
+  assert.match(bare, /Nothing goes out until they say they want it to\./);
+  assert.match(bare, /kept one line and the link/);
+  assert.equal(payLine({ min: 30000, max: 30000, currency: "KRW", period: "hour", text: null, basis: "stated" }), "KRW 30,000 an hour");
+  // An amount the post itself does not state is never shown as if it did.
+  assert.match(payLine({ min: 20, max: 40, currency: "USD", period: "hour", text: null, basis: "estimated" }), /^USD 20–40 an hour \(an estimate by the site that listed it; the post states no amount\)$/);
+  assert.match(payLine({ min: 20, max: 40, currency: "USD", period: "hour", text: null, basis: "listed" }), /not checked against the post/);
+  assert.equal(foundIndexLine(work()), "- found/000000010000.md · AI model evaluation (Korean) · Mercor · freelance project · pay: USD 40–70 an hour · remote · open to people in KR, US");
+  // Several at once: the note about what found work is appears once, in the caller's heading, not under each.
+  const list = renderFoundList([work(), work({ id: id(2), name: foundName(id(2)), title: "Second" })]);
+  assert.equal(list.split("### found/").length - 1, 2);
+  assert.doesNotMatch(list, /collector read/);
+});
+
+test("their answer to one is kept, and a later answer replaces it", async () => {
+  const store = newStore();
+  assert.deepEqual(await foundState(store, ME), { answers: {} });
+  const at = new Date("2026-12-23T01:00:00Z");
+  await answerFound(store, { personId: ME, name: "found/000000010000.md", answer: "interested", at });
+  await answerFound(store, { personId: ME, name: "000000020000", answer: "dismissed", reason: "  too far  ", at });
+  await answerFound(store, { personId: ME, name: "000000010000", answer: "applied", at });
+  assert.deepEqual((await foundState(store, ME)).answers, {
+    "000000010000": { answer: "applied", at: at.toISOString() },
+    "000000020000": { answer: "dismissed", at: at.toISOString(), reason: "too far" },
+  });
+  await assert.rejects(answerFound(store, { personId: ME, name: "open/x.md", answer: "interested" }));
+});

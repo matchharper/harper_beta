@@ -10,6 +10,7 @@
  * (recommendations, requests), so removing a category takes nothing away from the person.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { foundStandings } from "./found";
 import { ConnectionError, asksFor, outsideName, slugOf } from "./requests";
 import { StoreConflict, type ConnectionStore } from "./types";
 import { openViews } from "./views";
@@ -32,7 +33,7 @@ export const CATEGORY_NUMBERS = {
   fillLapsesMinutes: 15,
 } as const;
 
-/** What a category can hold: `role:<id>`, `company:<id>`, `open/<name>.md`, `asks/<name>.md`. */
+/** What a category can hold: `role:<id>`, `company:<id>`, `open/<name>.md`, `asks/<name>.md`, `found/<name>.md` (found.ts). */
 export type CategoryItem = {
   ref: string;
   at: string;
@@ -365,7 +366,13 @@ export async function categoryStandings(admin: TalentAdminClient, store: Connect
       else if (!request.closedAt) waiting.add(ref);
     }
   };
-  await Promise.all([readRows("role_id", "role"), readRows("company_workspace_id", "company"), requests()]);
+  // Found work waits while its post is open and they have not answered it on the page.
+  const found = async () => {
+    const standing = await foundStandings(admin, store, personId, [...refs]);
+    for (const ref of standing.waiting.keys()) waiting.add(ref);
+    for (const [ref, at] of standing.answered) answered.set(ref, at);
+  };
+  await Promise.all([readRows("role_id", "role"), readRows("company_workspace_id", "company"), requests(), found()]);
   for (const category of categories) {
     const left = category.items.filter(item => waiting.has(item.ref) && !answered.has(item.ref));
     waitingItems.set(category.name, left);

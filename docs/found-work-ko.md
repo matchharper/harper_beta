@@ -1,0 +1,72 @@
+# 밖에서 찾은 일(found/): 정규직이 아닌 일을 Harper가 읽고 기회 화면에 올리기
+
+2026-12-23, Shaun 쪽 작업(브랜치 `matching/found-work-1223`, 호진님 `career/harper-connections-1223`에서 가름). 로컬 코드이고 어디에도 배포하거나 적용하지 않았다. 연결 기능(`connections`)이 켜진 사람에게만 동작하고, 운영 빌드에서는 그 기능이 꺼져 있다.
+
+## 1. 한 줄 요약
+
+수집기(`data_sc/opportunities`)가 모은 외주·계약·파트타임·자문 글을, 회원 한 명의 Harper가 `found/<이름>.md` 파일로 읽는다. 그 사람에게 가까운 순서로 보이고, Harper가 올릴 만하다고 본 것만 `upsert_opportunities`로 기회 화면에 올린다. 열어 둔 요청(`open/`)과 같은 방식이다.
+
+## 2. 왜 필요한가
+
+[추천 정본 2.23](career-good-opportunity-recommendation-ko.md)의 "재료의 한계"가 이 일의 출발점이다. 색인된 공고 가운데 계약직과 파트타임은 4.3%이고 한국의 파트타임은 네 건뿐이라(12/22), 가벼운 일의 카테고리는 자주 빈다. 12/23에 수집 쪽이 확인한 것:
+
+- 지금 일을 하며 할 수 있는 일(부업·자문)을 원하는 활동 회원은 510명이다(30일 안 로그인, `talent_setting.engagement_types` 집계). 그런데 파트타임·프리랜서 추천을 받은 회원은 주당 0~10명이었다.
+- 새 수집처에서 12/23 하루에 읽은 열린 글: 위시켓 121건, 원티드 긱스 45건, 알바천국 전문직 여섯 분류 33,175건, Himalayas 계약 1,075건(한국에서 지원 가능), AI 평가 일감 공개 파일 5,695건. 모두 수집한 곳이 보여 준 건수이고, 회원에게 맞는 비율은 재지 않았다.
+
+## 3. 흐름
+
+```
+수집기(data_sc)  →  opportunity_items 표  →  found.ts(읽기·순서·글)  →  Harper가 found/ 파일을 읽음
+                                                                        →  upsert_opportunities(target: found/<이름>.md, explanation)
+                                                                        →  기회 화면(전체 또는 카테고리)에 카드
+```
+
+- **읽기와 순서** (`src/lib/connections/found.ts`). 열려 있고 회원에게 보여도 되는 글만 읽는다. 순서는 글 제목의 뜻과 그 사람 카드(프로필과 `MATCHING.md`)의 가까움이다. 사람 찾기가 이미 만들어 둔 512차원 벡터를 그대로 쓰고, 글 제목은 `role_search`와 같은 1536차원으로 저장해 앞 512개만 견준다. 카테고리를 채울 때는 카테고리 글도 절반만큼 본다. 모델을 부르지 않는다.
+- **Harper가 읽는 것** (`src/lib/career/workspace/adapters/found.ts`). `list found/`는 가까운 20개, `search`는 낱말로 찾기, `read`는 글 하나다. 파일에는 글에 적힌 것만 적고, 적히지 않은 것은 "not stated"라고 적는다. 보수는 글의 통화와 단위 그대로다. 글이 적은 금액이 아니면 그렇다고 붙인다(목록 사이트가 추정한 값, 목록 사이트가 적었지만 원래 글과 대조하지 않은 값). 원격이라고만 적히고 어느 나라에서 할 수 있는지 없는 글은 "which countries it is open to is not stated"라고 적는다. AI 평가 일감 5,695건 중 3,006건이 그렇다(12/23).
+- **기회 화면에 올리기** (`tools/categories.ts`의 `placeFound`). 새 도구는 없다. `upsert_opportunities`의 target이 `found/<이름>.md`이면 추천 행을 만들지 않고 카테고리(또는 전체)의 참조로만 넣는다. 열어 둔 요청과 같다. `explanation`은 꼭 받는다. 회원이 카드 아래에서 읽는 한 줄이기 때문이다.
+- **들고 시작하는 것**. 더보기와 새 카테고리 실행(`categoryRuns.ts`)은 채점된 공고 12개, 열어 둔 요청 5개 옆에 밖에서 찾은 일 8개를 들고 시작한다. 그 밖의 실행에는 폴더가 있다는 한 줄만 들어간다(`FOUND_INDEX_LINE`, DB를 읽지 않음). 11/30 지침(서버가 골라 고정으로 넣지 말고 이름 있는 파일로 찾게)에 맞췄다.
+- **화면** (`screens.ts`). `ScreenOverview.found`에 카드가 쓸 값이 온다. `respond`가 `interest`면 [관심 있어요], `apply_link`면 [지원하러 가기]다. 회원의 답은 `answer_found`(interested, applied, dismissed)로 저장하고, 답한 글은 기다리는 목록에서 빠진다.
+
+## 4. 코드가 지키는 것과 Harper가 정하는 것
+
+코드가 지키는 것(판단과 상관없이 틀리면 안 되는 것):
+
+- 닫혔거나 마감이 지난 글, 수집기가 보여 주지 말라고 표시한 글(`member_view`가 `interest`·`apply_link`가 아닌 것)은 읽지 않는다.
+- 그 사람이 지금 다니는 회사의 글, 제외한 회사의 글은 내지 않는다.
+- 공고 검색이 이미 역할로 추천한 글(`role_id`가 같은 것)은 내지 않는다. 같은 글이 화면에 두 번 나오지 않게 하려는 것이다.
+- 글쓴이의 연락처는 읽지 않는다. 연락처는 `opportunity_contacts` 표에 따로 있고, 이 코드는 그 표를 읽지 않는다.
+- 나라: 그 사람의 나라에서 할 수 있는 글, 어디서나 되는 글, 나라를 적지 않은 글을 읽는다. 다른 나라만 되는 글은 읽지 않는다. 그 사람의 나라를 모르면 거르지 않는다.
+
+Harper가 정하는 것: 어느 글이 그 사람에게 시간을 쓸 만한지, 몇 개를 올릴지, 어느 카테고리에 넣을지, 뭐라고 쓸지. 기준은 이미 있는 글(`work-beside-a-job.md`, categories skill)이고 이번에 프롬프트를 더하지 않았다. 바꾼 문장은 도구 설명의 한 문장뿐이다(`open/`, `asks/` 옆에 `found/`를 적음, 80자쯤 늘어남).
+
+순서를 정하는 숫자(`FOUND_NUMBERS`)는 처음 값이고 아무도 확인하지 않았다: 더보기 8개, 목록 20개, 한 글쓴이 1개(정본 2.22와 같음), 카테고리 글의 몫 0.5.
+
+## 5. 만든 것과 확인한 것
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `src/lib/connections/found.ts` | 읽는 SQL, 한 사람용 후보, Harper가 읽는 글, 회원의 답 저장 |
+| `src/lib/career/workspace/adapters/found.ts` | `found/` 폴더(list, read, search), 더보기 실행이 들고 시작하는 글 |
+| `src/lib/career/harper/tools/categories.ts`, `opportunities.ts` | `upsert_opportunities`가 `found/` 파일을 받음 |
+| `src/lib/connections/categories.ts`, `screens.ts` | 카테고리에서 기다리는 것 계산, 화면에 보낼 값과 회원의 답 |
+| `src/lib/career/harper/categoryRuns.ts`, `adapters/connections.ts`, `registry.ts` | 더보기 재료, 색인 한 줄, 폴더 등록 |
+
+- `found.database.test.ts`: 읽는 SQL을 pgvector가 있는 Postgres(PGlite)에서 운영과 같은 함수(`search_external_roles_v2`, search path 없음)로 실행했다. 가까운 순서, 나라, 이미 올린 글 빼기, 역할로 추천된 글 빼기, 낱말 찾기를 본다.
+- `found.test.ts`: 한 글쓴이 하나, 다니는 회사와 제외 회사 빼기, 뜻을 견줄 수 없을 때 낱말로 세우기, 글의 문장, 답 저장.
+- 수집기가 쓴 행을 이 코드가 읽는 것은 시험용 Postgres 16 + pgvector 0.8에서 확인했다(`data_sc`의 `test_store_postgres.py`).
+- 확인하지 못한 것: 실제 모델이 `found/`를 읽고 올리는지(모델을 부르는 시험은 하지 않았다), 운영 크기에서의 속도, 1536차원의 앞 512개가 512차원 임베딩과 같은지(OpenAI 문서의 설명에 기댔고 직접 재지 않았다. 키가 없어서다).
+
+## 6. 호진님께: 정해 주실 것과 이어서 만들 것
+
+정해 주실 것:
+
+1. **11/17 지침과 다르다.** 그 지침은 추천 기록을 `talent_opportunity_recommendation` 한 곳에 두고, 새 채용 글도 `company_roles`에 저장하라고 한다. 이 구현은 추천 행 없이 카테고리 참조로만 올린다. 그렇게 한 까닭은 셋이다. 회사가 없는 글이 많아 `company_workspace`를 만들어야 하고(12/3 지침과 부딪침), 추천 표는 "역할 아니면 회사"를 전제한 파일이 131개이며, 열어 둔 요청이 이미 같은 방식(파일 참조)으로 올라간다. 물러설 자리는 회사가 확인되는 글만 `company_roles`에 넣는 것이다(수집기에 `company_roles_bridge.py`가 있다).
+2. **폴더 이름 `found/`와 표 이름 `opportunity_items`.** 표 이름은 `found.ts`의 `FOUND_TABLE` 한 곳에 있다.
+3. **정규직이 아닌 공고가 두 길로 온다.** `company_roles`의 계약직·파트타임은 지금처럼 공고 검색(`work`)으로 오고, 같은 글이 수집기를 거쳐 `found/`에도 올 수 있다. 이미 역할로 추천된 글은 뺐지만, 한쪽으로 모을지는 정하지 않았다.
+
+이어서 만들 것(이 브랜치에 없음):
+
+- **카드와 버튼.** `ConnectionOpportunities.tsx`가 `overview.found`를 그리는 부분. 값은 `ScreenFound`에 다 있다.
+- **[관심 있어요] 뒤.** 지금은 답만 저장한다. 그 사람의 Harper를 깨우는 길(기회 반응과 같은 대화 inbox, 11/27 지침)은 잇지 않았다. `respond`가 `interest`인 글은 글에 메일이 있거나 누구나 낼 수 있는 지원 양식이 있는 글이다. Harper가 그 메일로 대신 쓰게 할지, 연락처를 Harper에게 줄지는 Chris 12/22 문서의 결정이 필요하다.
+- **기본 정기 실행.** 지금은 색인 한 줄뿐이라 Harper가 스스로 `found/`를 열어야 한다. 정기 실행이 카테고리별 후보를 나눌 때(`readDividedCandidates`) 밖에서 찾은 일도 나눠 줄지는 정하지 않았다.
+- **표와 임베딩.** 표 migration(초안: [opportunity-collection-tables-draft-ko.md](opportunity-collection-tables-draft-ko.md)), 수집 뒤 제목 임베딩을 채우는 실행(`data_sc/opportunities/embed.py`, 실제 호출은 하지 않았다).

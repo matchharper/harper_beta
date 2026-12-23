@@ -9,6 +9,7 @@
  * said yes, and no contact before the two are connected: both come that way from the views.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { answerFound, foundNameOf, foundPath, foundStandings, foundTime, foundWhere, isFoundPath, payLine, type FoundAnswer } from "./found";
 import { categoriesOf, categoryPage, categoryStandings, editCategory, isFilling, makeCategory, openCategory, removeCategory, type CategoryItem, type CategoryPage } from "./categories";
 import { readPersonCards } from "./people";
 import { ConnectionError, FOUND_FILE, answerAsk, answerPerson, closeRequest, matchingPath, requestFile, startLooking, type Wake } from "./requests";
@@ -137,6 +138,17 @@ export type ScreenRoom = {
   waiting: number;
 };
 
+/**
+ * Found work on their page (found.ts): what the post states, as text the card shows. `respond` decides the button:
+ * "interest" (Harper can carry it for them) or "apply_link" (they apply where it was posted, at `link`).
+ */
+export type ScreenFound = {
+  name: string; title: string; poster: string | null; kind: string | null; pay: string; where: string; time: string; summary: string | null;
+  link: string; respond: "interest" | "apply_link"; platform: string | null; deadline: string | null; openEnded: boolean | null; postedAt: string | null;
+  /** The line Harper wrote when it put it there. */
+  why: string; at: string;
+};
+
 /** A place on the 기회 page that Harper can add to: a category, or the page as a whole (전체). */
 export type ScreenFill = {
   /** Harper is adding to it now. */
@@ -159,6 +171,8 @@ export type ScreenOverview =
   | { on: false }
   | {
       on: true; asks: ScreenAsk[]; open: ScreenOpen[]; requests: ScreenRequest[]; rooms: ScreenRoom[];
+      /** Found work Harper put on their page that still waits for them, newest first. */
+      found: ScreenFound[];
       /** 기회 is divided into these; without any it is one list. */
       categories: ScreenCategory[];
       /** The page as a whole. */
@@ -389,8 +403,18 @@ export async function screenOverview(session: Session, email: string | null | un
   const onPage = new Map((page.items ?? []).map(item => [item.ref, item.why ?? ""]));
   const placed = new Set([...onPage.keys(), ...[...waitingItems.values()].flat().map(item => item.ref)]);
   const shownOpen = open.filter(item => placed.has(`open/${item.name}.md`));
+  // Found work: the page's own, then each category's, with the line Harper wrote for it where it was first put.
+  const foundPlaced = new Map<string, CategoryItem>();
+  for (const item of [...(page.items ?? []), ...categories.flatMap(category => category.items)])
+    if (isFoundPath(item.ref) && (!foundPlaced.has(item.ref) || (!foundPlaced.get(item.ref)!.why && item.why))) foundPlaced.set(item.ref, item);
+  const foundWaiting = (await foundStandings(admin, store, personId, [...foundPlaced.keys()])).waiting;
   return {
     on: true,
+    found: [...foundWaiting].map(([ref, item]): ScreenFound => ({
+      name: item.name, title: item.title, poster: item.poster, kind: item.kind, pay: payLine(item.pay), where: foundWhere(item), time: foundTime(item),
+      summary: item.summary, link: item.link, respond: item.respond, platform: item.platform, deadline: item.deadline, openEnded: item.openEnded, postedAt: item.postedAt,
+      why: foundPlaced.get(ref)?.why ?? "", at: foundPlaced.get(ref)?.at ?? "",
+    })).sort((a, b) => b.at.localeCompare(a.at)),
     asks: asks.filter(reachedThem).map(screenAsk),
     open: shownOpen.map(item => ({
       name: item.name, at: item.openedAt, why: onPage.get(`open/${item.name}.md`) ?? "",
@@ -505,6 +529,7 @@ export type ScreenAction =
   | { action: "leave_room"; room: string }
   | { action: "write_file"; room: string; name: string; body: string; revision?: number | null }
   | { action: "delete_file"; room: string; name: string }
+  | { action: "answer_found"; name: string; answer: FoundAnswer; reason?: string }
   | { action: "make_category"; title: string; text: string }
   | { action: "edit_category"; name: string; title: string; text: string; revision: number }
   | { action: "remove_category"; name: string }
@@ -615,6 +640,15 @@ export async function screenAct(session: Session, input: ScreenAction): Promise<
     case "delete_file": {
       const room = await writerRoom(session, input.room);
       await store.deleteFile(roomMaterial(room.id, materialName(input.name)));
+      return done();
+    }
+    case "answer_found": {
+      // Their own click: interested, opened the link to apply, or not for them. It leaves the page's waiting list.
+      if (!["interested", "applied", "dismissed"].includes(input.answer)) throw new ConnectionError("An answer to found work is interested, applied or dismissed.");
+      const ref = foundPath(foundNameOf(input.name) ?? "");
+      const [page, categories] = await Promise.all([categoryPage(store, personId), categoriesOf(store, personId)]);
+      if (![...(page.items ?? []), ...categories.flatMap(category => category.items)].some(item => item.ref === ref)) throw new ConnectionError("That is not on your page.");
+      await answerFound(store, { personId, name: input.name, answer: input.answer, reason: input.reason });
       return done();
     }
     case "make_category": {

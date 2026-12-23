@@ -5,7 +5,7 @@ import {
   legacy, list, modelText, objectItems, oneOf, owner, params, printedRef, readRows, record, resolveGoal, roleRef, rolesForPostingUrl,
   str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
-import { categoryOf, categorySearch, isCategoryPath, isRequestPath, place, placeRequest, publishView, publishedRef, searchView, workConditions } from "./categories";
+import { categoryOf, categorySearch, isCategoryPath, isFoundPath, isRequestPath, place, placeFound, placeRequest, publishView, publishedRef, searchView, workConditions } from "./categories";
 import type { Category } from "@/lib/connections/categories";
 import { runDetached } from "@/lib/server/runDetached";
 import { describeHarperPosting } from "@/lib/career/harperPostings";
@@ -652,12 +652,13 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
     async execute(input, context) {
       const given = Array.isArray(input.items) ? input.items.map(record) : [];
       if (!given.length) throw new HarperToolInputError("items is needed.");
-      const requests = given.filter(item => isRequestPath(item.target));
-      const items = given.filter(item => !isRequestPath(item.target));
+      // A request or found work is a file: it goes on the page as it is, and no recommendation is written for it.
+      const requests = given.filter(item => isRequestPath(item.target) || isFoundPath(item.target));
+      const items = given.filter(item => !requests.includes(item));
       if (requests.length) {
-        // Requests go into categories on their own; what is published runs as it always does.
+        // These go onto the page on their own; what is published runs as it always does.
         const receipts: Array<{ label?: string; result: Row }> = [];
-        for (const item of requests) receipts.push({ label: String(item.target), result: await placeRequest(context, item)
+        for (const item of requests) receipts.push({ label: String(item.target), result: await (isFoundPath(item.target) ? placeFound(context, item) : placeRequest(context, item))
           .then(modelOutput => ({ ok: true, modelOutput }), error => { stopOn(error, context); return { ok: false, modelOutput: `Not done: ${errorText(error)}` }; }) });
         if (items.length) receipts.push({ result: record(await publishItems(items, context)) });
         return combine(receipts);

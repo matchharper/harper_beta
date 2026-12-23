@@ -1,0 +1,86 @@
+/**
+ * found/: paid work from job boards that is not a full-time job, as files one person's Harper reads
+ * (src/lib/connections/found.ts). Listing shows the ones closest to this person that are not on their page yet;
+ * search finds by words among everything open to them; a file states only what its post states. Read-only: a post
+ * gets onto the person's page through upsert_opportunities with its file as target.
+ */
+import { categoriesOf, categoryPage } from "@/lib/connections/categories";
+import {
+  FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, renderFound, renderFoundList, type FoundWork,
+} from "@/lib/connections/found";
+import { connectionStore } from "@/lib/connections/store";
+import type { ConnectionStore } from "@/lib/connections/types";
+import { notFound } from "../errors";
+import { contentRevision, formatDay } from "../paths";
+import { fileTokens, locateMatches, pageEntries } from "../readContract";
+import type { WorkspaceAdapter, WorkspaceFile, WorkspaceHit, WorkspaceListing, WorkspaceScope } from "../types";
+
+const hidden = (scope: WorkspaceScope) => !scope.connections || Boolean(scope.within);
+const day = (scope: WorkspaceScope) => (value: string) => formatDay(value, scope.timeZone);
+
+/** What is on their page already, in a category or in the list of everything, and what they answered: not offered again. */
+export async function foundSeen(store: ConnectionStore, personId: string): Promise<string[]> {
+  const [categories, page, state] = await Promise.all([categoriesOf(store, personId), categoryPage(store, personId), foundState(store, personId)]);
+  return [...new Set([
+    ...[...(page.items ?? []), ...categories.flatMap(category => category.items)].map(item => item.ref).filter(isFoundPath),
+    ...Object.keys(state.answers).map(foundPath),
+  ])];
+}
+
+async function closest(scope: WorkspaceScope, args: { limit: number; about?: string; words?: string[] }) {
+  const store = await connectionStore(scope.admin);
+  return foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), ...args });
+}
+
+const listing = (scope: WorkspaceScope, item: FoundWork): WorkspaceListing => ({
+  path: foundPath(item.name),
+  kind: "file",
+  tokens: fileTokens(renderFound(item, day(scope))),
+  updatedAt: item.postedAt,
+  description: foundIndexLine(item).replace(/^- found\/\S+ · /, "").slice(0, 200),
+});
+
+export const foundAdapter: WorkspaceAdapter = {
+  prefix: "found/",
+  description: "Paid work found on job boards that is not a full-time job (contract, freelance, part-time, advising), the closest to this person first and without what is already on their page. Read-only; search finds by words among all of it.",
+  hidden,
+  async list(scope, folder, cursor) {
+    if (hidden(scope)) throw notFound(folder);
+    return pageEntries((await closest(scope, { limit: FOUND_NUMBERS.listed })).items.map(item => listing(scope, item)), cursor);
+  },
+  async read(scope, path): Promise<WorkspaceFile> {
+    if (hidden(scope)) throw notFound(path);
+    const item = await foundByName(scope.admin, path);
+    if (!item) throw notFound(path);
+    const text = renderFound(item, day(scope));
+    return { path: foundPath(item.name), text, revision: contentRevision(text), updatedAt: item.postedAt, writable: "none" };
+  },
+  async search(scope, query): Promise<WorkspaceHit[]> {
+    if (hidden(scope)) return [];
+    const words = query.query.split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const { items } = await closest(scope, { limit: Math.min(query.limit ?? 10, 30), words });
+    return items.flatMap(item => locateMatches(renderFound(item, day(scope)), query.query, { maxRanges: 1 })
+      .map(range => ({ path: foundPath(item.name), ...range, date: item.postedAt, dated: true })));
+  },
+};
+
+/** The one line every input carries: that the folder exists and how it is ordered. Nothing is read for it. */
+export const FOUND_INDEX_LINE = "found/ · paid work from job boards that is not a full-time job, the closest to them first (list it, or search it by words)";
+
+/**
+ * What a fill of their page starts from, beside scored postings and open requests: the found work closest to them and
+ * to the category being filled. "" when there is none or it could not be read; the folder can still be listed.
+ */
+export async function foundToWeigh(scope: Pick<WorkspaceScope, "admin" | "userId">, args: { about?: string; limit: number }): Promise<string> {
+  const store = await connectionStore(scope.admin);
+  const { items, method } = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), about: args.about, limit: args.limit });
+  if (!items.length) return "";
+  return [
+    // Dates as the scored candidates beside it give theirs (reengagementOpportunities.ts).
+    "## Paid work found on job boards that is not a full-time job (dates: Asia/Seoul)",
+    `${FOUND_NOTE}${method === "meaning" ? " Closest to them first." : " Their order here says nothing: meaning could not be compared this time."}`,
+    renderFoundList(items, value => formatDay(value, "Asia/Seoul")),
+    "More are in found/.",
+  ].join("\n\n");
+}

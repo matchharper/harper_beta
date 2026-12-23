@@ -6,6 +6,7 @@
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { CATEGORY_NUMBERS, beginFill, categoryAt, categoriesOf, endFill, itemsSince, type Category } from "@/lib/connections/categories";
+import { FOUND_NUMBERS } from "@/lib/connections/found";
 import { rankOpenForPerson } from "@/lib/connections/people";
 import { connectionStore } from "@/lib/connections/store";
 import { openViews } from "@/lib/connections/views";
@@ -90,11 +91,14 @@ export async function categoryWorkBundle(admin: TalentAdminClient, run: CareerBa
   ]);
   const { data: setting } = await (admin as any).from("talent_setting").select("blocked_companies").eq("user_id", personId).maybeSingle();
   const category = place.name ? (await categoriesOf(store, personId)).find(item => item.name === place.name) : undefined;
+  const { foundToWeigh } = await import("@/lib/career/workspace/adapters/found");
   return Promise.all([
     readFillCandidates({ admin, userId: personId, name: place.name, blockedCompanies: Array.isArray(setting?.blocked_companies) ? setting.blocked_companies : [] },
       { candidates: readCareerReengagementOpportunities, closedPostings: findClosedPostings })
       .catch(() => "Options scored earlier could not be read for this run; the search tools can read current facts."),
     openToWeigh(admin, store, personId, category).catch(() => ""),
+    // Work beside a job is rare among indexed postings (recommendation doc 2.23): what the collector found goes beside them.
+    foundToWeigh({ admin, userId: personId }, { about: category ? `${category.title}\n${category.text}` : undefined, limit: FOUND_NUMBERS.weighedPerFill }).catch(() => ""),
   ]);
 }
 

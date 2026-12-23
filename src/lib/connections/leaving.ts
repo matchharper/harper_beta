@@ -8,6 +8,7 @@
  */
 import { answerAsk, asksFor, closeRequest, matchingPath, requestsAt, type Wake } from "./requests";
 import { deleteCategories } from "./categories";
+import { deleteFoundState } from "./found";
 import { leaveRoom, roomsOf } from "./rooms";
 import { turnConnectionsOff } from "./store";
 import type { ConnectionStore } from "./types";
@@ -29,6 +30,7 @@ export async function leaveConnections(store: ConnectionStore, personId: string)
   }
   await store.deleteFile(matchingPath(personId));
   await deleteCategories(store, personId);
+  await deleteFoundState(store, personId);
   for (const folder of ["held", "told"]) for (const file of await store.listFiles(`${folder}/${personId}/`)) await store.deleteFile(file.path);
   await turnConnectionsOff(store, personId);
   return wakes.filter(wake => wake.personId !== personId);

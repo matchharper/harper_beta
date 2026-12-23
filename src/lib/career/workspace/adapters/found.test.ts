@@ -1,0 +1,144 @@
+/**
+ * Found work from Harper's side to the person's page: the folder Harper lists, reads and searches, putting one on the
+ * page with upsert_opportunities, what the page then shows, and the person's answer taking it off the waiting list.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { categoriesOf, categoryPage, categoryStandings, makeCategory } from "@/lib/connections/categories";
+import { foundName, foundPath, foundState } from "@/lib/connections/found";
+import { LocalConnectionStore } from "@/lib/connections/localStore";
+import { setPeopleEmbedder } from "@/lib/connections/peopleSearch";
+import { screenAct, screenOverview } from "@/lib/connections/screens";
+import { setConnectionStore, turnConnectionsOn } from "@/lib/connections/store";
+import { executeHarperTool, type HarperToolContext } from "@/lib/career/harper/tools/registry";
+import { USER, toolContext } from "@/lib/career/harper/tools/testSupport";
+import { FakeAdmin } from "../testSupport";
+import type { WorkspaceScope } from "../types";
+import { FOUND_INDEX_LINE, foundAdapter, foundSeen, foundToWeigh } from "./found";
+
+process.env.OPENAI_API_KEY ||= "test-openai-key";
+process.env.OPENROUTER_API_KEY ||= "test-openrouter-key";
+process.env.NEXT_PUBLIC_SUPABASE_URL ||= "https://test.supabase.co";
+process.env.SUPABASE_SERVICE_ROLE_KEY ||= "test-service-role-key";
+
+type Row = Record<string, any>;
+const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+const ref = (n: number) => foundPath(foundName(id(n)));
+
+const item = (n: number, over: Row = {}): Row => ({
+  id: id(n), source: "wishket", source_url: `https://board.test/${n}`, canonical_url: null, apply_url: null, stage: "itemized", status: "open",
+  title: `Work ${n}`, kind: "freelance", poster_type: "company", poster_name: `Poster ${n}`, summary: null, pay: { text: "시급 3만원" }, pay_min: 30000, pay_max: 30000,
+  pay_currency: "KRW", pay_period: "hour", location_text: null, work_mode: "remote", country_code: "KR", countries: [], worldwide: null,
+  hours_per_week: 8, time_slots: ["weekend"], duration_text: null, deadline: null, deadline_open_ended: true, posted_at: "2026-12-20T03:00:00Z",
+  member_view: "apply_link", platform: "위시켓", language: "ko", requirements: null, role_id: null, extra: {}, ...over,
+});
+
+async function setup(rows: Row[]) {
+  const store = new LocalConnectionStore(mkdtempSync(join(tmpdir(), "found-adapter-")));
+  setConnectionStore(store);
+  await turnConnectionsOn(store, USER);
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const tables: Record<string, Row[]> = {
+    talent_users: [{ user_id: USER, name: "Ara Kim", email: "ara@a.test", headline: "Data analyst", location: "Seoul" }],
+    talent_setting: [{ user_id: USER, profile_visibility: "open", engagement_types: ["fractional"], blocked_companies: [] }],
+    talent_experiences: [], talent_educations: [], talent_location_facets: [{ talent_id: USER, country_code: "KR" }],
+    talent_opportunity_recommendation: [], opportunity_items: rows,
+  };
+  // The database filters and orders (connections/found.database.test.ts); here it leaves out what the SQL names and keeps the order given.
+  const rpcs = { search_external_roles_v2: (args: Row) => rows.filter(row => !String(args.p_sql).includes(`'${foundName(row.id)}'`) && row.status === "open")
+    .filter(row => !/ILIKE/.test(String(args.p_sql)) || new RegExp(`ILIKE '%${row.title.split(" ")[0]}%'`, "i").test(String(args.p_sql)))
+    .map((row, index) => ({ ...row, closeness: 0.9 - index * 0.1 })) };
+  const admin = new FakeAdmin(tables, rpcs);
+  const scope = (connections = true): WorkspaceScope => ({
+    admin: admin.asClient(), userId: USER, locale: "ko", timeZone: "Asia/Seoul", runKind: "chat", provenance: { externalRead: false, sourceRefs: [] }, connections, inlineViews: true,
+  });
+  const run = async (name: string, input: Row) => {
+    const context = toolContext({ tables }) as unknown as Row;
+    // The workspace's stand-in answers the filters and the SQL function found work is read with.
+    context.admin = admin.asClient();
+    context.workspace.scope = { connections: true };
+    return await executeHarperTool(name, input, context as HarperToolContext) as Row;
+  };
+  return { store, admin, scope, run, tables };
+}
+
+test("the folder: closest first without what is on the page, a file by name, words by search, and none of it without connections", async () => {
+  const { store, scope } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Translation of a manual" }), item(3, { status: "closed" })]);
+  const listed = await foundAdapter.list!(scope(), "found/");
+  assert.deepEqual(listed.entries.map(entry => entry.path), [ref(1), ref(2)]);
+  assert.match(listed.entries[0].description, /^Dashboard work · Poster 1 · freelance project · pay: KRW 30,000 an hour/);
+  const file = await foundAdapter.read(scope(), ref(1));
+  assert.equal(file.writable, "none");
+  assert.match(file.text, /## Dashboard work\n- Kind: freelance project\n- Posted by: Poster 1\n- Pay: KRW 30,000 an hour\n- Time: about 8 hours a week · weekends\n/);
+  assert.match(file.text, /Posted 2026-12-20 · open until filled/);
+  await assert.rejects(foundAdapter.read(scope(), ref(3)), /not found|does not exist|no such/i);
+  const hits = await foundAdapter.search!(scope(), { query: "Translation" });
+  assert.deepEqual(hits.map(hit => hit.path), [ref(2)]);
+  assert.equal(foundAdapter.hidden!(scope(false)), true);
+  await assert.rejects(foundAdapter.list!(scope(false), "found/"));
+  assert.deepEqual(await foundAdapter.search!(scope(false), { query: "Translation" }), []);
+  assert.deepEqual(await foundSeen(store, USER), []);
+  // The line every input carries reads nothing, and says nothing of how Harper looks for people.
+  assert.doesNotMatch(FOUND_INDEX_LINE, /\d|beyond|not members|widen|wider|headhunt|outside Harper/i);
+  assert.doesNotMatch(`${foundAdapter.description}\n${file.text}`, /beyond|not members|widen|wider|headhunt|outside Harper/i);
+  setPeopleEmbedder(null);
+});
+
+test("Harper puts one on the page with why it is for them; the page shows it; their answer takes it off and it is not offered again", async () => {
+  const { store, admin, scope, run } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Translation of a manual" })]);
+  const category = await makeCategory(store, { personId: USER, title: "주말에 하는 일", text: "토·일 원격" });
+  // Without a line on why, with a posting's parameters, or for one that is not open: refused with what to do instead.
+  const refused = await run("upsert_opportunities", { items: [{ target: ref(1) }, { target: ref(2), explanation: "x", rank: 1 }, { target: "found/ffffffffffff.md", explanation: "x" }] });
+  assert.equal(refused.ok, false);
+  assert.match(refused.modelOutput, /goes on their page with explanation/);
+  assert.match(refused.modelOutput, /rank does not apply to it/);
+  assert.match(refused.modelOutput, /is not found work that is open now/);
+  const placed = await run("upsert_opportunities", { items: [
+    { target: ref(1), explanation: "주말에 원격으로 할 수 있는 대시보드 일이에요.", category: `categories/${category.name}.md` },
+    { target: `/${ref(2)}`, explanation: "영어 매뉴얼 번역, 시급이 적혀 있어요." },
+  ] });
+  assert.equal(placed.ok, true, placed.modelOutput);
+  assert.match(placed.modelOutput, new RegExp(`In categories/${category.name}\\.md\\.`));
+  assert.match(placed.modelOutput, /On the list of everything on their opportunities page\./);
+  assert.deepEqual((await categoriesOf(store, USER))[0].items.map(entry => entry.ref), [ref(1)]);
+  assert.deepEqual((await categoryPage(store, USER)).items?.map(entry => entry.ref), [ref(2)]);
+  assert.equal((admin.tables.talent_opportunity_recommendation ?? []).length, 0, "no recommendation row is written for found work");
+
+  const session = { admin: admin.asClient(), store, personId: USER };
+  const overview = await screenOverview(session, "ara@a.test");
+  assert.ok(overview.on);
+  assert.deepEqual(overview.found.map(entry => entry.title).sort(), ["Dashboard work", "Translation of a manual"]);
+  const card = overview.found.find(entry => entry.title === "Dashboard work")!;
+  assert.deepEqual([card.pay, card.time, card.respond, card.platform, card.why], ["KRW 30,000 an hour", "about 8 hours a week · weekends", "apply_link", "위시켓", "주말에 원격으로 할 수 있는 대시보드 일이에요."]);
+  assert.deepEqual(overview.categories[0].items.map(entry => entry.ref), [ref(1)]);
+  // What is on the page is not offered again, in the folder or to a fill.
+  assert.deepEqual((await foundAdapter.list!(scope(), "found/")).entries, []);
+  assert.equal(await foundToWeigh(scope(), { limit: 8 }), "");
+
+  await assert.rejects(screenAct(session, { action: "answer_found", name: "found/ffffffffffff.md", answer: "interested" }), /not on your page/);
+  await screenAct(session, { action: "answer_found", name: ref(1), answer: "dismissed", reason: "시간이 안 맞아요" });
+  await screenAct(session, { action: "answer_found", name: ref(2), answer: "applied" });
+  assert.deepEqual(Object.values((await foundState(store, USER)).answers).map(answer => answer.answer).sort(), ["applied", "dismissed"]);
+  const after = await screenOverview(session, "ara@a.test");
+  assert.ok(after.on);
+  assert.deepEqual(after.found, []);
+  assert.deepEqual(after.categories[0].items, []);
+  const standings = await categoryStandings(admin.asClient(), store, USER, await categoriesOf(store, USER));
+  assert.equal(standings.unanswered.get(category.name), 0);
+  assert.ok(standings.answeredAt.get(category.name));
+  setPeopleEmbedder(null);
+});
+
+test("what a fill starts from: the note once, each post under its file name, dates as days", async () => {
+  const { scope } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Translation of a manual", deadline: "2027-01-05T14:59:00Z", deadline_open_ended: false })]);
+  const text = await foundToWeigh(scope(), { about: "주말에 하는 일\n토·일 원격", limit: 8 });
+  assert.match(text, /^## Paid work found on job boards that is not a full-time job \(dates: Asia\/Seoul\)\n\n/);
+  assert.equal(text.split("not a request from a member").length - 1, 1);
+  assert.match(text, new RegExp(`### ${ref(1).replace(".", "\\.")} · Dashboard work\\n- Kind`));
+  assert.match(text, /closes 2027-01-05/);
+  assert.doesNotMatch(text, /T\d\d:\d\d/);
+  setPeopleEmbedder(null);
+});
