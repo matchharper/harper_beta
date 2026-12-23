@@ -322,7 +322,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         description: "add publishes new Role or company opportunities and updates the explanation/order of items already in the list, in one call. archive/restore changes visibility; replace/reset changes the complete set and requires expectedRevision. read reads an opportunity reference returned by a list write.",
       },
       matchingId: { ...str, description: "Exact ID of the opportunity list to change. Omit to add to the matching this request is working on (or the default list when none), or with allLists." },
-      allLists: { type: "boolean", description: "Target all opportunity lists for reset or archive." },
+      allLists: { type: "boolean", description: "Target all opportunity lists for reset or archive. An archive without matchingId already reaches every list." },
       expectedRevision: { ...str, description: "Opportunity list expectedRevision from the same target in list_matchings or read_matching. Required only for replace/reset. Optional for targeted changes; when supplied, it must match. Omit for add/restore unless the change depends on a particular list snapshot." },
       items: {
         type: "array",
@@ -357,6 +357,9 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         ...i,
         // New recommendations made while working on a matching join its list.
         matchingId: i.matchingId ?? (i.action === "add" && !i.allLists ? c?.researchMatchingId : undefined),
+        // The person sees an opportunity while any of their lists still has it, so an archive without a list
+        // takes it off every list; a revision read for one list is checked against that list.
+        allLists: i.allLists ?? (i.action === "archive" && !i.matchingId && !i.expectedRevision ? true : undefined),
         ...profileToolContext(c, "upsert_opportunities", i),
         backgroundRunId: c?.backgroundInvocation?.runId,
         returnRoleIds: c?.backgroundInvocation?.scheduledWork,
