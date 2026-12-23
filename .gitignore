@@ -67,3 +67,6 @@ next-env.d.ts
 # Workspace fit evaluation: account pointer, backups and run outputs stay local (docs/evaluation/career-workspace-fit/README.md)
 /docs/evaluation/career-workspace-fit/private/
 /docs/evaluation/career-workspace-fit/runs/
+
+# People ranking benchmark: run outputs stay local
+/docs/evaluation/people-ranking/runs/

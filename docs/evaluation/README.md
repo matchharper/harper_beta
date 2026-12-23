@@ -79,3 +79,5 @@ This index was absent in the existing checkout and HEAD and was added with the o
 - [talent-behavior-context](talent-behavior-context/README.md)
 - [unified-talent-role-fit](unified-talent-role-fit/README.md)
 - [wonderful-internal-role-ranking](wonderful-internal-role-ranking/README.md)
+
+- [사람 찾기 순위 비교](people-ranking/README.md): 지어낸 사람 24명과 요청 10건으로, 요청에 맞는 사람이 Harper가 읽는 앞쪽 다섯 명 안에 드는지를 운영 순위와 변형으로 비교한다. 2026-12-23, 실제 모델 결과는 아직 없다.
