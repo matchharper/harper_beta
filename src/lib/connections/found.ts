@@ -37,6 +37,14 @@ export const FOUND_NUMBERS = {
    */
   perSource: 2,
   sourceShare: 0.25,
+  /**
+   * The first two weeks after launch use only ways that surely reach the other side, an address in the post first
+   * (meeting of 2026-12-24). So in what Harper is handed without asking, posts that give an address come before the
+   * rest, and an address the collector found elsewhere is not offered as a way Harper can write: it has not been shown
+   * to reach anyone. Both are switches, to be turned off when the first two weeks are over.
+   */
+  addressFirst: true,
+  foundAddressCounts: false,
   /** When a category's text is given, how much it counts beside the person's own card. */
   aboutShare: 0.5,
 } as const;
@@ -77,6 +85,8 @@ export type FoundWork = {
   openEnded: boolean | null;
   postedAt: string | null;
   respond: (typeof SHOWN_VIEWS)[number];
+  /** The post itself gives an address Harper can write to. Only these are certain to reach whoever posted it. */
+  address: boolean;
   /** The board it has to be applied on, when there is one. */
   platform: string | null;
   link: string;
@@ -118,7 +128,7 @@ const json = (value: unknown): any => {
 const COLUMNS = [
   "id", "title", "kind", "poster_type", "poster_name", "summary", "pay", "pay_min", "pay_max", "pay_currency", "pay_period",
   "location_text", "work_mode", "country_code", "countries", "worldwide", "hours_per_week", "time_slots", "duration_text",
-  "deadline", "deadline_open_ended", "posted_at", "member_view", "platform", "apply_url", "source_url", "canonical_url",
+  "deadline", "deadline_open_ended", "posted_at", "member_view", "contact_route", "platform", "apply_url", "source_url", "canonical_url",
   "language", "requirements", "role_id", "source", "extra",
 ] as const;
 
@@ -130,6 +140,9 @@ function fromRow(row: Row): FoundWork | null {
   const min = number(row.pay_min), max = number(row.pay_max);
   const countries = strings(json(row.countries)).map(code => code.toUpperCase());
   const country = text(row.country_code)?.toUpperCase();
+  const route = text(row.contact_route);
+  // An address found elsewhere is kept by the collector but, while it does not count, the post is shown as one to read where it was posted.
+  const respond = row.member_view === "interest" && route === "found_email" && !FOUND_NUMBERS.foundAddressCounts ? "apply_link" : row.member_view;
   return {
     id, name: foundName(id), title,
     kind: text(row.kind), poster: text(row.poster_name), posterType: text(row.poster_type), summary: text(row.summary),
@@ -143,7 +156,7 @@ function fromRow(row: Row): FoundWork | null {
     hoursPerWeek: number(row.hours_per_week), hoursText: text(extra.hours_text), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
     deadline: text(row.deadline), openEnded: typeof row.deadline_open_ended === "boolean" ? row.deadline_open_ended : null,
     postedAt: text(row.posted_at),
-    respond: row.member_view, platform: text(row.platform), link,
+    respond, address: respond === "interest" && route === "posted_email", platform: text(row.platform), link,
     language: text(row.language), must: strings(requirements.must), nice: strings(requirements.nice),
     source: text(row.source) ?? "", bodyKept: extra.body_kept !== false, roleId: text(row.role_id),
     ...(number(row.closeness) === null ? {} : { closeness: Math.round(Number(row.closeness) * 100) / 100 }),
@@ -298,12 +311,19 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
   // A search Harper typed is answered as asked: the one-source limit is for what Harper is handed without asking.
   const bySource = !args.words?.length;
   const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
-  if (person || aboutVector) return { items: spread(kept(rows), args.limit, bySource), method: "meaning", country };
+  if (person || aboutVector) return { items: spread(addressFirst(kept(rows), bySource), args.limit, bySource), method: "meaning", country };
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
   const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
   const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
-  return shared.length ? { items: spread(shared, args.limit, bySource), method: "words", country } : { items: spread(items, args.limit, bySource), method: "newest", country };
+  return shared.length ? { items: spread(addressFirst(shared, bySource), args.limit, bySource), method: "words", country }
+    : { items: spread(addressFirst(items, bySource), args.limit, bySource), method: "newest", country };
+}
+
+/** Posts that give an address first, each group in the order given. Only for what Harper is handed without asking. */
+export function addressFirst(items: FoundWork[], unasked: boolean): FoundWork[] {
+  if (!unasked || !FOUND_NUMBERS.addressFirst) return items;
+  return [...items.filter(item => item.address), ...items.filter(item => !item.address)];
 }
 
 function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
@@ -384,9 +404,10 @@ const dayWith = (day: DayText) => (value: string | null) => (value && !Number.is
 export function respondLine(item: FoundWork): string {
   if (item.respond === "apply_link")
     return item.platform
-      ? `They apply on ${item.platform} themselves, through the link. Harper cannot apply or write for them there.`
-      : "They apply themselves, through the link.";
-  return "The post gives a way Harper can use for them (an address to write to, or an application form anyone can fill in). Nothing goes out until they say they want it to.";
+      ? `They read it and apply on ${item.platform} themselves, through the link. Harper cannot apply or write for them there, and cannot tell them whether it reached anyone.`
+      : "They read it and apply themselves, through the link. Harper cannot tell them whether it reached anyone.";
+  if (item.address) return "The post gives an address to write to, so Harper can write to whoever posted it for them. Nothing goes out until they say they want it to.";
+  return "The post gives a way Harper can use for them (an application form anyone can fill in). Nothing goes out until they say they want it to.";
 }
 
 /** One line for a list: enough to see whether the file is worth reading for this person. */

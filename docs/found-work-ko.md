@@ -90,3 +90,24 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 - **카드와 버튼.** `ConnectionOpportunities.tsx`가 `overview.found`를 그리는 부분. 값은 `ScreenFound`에 다 있다.
 - **[관심 있어요] 뒤.** 지금은 답만 저장한다. 그 사람의 Harper를 깨우는 길(기회 반응과 같은 대화 inbox, 11/27 지침)은 잇지 않았다. `respond`가 `interest`인 글은 글에 메일이 있거나 누구나 낼 수 있는 지원 양식이 있는 글이다. Harper가 그 메일로 대신 쓰게 할지, 연락처를 Harper에게 줄지는 Chris 12/22 문서의 결정이 필요하다.
 - **표와 임베딩.** 표 migration(초안: [opportunity-collection-tables-draft-ko.md](opportunity-collection-tables-draft-ko.md)), 수집 뒤 제목 임베딩을 채우는 실행(`data_sc/opportunities/embed.py`, 실제 호출은 하지 않았다).
+
+## 첫 2주 기준 (12/24 회의 반영)
+
+출시 뒤 첫 2주는 Harper의 연락이 상대에게 확실히 닿는 길만 쓴다. 1순위는 글에 적힌 메일이다.
+
+- `FoundWork.address`: 글 자체에 Harper가 쓸 수 있는 메일이 적혀 있으면 참이다(수집 표의 `contact_route = posted_email`).
+- Harper가 묻지 않고 건네받는 목록(더보기, 정기 실행, `list found/`)에서는 메일이 적힌 글이 앞에 온다(`FOUND_NUMBERS.addressFirst`, `addressFirst`). Harper가 낱말로 찾은 검색은 순서를 바꾸지 않는다.
+- 글 밖에서 찾아낸 메일(`found_email`)은 수집 표에는 남지만 Harper가 쓸 수 있는 길로 치지 않는다(`FOUND_NUMBERS.foundAddressCounts = false`). 닿는지 확인된 적이 없어서다. 그런 글은 바깥 링크로 읽는 글로 보인다.
+- 플랫폼에서만 지원하는 글의 설명 문장에 "Harper는 그것이 상대에게 닿았는지 알려 줄 수 없다"를 더했다. 화면의 단추 이름("자세히 보기")은 호진님 화면 쪽에서 정한다.
+- 12/24 수집 파일 기준으로 한국에서 되는 글 671건 중 메일이 적힌 글은 0건이다. 메일이 적힌 글은 검색 수집처(`post_search`)에서 들어온다.
+
+### [관심 있어요] 뒤에 Harper가 글쓴이에게 쓰는 흐름 (아직 만들지 않음)
+
+지금은 `answer_found`가 회원의 답만 적는다(`screens.ts`). 만들 방식은 이미 있는 것을 그대로 쓰는 쪽이다.
+
+1. 글쓴이는 메일 주소 하나로 아는 사람이므로 `guests.ts`의 손님이 된다. 가입시키지 않고, 수신 거부 목록(`onStopList`)과 메일 한 줄기 보관을 그대로 쓴다.
+2. 회원이 관심 있다고 하면 그 회원의 Harper를 한 번 깨워 상황을 알린다: 어느 글인지, 글에 주소가 있는지, 회원이 무엇을 전해도 된다고 했는지. 무엇을 어떻게 쓸지는 Harper가 정한다(12/22 원칙: 코드가 대신 정하지 않는다).
+3. Harper는 사람을 찾을 때와 같은 길(`makeRequest` → `askPeople`)로 글쓴이에게 묻는다. 글쓴이의 답장은 손님의 Harper가 받는다.
+4. 글쓴이가 좋다고 하면 지금의 연결 절차(방, 미팅)를 그대로 탄다. 이때 글쓴이에게 Harper에 일을 직접 맡길 수 있다고 알리는 것이 "첫 창구"가 되는 지점이다.
+
+정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지.

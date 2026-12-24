@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { FakeAdmin } from "@/lib/career/workspace/testSupport";
-import { answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, weighedBefore, type FoundWork } from "./found";
+import { addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork } from "./found";
 import { LocalConnectionStore } from "./localStore";
 import { setPeopleEmbedder } from "./peopleSearch";
 
@@ -129,7 +129,7 @@ const work = (over: Partial<FoundWork> = {}): FoundWork => ({
   id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company",
   summary: "Rate and correct Korean answers of a language model.", pay: { min: 40, max: 70, currency: "USD", period: "hour", text: "$40-70/hr", basis: "stated" },
   place: null, workMode: "remote", countries: ["KR", "US"], worldwide: false, hoursPerWeek: 10, timeSlots: ["weekend", "weekday_evening"], duration: "3 months",
-  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", platform: "Mercor", link: "https://mercor.test/jobs/1",
+  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, platform: "Mercor", link: "https://mercor.test/jobs/1",
   language: "en", must: ["Native Korean"], nice: [], source: "aitrainer", bodyKept: true, roleId: null, ...over,
 });
 
@@ -141,7 +141,7 @@ test("the file states what the post states, and says so where it states nothing"
   assert.match(text, /- Time: about 10 hours a week · weekends, weekday evenings · 3 months\n/);
   assert.match(text, /- Where: remote · open to people in KR, US\n/);
   assert.match(text, /- Posted 2026-12-20 · closes 2027-01-05\n/);
-  assert.match(text, /They apply on Mercor themselves, through the link\. Harper cannot apply or write for them there\./);
+  assert.match(text, /They read it and apply on Mercor themselves, through the link\. Harper cannot apply or write for them there, and cannot tell them whether it reached anyone\./);
   assert.doesNotMatch(text, /T\d\d:\d\d|Z\b/);
   // A range of hours stays the range the board wrote.
   assert.match(renderFound(work({ kind: "part_time", hoursPerWeek: null, hoursText: "10 - 20 hrs a week", timeSlots: [], duration: null })), /- Time: 10 - 20 hrs a week\n/);
@@ -182,4 +182,15 @@ test("their answer to one is kept, and a later answer replaces it", async () => 
   assert.equal(Object.keys(state.answers).length, 3);
   assert.deepEqual(weighedBefore(state, "run-1"), []);
   assert.deepEqual(weighedBefore(state, "run-2").sort(), ["000000010000", "000000030000"]);
+});
+
+test("posts that give an address come first in what Harper is handed, and an address found elsewhere is not a way to write", () => {
+  const a = work({ id: "a", name: "a", respond: "apply_link", address: false });
+  const b = work({ id: "b", name: "b", respond: "interest", address: true });
+  const c = work({ id: "c", name: "c", respond: "interest", address: false });
+  assert.deepEqual(addressFirst([a, b, c], true).map(item => item.name), ["b", "a", "c"]);
+  assert.deepEqual(addressFirst([a, b, c], false).map(item => item.name), ["a", "b", "c"]);       // a search Harper typed keeps its order
+  assert.match(respondLine(b), /address to write to/);
+  assert.match(respondLine(a), /cannot tell them whether it reached anyone/);
+  assert.match(respondLine(c), /application form/);
 });
