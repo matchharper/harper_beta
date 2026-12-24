@@ -101,13 +101,39 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 - 플랫폼에서만 지원하는 글의 설명 문장에 "Harper는 그것이 상대에게 닿았는지 알려 줄 수 없다"를 더했다. 화면의 단추 이름("자세히 보기")은 호진님 화면 쪽에서 정한다.
 - 12/24 수집 파일 기준으로 한국에서 되는 글 671건 중 메일이 적힌 글은 0건이다. 메일이 적힌 글은 검색 수집처(`post_search`)에서 들어온다.
 
-### [관심 있어요] 뒤에 Harper가 글쓴이에게 쓰는 흐름 (아직 만들지 않음)
+### [관심 있어요] 뒤에 Harper가 글쓴이에게 쓰는 흐름 (12/24 구현, 실제 모델로는 돌려 보지 않음)
 
-지금은 `answer_found`가 회원의 답만 적는다(`screens.ts`). 만들 방식은 이미 있는 것을 그대로 쓰는 쪽이다.
+회원이 글에 관심 있다고 누르면, 그 글에 답할 주소가 적혀 있을 때 그 회원의 Harper를 한 번 깨운다. 코드는 상황만 알리고 무엇을 쓸지는 정하지 않는다.
 
-1. 글쓴이는 메일 주소 하나로 아는 사람이므로 `guests.ts`의 손님이 된다. 가입시키지 않고, 수신 거부 목록(`onStopList`)과 메일 한 줄기 보관을 그대로 쓴다.
-2. 회원이 관심 있다고 하면 그 회원의 Harper를 한 번 깨워 상황을 알린다: 어느 글인지, 글에 주소가 있는지, 회원이 무엇을 전해도 된다고 했는지. 무엇을 어떻게 쓸지는 Harper가 정한다(12/22 원칙: 코드가 대신 정하지 않는다).
-3. Harper는 사람을 찾을 때와 같은 길(`makeRequest` → `askPeople`)로 글쓴이에게 묻는다. 글쓴이의 답장은 손님의 Harper가 받는다.
-4. 글쓴이가 좋다고 하면 지금의 연결 절차(방, 미팅)를 그대로 탄다. 이때 글쓴이에게 Harper에 일을 직접 맡길 수 있다고 알리는 것이 "첫 창구"가 되는 지점이다.
+1. `screens.ts`의 `answer_found`가 답을 적은 뒤, 답이 `interested`이면 글의 이름을 돌려준다(`wanted`).
+2. 경로(`api/talent/connections/route.ts`)가 응답을 보낸 뒤 `startWantedRun`을 부른다(`career/harper/foundRuns.ts`).
+3. `startWantedRun`은 글이 아직 열려 있고 글 자체에 주소가 적힌 글(`FoundWork.address`)일 때만 실행을 만든다. 주소는 이때 한 번 `opportunity_contacts`에서 읽는다(`postedAddress`: 글에 적힌 메일 중 지원용이 먼저, 채용 문의용이 다음. 찾아낸 주소와 그 밖의 용도는 읽지 않는다). 목록과 파일에는 주소가 실리지 않는다.
+4. 실행이 받는 것(`describeWanted`): 무엇을 눌렀는지, 글의 한 줄 요약, 글에 적힌 주소, 글쓴이가 회원이 아니고 아직 아무 연락도 받지 않았다는 것, 누른 것이 "원한다"는 뜻일 뿐 무엇을 전해도 되는지는 말하지 않았다는 것.
+5. 사건 종류는 `connection_found`이고 미리 읽는 지침은 `people-request` 하나다. 그 지침이 이미 "메일 주소가 있는 사람에게는 회원이든 아니든 메일로 묻는다"를 다루므로 새 지침 문장을 쓰지 않았다. 글쓴이에게 가는 메일, 수신 거부, 답장 처리는 회원이 아닌 사람에게 쓰는 기존 길(`guests.ts`)을 그대로 탄다.
+6. 같은 회원이 같은 글을 다시 눌러도 실행은 한 번이다(`career-found-wanted:<회원>:<글>`).
+
+확인하지 못한 것:
+
+- 실제 모델이 이 사건을 받고 요청을 만들어 그 주소에 묻는지. 묻기 도구가 "회원이 직접 알려 준 주소"만 받도록 막혀 있는지도 읽지 못했다(`harper/tools/connections.ts`). 막혀 있으면 그 자리를 고쳐야 한다.
+- 운영 DB에는 `opportunity_items`·`opportunity_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다.
 
 정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지.
+
+## 12/28에 합칠 때 볼 것
+
+호진님 브랜치(`career/harper-connections-1223`)에 있던 파일 가운데 이 브랜치가 고친 파일이다. 충돌은 여기서 난다.
+
+| 파일 | 고친 것 |
+| --- | --- |
+| `src/lib/connections/screens.ts` | `answer_found` 동작과, 관심 있다고 한 글의 이름을 돌려주는 `wanted` |
+| `src/app/api/talent/connections/route.ts` | `wanted`를 받아 `startWantedRun` 호출 |
+| `src/lib/career/events/builders.ts` | 사건 종류 `connection_found` |
+| `src/lib/career/skills/preload.ts`, `src/lib/ops/careerLlmMap/redesign.json` | `connection_found`가 미리 읽는 지침 |
+| `src/lib/career/background/periodicInput.ts` | 정기 실행이 `found/`의 글을 후보로 들고 감 |
+| `src/lib/career/harper/categoryRuns.ts`, `src/lib/connections/categories.ts` | 페이지 채우기가 `found/`의 글을 함께 봄 |
+| `src/lib/career/harper/tools/categories.ts`, `tools/opportunities.ts`, `src/lib/llm/toolDescriptions.ts` | `found/` 글을 페이지에 올리는 대상으로 받음 |
+| `src/lib/career/workspace/registry.ts`, `adapters/connections.ts` | `found/` 폴더 등록 |
+| `src/lib/connections/leaving.ts` | 탈퇴할 때 `found/` 상태 삭제 |
+| `.gitignore`, `AGENTS.md`, `docs/evaluation/README.md` | 문서와 설정 |
+
+새 파일은 14개이고 호진님 파일과 겹치지 않는다(`src/lib/connections/found.ts`, `career/harper/foundRuns.ts`, `career/workspace/adapters/found.ts`, `scripts/evaluation/peopleRanking/` 등).

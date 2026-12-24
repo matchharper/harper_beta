@@ -43,6 +43,8 @@ export const SCENARIO_SKILLS: Readonly<Record<string, readonly SkillName[]>> = {
   connection_request: ["people-request"],
   connection_hire: ["hiring", "hiring-people"],
   connection_category: ["categories", "opportunity-search", "recommendation-writing"],
+  // Writing to whoever posted found work is asking a person by their address: the asking side's skill covers it.
+  connection_found: ["people-request"],
   memory_review: ["memory-review", "action-items"],
   return: ["action-items"],
 };

@@ -45,7 +45,7 @@ export const HARPER_EVENT_SCENARIOS = [
   "voice_end", "voice_end_internal", "voice_end_onboard",
   "email_reply", "email_onboarding", "gmail", "delivery_retry",
   "company_contact", "company_reply", "company_intro", "talent_selection", "daily", "closures", "appointment",
-  "introduction_waiting", "first_recommendations", "connection_ask", "connection_request", "connection_hire", "connection_category",
+  "introduction_waiting", "first_recommendations", "connection_ask", "connection_request", "connection_hire", "connection_category", "connection_found",
   "prepared_follow", "checkin", "search_engine", "schedule_once", "schedule_repeat",
   "delegate", "resume_work", "memory_review", "application_draft", "join_company",
 ] as const;
@@ -1175,6 +1175,17 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
   // Whether they hear of it now, later or not at all is this run's judgment for them.
   if (run.trigger === CONNECTION_RUN_TRIGGER) {
     const connection = (payload.connection ?? {}) as Partial<ConnectionRunPayload>;
+    // They said they want a piece of work found outside Harper, and its post gives an address (harper/foundRuns.ts).
+    if (connection.kind === "found_wanted") return { ...makeEvent({
+      kind: "connection",
+      scenario: "connection_found",
+      channel: "background",
+      summary: clean(connection.summary) || "They said they want a piece of found work.",
+      facts: Array.isArray(connection.facts) ? connection.facts.map(fact => String(fact)) : [],
+      refs: Array.isArray(connection.refs) ? connection.refs.map(ref => String(ref)) : [],
+      observedAt: run.created_at,
+      replyExpected: false,
+    }), theirWord: true };
     // Their opportunities page is being filled (harper/categoryRuns.ts); what the run adds shows there.
     if (connection.side === "category") return { ...makeEvent({
       kind: "connection",

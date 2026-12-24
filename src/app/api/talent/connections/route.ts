@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { startCategoryFill } from "@/lib/career/harper/categoryRuns";
+import { startWantedRun } from "@/lib/career/harper/foundRuns";
 import { deliverWakes, personBecameAvailable } from "@/lib/career/harper/connectionWakes";
 import { keepDeskInStep } from "@/lib/connections/hiringDesk";
 import { ConnectionError } from "@/lib/connections/requests";
@@ -28,10 +29,12 @@ export async function POST(req: NextRequest) {
   const session = await screenSession(admin, user.id);
   if (!session) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
-    const { data, wakes, fill, hire, matchingChanged } = await screenAct(session, (await req.json()) as ScreenAction);
+    const { data, wakes, fill, wanted, hire, matchingChanged } = await screenAct(session, (await req.json()) as ScreenAction);
     after(() => deliverWakes(admin, wakes));
     if (hire) after(async () => keepDeskInStep(admin, await connectionStore(admin), hire));
     if (matchingChanged) after(() => personBecameAvailable(admin, user.id));
+    // They said they want a piece of found work: where the post gives an address, their Harper writes there for them.
+    if (wanted?.name) after(() => startWantedRun(admin, { personId: user.id, name: wanted.name }).then(() => undefined));
     // Started before the answer: the page reads itself again and shows that Harper is looking.
     if (fill) await startCategoryFill(admin, { personId: user.id, ...fill });
     return NextResponse.json(data);

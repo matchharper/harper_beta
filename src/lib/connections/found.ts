@@ -164,6 +164,25 @@ function fromRow(row: Row): FoundWork | null {
 }
 
 const table = (admin: TalentAdminClient) => (admin as any).from(FOUND_TABLE);
+
+export const FOUND_CONTACTS_TABLE = "opportunity_contacts";
+
+/**
+ * The address the post itself gives for answering it, or null. Lists and files never carry it: it is read for one
+ * post, once the person said they want it (career/harper/foundRuns.ts). An address the collector found elsewhere is
+ * not read (FOUND_NUMBERS.foundAddressCounts).
+ */
+export async function postedAddress(admin: TalentAdminClient, item: Pick<FoundWork, "id" | "address">): Promise<string | null> {
+  if (!item.address) return null;
+  const { data, error } = await (admin as any).from(FOUND_CONTACTS_TABLE).select("value,purpose")
+    .eq("opportunity_id", item.id).eq("kind", "email").eq("origin", "in_post").in("purpose", ["apply", "recruiting"]).limit(5);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Array<{ value?: unknown; purpose?: unknown }>;
+  // An address given for applying comes before one given for questions about hiring.
+  const best = rows.find(row => row.purpose === "apply") ?? rows[0];
+  const value = typeof best?.value === "string" ? best.value.trim() : "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : null;
+}
 const open = (query: any, now: Date) => query.eq("status", "open").eq("stage", "itemized").in("member_view", [...SHOWN_VIEWS])
   .or(`deadline.is.null,deadline.gte.${now.toISOString()}`);
 

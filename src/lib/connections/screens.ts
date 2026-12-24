@@ -550,7 +550,7 @@ export type StartFill = { name: string | null; why: "asked_for_more" | "made_on_
  * `hire`: a full-time hire the action was on, whose desk hears of it (hiringDesk.ts).
  * `matchingChanged`: requests they might fit now are to be looked at again (personBecameAvailable).
  */
-export async function screenAct(session: Session, input: ScreenAction): Promise<{ data: Record<string, unknown>; wakes: Wake[]; fill?: StartFill; hire?: string; matchingChanged?: true }> {
+export async function screenAct(session: Session, input: ScreenAction): Promise<{ data: Record<string, unknown>; wakes: Wake[]; fill?: StartFill; wanted?: { name: string }; hire?: string; matchingChanged?: true }> {
   const { admin, store, personId } = session;
   const done = (data: Record<string, unknown> = {}, wakes: Wake[] = []) => ({ data, wakes });
   switch (input.action) {
@@ -649,7 +649,8 @@ export async function screenAct(session: Session, input: ScreenAction): Promise<
       const [page, categories] = await Promise.all([categoryPage(store, personId), categoriesOf(store, personId)]);
       if (![...(page.items ?? []), ...categories.flatMap(category => category.items)].some(item => item.ref === ref)) throw new ConnectionError("That is not on your page.");
       await answerFound(store, { personId, name: input.name, answer: input.answer, reason: input.reason });
-      return done();
+      // Wanting it is their word to go on: the caller has their Harper see to it (career/harper/foundRuns.ts).
+      return input.answer === "interested" ? { ...done(), wanted: { name: foundNameOf(input.name) ?? "" } } : done();
     }
     case "make_category": {
       const made = await makeCategory(store, { personId, title: String(input.title ?? ""), text: String(input.text ?? "") });
