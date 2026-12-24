@@ -115,7 +115,7 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 확인하지 못한 것:
 
 - 실제 모델이 이 사건을 받고 요청을 만들어 그 주소에 묻는지. 묻기 도구(`harper/tools/connections.ts`의 `askThem`)는 회원이 아닌 사람의 메일 주소를 그대로 받고, 사람 없이 도는 실행에서만 쓰이므로 이 실행에서 쓸 수 있다는 것까지는 코드로 확인했다.
-- 운영 DB에는 `opportunity_items`·`opportunity_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다.
+- 운영 DB에는 `opportunity_items`·`opportunity_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다. 표를 만드는 파일은 `supabase/migrations/20261224120000_opportunity_items.sql`에 초안으로 있다(수집 코드의 Postgres 시험이 쓰는 정의와 같은 내용, 기존 표는 건드리지 않음). 어디에도 적용하지 않았고, 파일이 있다는 것이 적용하라는 뜻이 아니다. 표 이름은 Shaun이 정하기로 했고 아직 정하지 않았다.
 
 정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지.
 
