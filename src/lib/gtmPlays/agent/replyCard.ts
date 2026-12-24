@@ -3,7 +3,8 @@
  * report, with the whole conversation in it. Slack has no thread inside a thread, so before this one person's mails
  * were scattered between everyone else's, and only their first reply was posted at all. A new mail moves the card to
  * the bottom of the latest report (posted again, the old one deleted), so the newest conversation is always last and
- * unread. Pure: replyCards.server.ts reads the rows and posts.
+ * unread. A card a person has to answer is a message of the channel instead (cardThread), the only one that notifies
+ * (Shaun 12/24). Pure: replyCards.server.ts reads the rows and posts.
  */
 import { applicantListCompany } from "./applicantList";
 import type { ConversationMessage } from "./conversation";
@@ -14,7 +15,7 @@ import { EXPLORE_SOURCE, signalSourceInfo } from "./signals";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** No card for a conversation whose last mail is older than this (a new mailbox's first read brings old mails). */
 export const CARD_FRESH_MS = 3 * DAY_MS;
-/** A card waiting for a person moves to each morning's report this long; after that it stays where it is. */
+/** A card waiting for a person is posted again with each morning's report this long; after that it stays where it is. */
 const CARD_CARRY_MS = 7 * DAY_MS;
 const LINES_MAX = 8;
 const LINE_CHARS = 160;
@@ -37,6 +38,8 @@ export type ReplyCardState = {
   ts?: string;
   /** The report message it is under; null when it was posted on its own. */
   thread?: string | null;
+  /** The latest report when it was posted (cards before 12/24 have `thread` alone). */
+  report?: string | null;
   /** The rows it was made from (replyCards.server.ts): the same stamp, the same card. */
   stamp?: string;
   lastId?: string;
@@ -163,9 +166,21 @@ export function replyCard(args: {
 }
 
 /**
- * What to do with a person's card: `post` (again, at the bottom of the latest report, the old one deleted) when there
- * is a new mail, when a person has to answer from now on, or when one still has to and a new report is up; `update` in
- * place for anything else that changed.
+ * Where a card is posted: under the latest report, or as a message of its own (null) while a person has to answer it.
+ * Slack makes whoever is tagged in a thread a follower of it, so one tagged card under the report made every later card
+ * there notify them too.
+ */
+export function cardThread(card: Pick<ReplyCard, "waitingSince">, latestThread: string | null): string | null {
+  return card.waitingSince ? null : latestThread;
+}
+
+/** The report that was up when the card was posted. */
+export const cardReport = (state: ReplyCardState): string | null => state.report ?? state.thread ?? null;
+
+/**
+ * What to do with a person's card: `post` (again, where cardThread says, the old one deleted) when there is a new mail,
+ * when a person has to answer from now on, or when one still has to and a new report is up; `update` in place for
+ * anything else that changed.
  */
 export function cardAction(args: {
   state: ReplyCardState; card: ReplyCard; stamp: string; latestThread: string | null; now: Date;
@@ -176,7 +191,7 @@ export function cardAction(args: {
   if (card.lastId !== state.lastId) return "post";
   if (card.waitingSince) {
     if (!state.waiting || ms(card.waitingSince) > ms(state.postedAt ?? "")) return "post";
-    if (args.latestThread && state.thread !== args.latestThread && now - ms(card.waitingSince) < CARD_CARRY_MS) return "post";
+    if (args.latestThread && cardReport(state) !== args.latestThread && now - ms(card.waitingSince) < CARD_CARRY_MS) return "post";
   }
   return args.stamp === state.stamp ? "none" : "update";
 }

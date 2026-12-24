@@ -62,7 +62,7 @@ export async function brakeChannelsOnQuality(tick: { settings: AgentSettings; bu
     if (!why || !(await brakeAgentChannel(channel, why))) continue;
     tick.settings.channels[channel] = { ...tick.settings.channels[channel], enabled: false };
     console.warn("[gtm-agent] channel quality brake", channel, why);
-    await agentAlert("channel_brake", why, { key: channel, mentionUserId: tick.settings.handoffSlackUserId });
+    await agentAlert("channel_brake", why, { key: channel });
     tick.bump(`quality_braked_${channel}`);
   }
 }

@@ -1,7 +1,8 @@
 /**
  * #5 alerts (11/18 risk review: problems showed only as a red line on /ops #5, so nobody saw them unless they looked).
  * What is sent where something goes wrong, and how often the same kind is sent again. Pure; alerts.server.ts sends.
- * Nothing about a person (no name, no address) goes into an alert.
+ * Nothing about a person (no name, no address) goes into an alert, and an alert tags no one (Shaun 12/24: only a reply
+ * a person has to answer notifies, agent/replyCard.ts).
  */
 
 import { dayTitle, type SlackBlock } from "./dailyReport";
@@ -73,9 +74,6 @@ const TITLES: Record<AgentAlertKind, string> = {
 /** Cost cap reached before this Korea-time hour: worth a look (a big upload, or a step costing more than it should). */
 export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 
-/** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
-export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop", "source_blocked", "cold_stuck", "seed_slowdown"]);
-
 export type NoticeGroup = "check" | "error" | "report";
 
 const GROUP_LABEL: Record<NoticeGroup, string> = { check: "확인 필요", error: "오류", report: "보고" };
@@ -93,11 +91,6 @@ export function alertNotice(kind: AgentAlertKind, detail: string, at: Date): Age
   return { at: at.toISOString(), group: alertGroup(kind), title: TITLES[kind], detail: detail.replace(/\s+/g, " ").trim().slice(0, 400) };
 }
 
-/** Whom an alert tags, as Slack writes it; "" when the kind tags no one. */
-export function alertMention(kind: AgentAlertKind, userId: string | null | undefined): string {
-  return userId && MENTION_KINDS.has(kind) && /^[UW][A-Z0-9]{2,}$/.test(userId) ? `<@${userId}> ` : "";
-}
-
 /**
  * The day's alerts in one message (Shaun 12/15: "하나의 메세지 (두개 이상이면 쓰레드 답글로)"): the first alert of a Korea-time
  * day is the message, every later one is a comment under it, and the message becomes the list of them.
@@ -109,19 +102,19 @@ const LINE_DETAIL_CHARS = 80;
 const GROUP_LINES_MAX = 10;
 
 /** One alert in full: the day's first message, and every comment. */
-export function noticeText(notice: AgentNotice, mention = ""): string {
-  return `${mention}*[${GROUP_LABEL[notice.group]}]* ${notice.title}${notice.detail ? `\n${notice.detail}` : ""}`;
+export function noticeText(notice: AgentNotice): string {
+  return `*[${GROUP_LABEL[notice.group]}]* ${notice.title}${notice.detail ? `\n${notice.detail}` : ""}`;
 }
 
 /** The day's message: its only alert in full, or the list of them by group, the same alert told once with its times. */
-export function digestMessage(digest: AlertDigest, opsUrl: string, mention = ""): { text: string; blocks: SlackBlock[] } {
+export function digestMessage(digest: AlertDigest, opsUrl: string): { text: string; blocks: SlackBlock[] } {
   const { notices } = digest;
   const title = `[Ashley 알림] ${dayTitle(digest.day)} · ${notices.length}건`;
   const section = (text: string): SlackBlock => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2_900) } });
   const foot = (text: string): SlackBlock => ({ type: "context", elements: [{ type: "mrkdwn", text }] });
   const link = `<${opsUrl}|/ops에서 보기>`;
   if (notices.length === 1) {
-    return { text: `${title} · ${notices[0].title}`, blocks: [section(`*${title}*\n${noticeText(notices[0], mention)}`), foot(link)] };
+    return { text: `${title} · ${notices[0].title}`, blocks: [section(`*${title}*\n${noticeText(notices[0])}`), foot(link)] };
   }
   const time = (at: string) => new Date(Date.parse(at) + 9 * 3_600_000).toISOString().slice(11, 16);
   const groups = (Object.keys(GROUP_LABEL) as NoticeGroup[]).flatMap((group) => {

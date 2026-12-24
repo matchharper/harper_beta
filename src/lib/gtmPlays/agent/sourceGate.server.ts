@@ -65,6 +65,6 @@ export async function alertBlockedSources(tick: { settings: AgentSettings; probl
     const text = sourceBlockedText(source, numbers);
     tick.problems.push(text);
     tick.bump(`source_blocked_${source}`);
-    await agentAlert("source_blocked", text, { key: source, mentionUserId: tick.settings.handoffSlackUserId });
+    await agentAlert("source_blocked", text, { key: source });
   }
 }

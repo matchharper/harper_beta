@@ -224,15 +224,12 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     const told: string[] = [];
     if (settings.enabled) {
       for (const item of stuck) {
-        if (await agentAlert("cold_stuck", item.line, { key: item.mailbox, mentionUserId: settings.handoffSlackUserId })) told.push(item.line);
+        if (await agentAlert("cold_stuck", item.line, { key: item.mailbox })) told.push(item.line);
       }
     }
     if (saved) {
       for (const line of lines) await agentAlert("cold_plan", line, { key: line.split(":")[0] });
-      // The half (two failing checks in a row) tags the person Ops set, as a stop does (alerts.ts MENTION_KINDS).
-      for (const item of slowAlerts) {
-        await agentAlert("seed_slowdown", item.line, { key: item.mailbox, mentionUserId: settings.handoffSlackUserId });
-      }
+      for (const item of slowAlerts) await agentAlert("seed_slowdown", item.line, { key: item.mailbox });
       return [...lines, ...slowAlerts.map((item) => item.line), ...told];
     }
     return told;

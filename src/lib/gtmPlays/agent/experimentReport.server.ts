@@ -8,7 +8,6 @@ import {
 import { kstClock } from "./people";
 import { gtmSignupsCte } from "./signups.server";
 import { postNotice } from "./alerts.server";
-import { GTM_REPORT_MENTION } from "./slack.server";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 
 /**
@@ -64,7 +63,7 @@ export async function readExperimentMails(from: Date, to: Date): Promise<Array<E
 }
 
 /** The message a test's report posts, from the mails as they are now. */
-export async function experimentReportMessage(test: AgentExperiment, mention = GTM_REPORT_MENTION): Promise<{ text: string; blocks: SlackBlock[] }> {
+export async function experimentReportMessage(test: AgentExperiment): Promise<{ text: string; blocks: SlackBlock[] }> {
   const { start, end } = experimentSpan(test);
   if (test.key === SEND_TIME_TEST.key) {
     const mails = await readExperimentMails(new Date(start.getTime() - BEFORE_DAYS * DAY_MS), end);
@@ -87,7 +86,7 @@ export async function experimentReportMessage(test: AgentExperiment, mention = G
     return sendTimeMessage({
       test, before: count(before),
       during: Object.fromEntries(Object.entries(during).map(([region, arms]) => [region, count(arms)])),
-      mention, hours: MATURE_HOURS,
+      hours: MATURE_HOURS,
     });
   }
   const mails = await readExperimentMails(start, end);
@@ -95,7 +94,7 @@ export async function experimentReportMessage(test: AgentExperiment, mention = G
   for (const arm of test.arms) {
     numbers[arm.arm] = numbersOf(mails.filter((mail) => mail.ab[test.key] === arm.arm), MATURE_HOURS);
   }
-  return armTestMessage({ test, numbers, mention, hours: MATURE_HOURS });
+  return armTestMessage({ test, numbers, hours: MATURE_HOURS });
 }
 
 /** Whether a test's report was posted already. */

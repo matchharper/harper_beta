@@ -111,7 +111,7 @@ export async function mailboxHealthStats(
  * The gate, once a send tick (agent/healthGate.ts): each mailbox that sends new mail and shows a sign is stopped with
  * why; then each domain with half or more of its mailboxes stopped stops the rest. Returns the mailboxes stopped now.
  */
-export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" | "handoffSlackUserId">): Promise<{
+export async function checkSenderHealth(settings: Pick<AgentSettings, "senders">): Promise<{
   braked: string[]; lines: string[];
 }> {
   const listed = settings.senders ?? [];
@@ -137,7 +137,7 @@ export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" 
     braked.push(sender.email);
     lines.push(why);
     console.warn("[gtm-agent] health brake", sender.email, why);
-    await agentAlert("sender_brake", why, { key: sender.email, mentionUserId: settings.handoffSlackUserId });
+    await agentAlert("sender_brake", why, { key: sender.email });
   }
   // The domains: the brakes as they stand now (a mailbox stopped above, or earlier and not turned on again).
   const after = await readSenderBrakes();
@@ -157,7 +157,7 @@ export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" 
     braked.push(...stopped);
     lines.push(stop.reason);
     console.warn("[gtm-agent] domain stop", domain, stopped.join(", "));
-    await agentAlert("domain_stop", `${stop.reason} (${stopped.join(", ")})`, { key: domain, mentionUserId: settings.handoffSlackUserId });
+    await agentAlert("domain_stop", `${stop.reason} (${stopped.join(", ")})`, { key: domain });
   }
   return { braked, lines };
 }

@@ -1782,7 +1782,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
       if (!why || !(await brakeAgentChannel(channel, why))) continue;
       tick.settings.channels[channel] = { ...tick.settings.channels[channel], enabled: false };
       console.warn("[gtm-agent] channel brake", channel, why);
-      await agentAlert("channel_brake", why, { key: channel, mentionUserId: tick.settings.handoffSlackUserId });
+      await agentAlert("channel_brake", why, { key: channel });
       tick.bump(`braked_${channel}`);
     }
     // 채널 품질 점검 (I, Shaun 12/14, agent/channelQuality.ts): the same turning-off, on how its first mails were answered.
@@ -1802,7 +1802,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
   if (!reason) return false;
   await brakeAgent(reason);
   console.warn("[gtm-agent] brake", reason);
-  await agentAlert("brake", reason, { mentionUserId: tick.settings.handoffSlackUserId });
+  await agentAlert("brake", reason);
   tick.problems.push(reason);
   tick.bump("braked");
   return true;
@@ -1825,7 +1825,7 @@ async function brakeSenders(tick: Tick): Promise<void> {
       console.warn("[gtm-agent] sender brake", sender.email, why);
       const others = tick.settings.senders.some(sendsNew)
         ? "다른 메일함은 계속 보내요" : "켜진 다른 메일함이 없어 새 메일은 보내지 않아요";
-      await agentAlert("sender_brake", `${why} · ${others}`, { key: sender.email, mentionUserId: tick.settings.handoffSlackUserId });
+      await agentAlert("sender_brake", `${why} · ${others}`, { key: sender.email });
       tick.bump("braked_sender");
     }
   } catch (error) {
