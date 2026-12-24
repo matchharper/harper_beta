@@ -5,9 +5,11 @@ import {
   SEND_CALL_TIMEOUT_MS, SEND_UNTIL_MS, STEP_MAX_ATTEMPTS, TICK_LIMIT_MS, bodyWithPostings, draftExpired, draftedAt,
   mayStartPerson, maySendNow, retryDelayMs, runErrorAfterTick, searchDeadline, searchStep, searchesLeft, sendCallTimeoutMs,
   sendErrorAfterTick, sendQueueFull, stillOpenPostings, SEND_ERROR_PREFIX,
-  personStep, BRAKE_COMPLAINTS, BRAKE_MIN_SENT, FOLLOWUP_MAX_LATE_DAYS, SEND_LEASE_MS, brakeReason, followupTooLate, waitLabel,
+  personStep, BRAKE_COMPLAINTS, BRAKE_MIN_SENT, FOLLOWUP_MAX_LATE_DAYS, brakeReason, followupTooLate, waitLabel,
+  COMPANY_END_MS, COMPANY_UNTIL_MS, companyPassTick, endsWithin, mapAtOnce, mayStartCompanyMail, sendLeaseMs,
   workSideBySide, type SideBySideStep,
 } from "./tickRules";
+import { askFollowupTick } from "./askFollowup";
 import type { AgentPosting } from "./types";
 
 const S = 1_000;
@@ -148,9 +150,52 @@ test("the brake: 2 spam complaints, or 3% hard bounces of 50+ mails, turn the ag
     /^메일함 a@talentharper\.com: 최근 7일 반송이 2\/60통\(3\.3%\)이라 이 메일함을 껐어요/);
 });
 
-test("the send lease ends before the route's limit, so a killed tick frees it", () => {
-  assert.ok(SEND_LEASE_MS < TICK_LIMIT_MS);
-  assert.ok(SEND_LEASE_MS > SEND_UNTIL_MS);
+test("the send lease ends when its call must be dead, however late it was taken: the next tick can send", () => {
+  const started = Date.parse("2026-12-24T00:30:00Z");
+  for (const late of [5_000, 120_000, 200_000]) {
+    const taken = started + late;
+    assert.equal(taken + sendLeaseMs(started, taken), started + TICK_LIMIT_MS);
+  }
+  assert.ok(sendLeaseMs(started, started + 400_000) > 0, "never a lease without an end ahead");
+});
+
+test("the company mails: no posting is started after COMPANY_UNTIL_MS, and the step is left before the route's limit", () => {
+  assert.ok(mayStartCompanyMail(0, COMPANY_UNTIL_MS - 1));
+  assert.equal(mayStartCompanyMail(0, COMPANY_UNTIL_MS), false);
+  assert.ok(COMPANY_UNTIL_MS < SEND_UNTIL_MS && COMPANY_END_MS < TICK_LIMIT_MS);
+});
+
+test("the company pass runs twice an hour, never in Ashley's tick for the same asks", () => {
+  const minutes = Array.from({ length: 12 }, (_, index) => index * 5);
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 24, 1, minute, 20));
+  assert.deepEqual(minutes.filter((minute) => companyPassTick(at(minute))), [15, 45]);
+  assert.deepEqual(minutes.filter((minute) => askFollowupTick(at(minute))), [0, 30]);
+});
+
+test("endsWithin: the value in time, null once the time is up, an error in time thrown", async () => {
+  assert.deepEqual(await endsWithin(Promise.resolve(3), 1_000), { value: 3 });
+  assert.equal(await endsWithin(new Promise(() => undefined), 5), null);
+  await assert.rejects(endsWithin(Promise.reject(new Error("no")), 1_000), /no/);
+  let fail: (error: Error) => void = () => undefined;
+  assert.equal(await endsWithin(new Promise((_, reject) => { fail = reject; }), 5), null);
+  fail(new Error("later")); // dropped, not an unhandled rejection
+  await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+test("mapAtOnce: results in order, at most N at a time, the first error thrown", async () => {
+  let running = 0;
+  let most = 0;
+  const out = await mapAtOnce([5, 1, 3, 2, 4], 3, async (ms) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    running -= 1;
+    return ms * 10;
+  });
+  assert.deepEqual(out, [50, 10, 30, 20, 40]);
+  assert.equal(most, 3);
+  assert.deepEqual(await mapAtOnce([], 3, async () => 1), []);
+  await assert.rejects(mapAtOnce([1, 2], 2, async (n) => { if (n === 2) throw new Error("two"); return n; }), /two/);
 });
 
 test("the run's error: kept while ticks have problems, cleared by a tick without", () => {

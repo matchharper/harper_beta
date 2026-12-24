@@ -13,6 +13,7 @@ import { postingKey, type CompanyMailFacts, type CompanyNudgeIo } from "./compan
 import { interestSignals } from "./conversation.server";
 import { isBlockedCompany } from "./exclusion.server";
 import type { SendZone } from "./sendZones";
+import { mapAtOnce } from "./tickRules";
 import type { AgentEvent } from "./types";
 
 /**
@@ -34,6 +35,12 @@ export type AskFollowupDeps = {
   /** Ops' blocked domains (settings.signals.blockedDomains). */
   blockedDomains: readonly string[];
 };
+
+/**
+ * Threads read at once (each its posting and the blocked list; the GTM pool has 3 connections). One at a time, the 52
+ * threads of 12/24 took minutes on every pass and ran the send tick into the route's limit.
+ */
+const THREADS_AT_ONCE = 3;
 
 /** A thread's nudge id: derived from the thread, so a thread gets one nudge ever (a second insert conflicts). */
 export const nudgeMailId = (threadRootId: string) => derivedUuidV4(`gtm-company-nudge:${threadRootId.trim().toLowerCase()}`);
@@ -104,12 +111,11 @@ export async function readAskFollowupInput(now: Date, deps: AskFollowupDeps): Pr
     suppressedSet(addresses),
   ]);
 
-  const threads: AskThread[] = [];
-  for (const [rootId, mails] of byRoot) {
+  const read = await mapAtOnce([...byRoot], THREADS_AT_ONCE, async ([rootId, mails]): Promise<AskThread | null> => {
     const earlier = mails.filter((mail) => mail.company_mail?.variant !== "nudge" && (mail.status === "sent" || mail.status === "sending"));
     const root = earlier.find((mail) => mail.id === rootId) ?? earlier[0];
     const last = earlier[earlier.length - 1];
-    if (!root || !last) continue;
+    if (!root || !last) return null;
     const nudgeRow = mails.find((mail) => mail.company_mail?.variant === "nudge") ?? null;
     const threadIds = new Set(mails.map((mail) => mail.id));
     const toEmail = last.to_email;
@@ -121,7 +127,7 @@ export async function readAskFollowupInput(now: Date, deps: AskFollowupDeps): Pr
     for (const mail of earlier) {
       for (const personId of carriedBy(mail.company_mail)) if (!asks.has(personId)) asks.set(personId, { askedAt: iso(mail.created_at) });
     }
-    if (!asks.size) continue;
+    if (!asks.size) return null;
     const companyName = (root.company_name ?? "").trim();
     const blocked = await isBlockedCompany({ names: [companyName], email: toEmail }, deps.blockedDomains).catch(() => false);
     const postingUrl = (root.posting_url ?? "").trim();
@@ -163,8 +169,9 @@ export async function readAskFollowupInput(now: Date, deps: AskFollowupDeps): Pr
     if (thread.reachable && !thread.company.stopped && (nudgeMayGo || closeMayBeDue)) {
       thread.postingOpen = await deps.postingOpen(postingUrl, thread.asks[0].personId).catch(() => null);
     }
-    threads.push(thread);
-  }
+    return thread;
+  });
+  const threads = read.filter((thread): thread is AskThread => thread !== null);
   return { threads, candidates: await readCandidates([...new Set(threads.flatMap((thread) => thread.asks.map((ask) => ask.personId)))]) };
 }
 
