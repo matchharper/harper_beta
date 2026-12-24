@@ -87,9 +87,9 @@ test("posts people wrote: one per writer, the companies' own people are not held
   assert.match(text, /Posted by: not stated \(a search firm, for a client\)/);
   assert.match(text, /Posted by: not stated \(someone who runs the company\)/);
   assert.doesNotMatch(text, /founder-a|firm-a|linkedin\.com\/in/);
-  // Nothing else to show: search firms fill the places.
+  // Nothing else to show: search firms still do not fill the places.
   const only = world([1, 2, 3, 4].map(n => wrote(n, `firm-${n}`, "search_firm")));
-  assert.equal((await foundFor(only.admin, newStore(), { personId: ME, limit: 4 })).items.length, 4);
+  assert.equal((await foundFor(only.admin, newStore(), { personId: ME, limit: 4 })).items.length, 1);
   // Who wrote it could not be told: the source keeps to its share, but each writer counts for themselves.
   const unknown = world([...[1, 2, 3].map(n => wrote(n, `person-${n}`, null)), row(4), row(5, { source: "himalayas" })]);
   assert.deepEqual((await foundFor(unknown.admin, newStore(), { personId: ME, limit: 4 })).items.map(item => item.title), ["Work 1", "Work 2", "Work 4", "Work 5"]);

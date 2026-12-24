@@ -41,11 +41,13 @@ export const FOUND_NUMBERS = {
   sourceShare: 0.25,
   /**
    * A search over what people wrote is not one board: posts by the companies' own people that Harper can write to are
-   * not held to the share above, and search firms and accounts that pass postings on are held to it together, whatever
-   * source they came by. Of the posts with an address gathered from LinkedIn on 2026-12-24, 729 of 841 were by search
+   * not held to the share above, and search firms and accounts that pass postings on count together (`forOthersShare`),
+   * whatever source they came by. Of the posts with an address gathered from LinkedIn on 2026-12-24, 729 of 841 were by search
    * firms and 82 by the companies' own people. Off: every source is held to its share, as until then.
    */
   ownPeopleFree: true as boolean,
+  /** Posts by search firms and by accounts that pass postings on, together: never more than this share of what is handed over at once, even when nothing else is left to show (Shaun 2026-12-24: collect them, show fewer). */
+  forOthersShare: 0.25,
   /**
    * The first two weeks after launch use only ways that surely reach the other side, an address in the post first
    * (meeting of 2026-12-24). So in what Harper is handed without asking, posts that give an address come before the
@@ -444,20 +446,24 @@ function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly
   return items.filter(item => !item.poster || !kept.has(posterKey(item.poster)));
 }
 
+const FOR_OTHERS = "for others";
+
 /**
  * At most perPoster from one poster, in the order given; a post that names no company counts for the profile it was
  * written from, and one without either for its source. With `bySource`, one source also takes at most its share of the
  * places while others have something to show: what it would have taken beyond that is held back, and comes in only when
- * the others run out. The order stays the one given.
+ * the others run out. Posts written for others (search firms, relays) stop at their own share and do not come back in.
+ * The order stays the one given.
  */
 export function spread(items: FoundWork[], limit: number, bySource = false): FoundWork[] {
   const posters = new Map<string, number>(), sources = new Map<string, number>();
   const shown: Array<{ item: FoundWork; at: number }> = [], held: Array<{ item: FoundWork; at: number }> = [];
   const perSource = bySource ? Math.max(FOUND_NUMBERS.perSource, Math.ceil(limit * FOUND_NUMBERS.sourceShare)) : Infinity;
+  const forOthers = bySource ? Math.max(1, Math.ceil(limit * FOUND_NUMBERS.forOthersShare)) : Infinity;
   const posterOf = (item: FoundWork) => (item.poster ? posterKey(item.poster) : item.writtenFrom ? `from:${item.writtenFrom}` : `source:${item.source}`);
   const shareOf = (item: FoundWork) => {
     if (!FOUND_NUMBERS.ownPeopleFree || !item.posterRole) return item.source;
-    if (item.posterRole === "search_firm" || item.posterRole === "relay") return "for others";
+    if (item.posterRole === "search_firm" || item.posterRole === "relay") return FOR_OTHERS;
     return item.address ? null : item.source;
   };
   const take = (entry: { item: FoundWork; at: number }) => {
@@ -471,7 +477,8 @@ export function spread(items: FoundWork[], limit: number, bySource = false): Fou
   for (const [at, item] of items.entries()) {
     if (shown.length >= limit) break;
     const share = shareOf(item);
-    if (share && (sources.get(share) ?? 0) >= perSource) held.push({ item, at });
+    const full = share === FOR_OTHERS ? forOthers : perSource;
+    if (share && (sources.get(share) ?? 0) >= full) { if (share !== FOR_OTHERS) held.push({ item, at }); }
     else take({ item, at });
   }
   for (const entry of held) {
