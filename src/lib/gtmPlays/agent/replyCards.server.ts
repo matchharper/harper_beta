@@ -4,7 +4,7 @@ import { gtmRead, gtmWrite } from "../db.server";
 import { GTM_HARPER_ORIGIN } from "../shared";
 import { ASHLEY_SLACK_TITLE } from "./ashleyMail";
 import { readConversationMessages } from "./conversationViews.server";
-import { CARD_FRESH_MS, cardAction, replyCard, type ReplyCardLine, type ReplyCardNote, type ReplyCardPerson, type ReplyCardState } from "./replyCard";
+import { CARD_FRESH_MS, cardAction, cardReport, cardThread, replyCard, type ReplyCardLine, type ReplyCardNote, type ReplyCardPerson, type ReplyCardState } from "./replyCard";
 import { deleteFromGtmTalent, latestDailyReportTs, postToGtmTalent, updateInGtmTalent } from "./slack.server";
 import { readAgentSettings } from "./store.server";
 
@@ -24,7 +24,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * A line of Ashley's (AshleyIO.slack). About a person: on their card, which the same tick brings up to date; a mail to
  * them is in the card's conversation already. About no one person, or when the card cannot keep it: a comment under the
- * daily report. Never throws (the mail work is done).
+ * daily report, or a message of the channel when a person has to answer (replyCard.ts cardThread). Never throws (the
+ * mail work is done).
  */
 export async function addReplyCardLine(text: string, personId: string | null, line?: ReplyCardLine): Promise<void> {
   if (personId && line?.kind === "sent") return;
@@ -55,7 +56,8 @@ export async function addReplyCardLine(text: string, personId: string | null, li
       });
       if (kept.length) return;
     }
-    const posted = await postToGtmTalent(text, undefined, { threadTs: await latestDailyReportTs().catch(() => null) });
+    const threadTs = line?.kind === "handoff" ? null : await latestDailyReportTs().catch(() => null);
+    const posted = await postToGtmTalent(text, undefined, { threadTs });
     if (!posted.ok) console.warn("[gtm-agent] Ashley line not posted to Slack", personId, posted.error);
   } catch (error) {
     console.warn("[gtm-agent] Ashley line not posted to Slack", personId, errorText(error));
@@ -135,7 +137,7 @@ export async function syncReplyCards({ budgetMs }: { budgetMs: number }): Promis
 /** One person's card; throws when Slack or the database did not take it. */
 async function syncCard(person: Candidate, latestThread: string | null, mentionUserId: string | null): Promise<"posted" | "updated" | null> {
   const { state, stamp } = person;
-  const moved = Boolean(state.waiting) && state.thread !== latestThread;
+  const moved = Boolean(state.waiting) && cardReport(state) !== latestThread;
   if (state.ts && state.stamp === stamp && !moved) return null;
   const messages = await gtmRead((sql) => readConversationMessages(sql, { personId: person.id, email: null }));
   const card = replyCard({ person, messages, notes: state.notes ?? [], mentionUserId, origin: GTM_HARPER_ORIGIN });
@@ -150,10 +152,11 @@ async function syncCard(person: Candidate, latestThread: string | null, mentionU
     await saveState(person.id, state.ts, look);
     return "updated";
   }
-  const sent = await postToGtmTalent(card.text, card.blocks, { threadTs: latestThread });
+  const thread = cardThread(card, latestThread);
+  const sent = await postToGtmTalent(card.text, card.blocks, { threadTs: thread });
   if (!sent.ok || !sent.ts) throw new Error(sent.ok ? "Slack gave no ts" : sent.error);
   // The new card is up before the old one goes, so a failure in between leaves two, never none.
-  const saved = await saveState(person.id, state.ts, { ...look, ts: sent.ts, thread: latestThread, postedAt: now.toISOString() })
+  const saved = await saveState(person.id, state.ts, { ...look, ts: sent.ts, thread, report: latestThread, postedAt: now.toISOString() })
     .catch(async (error) => {
       await deleteFromGtmTalent(sent.ts as string);
       throw error;

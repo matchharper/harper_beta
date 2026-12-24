@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ALERT_EVERY_MS, alertMention, alertNotice, digestMessage, type AgentNotice } from "./alerts";
+import { ALERT_EVERY_MS, alertNotice, digestMessage, noticeText, type AgentAlertKind, type AgentNotice } from "./alerts";
 
 const OPS = "https://matchharper.com/ops/gtm-plays";
 const at = (time: string) => new Date(`2026-12-15T${time}:00+09:00`);
@@ -35,9 +35,10 @@ test("from the second on, the message lists them by group, the newest first, a r
   assert.deepEqual(sections[2].slice(1), ["• 10:42 첫 메일 문구 A/B 결과"]);
 });
 
-test("only a kind that turned something off tags a person, and only a Slack user id", () => {
-  assert.equal(alertMention("brake", "U0C8E9KPMSA"), "<@U0C8E9KPMSA> ");
-  assert.equal(alertMention("tick_error", "U0C8E9KPMSA"), "");
-  assert.equal(alertMention("brake", "!channel"), "");
-  assert.equal(alertMention("brake", null), "");
+test("no alert tags anyone, a stop included (Shaun 12/24: only a reply a person has to answer notifies)", () => {
+  for (const kind of Object.keys(ALERT_EVERY_MS) as AgentAlertKind[]) {
+    const notice = alertNotice(kind, "이유", at("09:00"));
+    assert.doesNotMatch(noticeText(notice), /<[@!]/);
+    assert.doesNotMatch(JSON.stringify(digestMessage({ day: "2026-12-24", ts: null, notices: [notice] }, OPS)), /<[@!]/);
+  }
 });
