@@ -10,7 +10,8 @@
  * Nothing starts for a post without either: they read it and apply where it was posted.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
-import { addressFor, foundByName, foundIndexLine, foundPath, type FoundWork } from "@/lib/connections/found";
+import { addressFor, foundByName, foundIndexLine, foundPath, noteWanted, type FoundWork } from "@/lib/connections/found";
+import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionRunPayload } from "@/lib/connections/types";
 import { startConnectionRun } from "./connectionWakes";
 
@@ -48,5 +49,14 @@ export async function startWantedRun(admin: TalentAdminClient, args: { personId:
   if (!item) return false;
   const found = await addressFor(admin, item);
   if (!found) return false;
-  return (held[OVERRIDE] ?? start)(admin, { personId: args.personId, payload: describeWanted(item, found.address, found.from), dedupeKey: `career-found-wanted:${args.personId}:${item.name}` });
+  const started = await (held[OVERRIDE] ?? start)(admin, { personId: args.personId, payload: describeWanted(item, found.address, found.from), dedupeKey: `career-found-wanted:${args.personId}:${item.name}` });
+  if (started) {
+    // For the counts (found.ts foundFunnel). A run that started is not undone because its count could not be kept.
+    try {
+      await noteWanted(await connectionStore(admin), { personId: args.personId, name: item.name, from: found.from });
+    } catch (error) {
+      console.warn("[connections] a started run for found work was not counted", error instanceof Error ? error.message : String(error));
+    }
+  }
+  return started;
 }

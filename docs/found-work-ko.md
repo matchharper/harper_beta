@@ -167,3 +167,20 @@ Shaun이 12/24에 이름을 정해 달라고 해서("너가 보기에 적절한�
 왜 바꿨나: 운영 DB에는 예전 커리어 피드의 `opportunity_…` 표가 이미 여섯 개 있다(`opportunity_discovery_run`, `opportunity_ingestion_run`, `opportunity_scheduler_checks`, `opportunity_scheduler_state`, `opportunity_source_document`, `opportunity_source_registry`). 작업 이름 `opportunity_source_state`가 그 사이에 끼면 같은 시스템으로 읽히고, 예전 피드 표를 접두어로 정리할 때 함께 지워질 수 있다. `opportunity_id`라는 칸 이름도 이 저장소에서 이미 예전 추천의 id를 뜻한다. 12/24 기준 운영 DB에 `found`로 시작하는 표는 없고, 이 표를 읽는 코드의 이름(`found.ts`, `FoundWork`, `found/`)과 같다.
 
 견준 다른 이름: 그대로 두기(위의 헷갈림이 남는다), `harper_found_…`(호진님의 `harper_files`·`harper_ledger`와 줄이 맞지만 그 표들은 Harper가 쓰는 표이고 이 표는 수집기가 쓴다), `collected_posts`(뜻은 정확하나 읽는 코드와 낱말이 달라진다).
+
+## 수치: 모은 글이 답장까지 가는 길 (12월 24일)
+
+Shaun 12/24: 전체 글, 실제로 닿는 글, 연결되는 것을 종합해서 보고 출시 뒤에도 추적한다. 어디에 보여 줄지(옵스 페이지 등)는 보류.
+
+| 단계 | 어디서 세나 | 명령 |
+| --- | --- | --- |
+| 모은 글 → 되풀이를 뺀 글 → 보여 줄 수 있는 글 → 닿는 길별(글에 적힌 메일, 찾아낸 메일, 지원 창구, 링크만, 숨김), 나라별 | 수집 표 (data_sc) | `python -m data_sc.opportunities.run scorecard --funnel --json` (`--append <파일>`로 날마다 한 줄씩 쌓는다) |
+| Harper가 글을 따져 본 회원 수와 글 수, 회원의 답(관심·지원함·넘김), 연락을 시작한 수(글에 적힌 주소 / 찾아낸 주소) | 회원별 `people/<id>/found.json` (`foundFunnel`) | `npx tsx --tsconfig scripts/tsconfig.json scripts/found/funnel.ts` |
+| 메일이 나간 수, 답장 수, 연결된 수 | 호진님의 기록(ledger의 asked·answered·connected) | 아직 잇지 않았다. [관심 있어요] 실행을 실제 모델로 돌려 본 뒤(무엇이 기록되는지 본 뒤) 잇는다 |
+
+숫자만 낸다. 누구인지는 나가지 않는다. 연락을 시작한 수는 `startWantedRun`이 실행을 만든 뒤 `noteWanted`로 적는다.
+
+## 댓글·DM으로만 닿는 글 (12월 24일)
+
+Threads·링크드인 글처럼 주소가 없는 글은 수집 쪽에서 숨기지 않고 링크 글로 보낸다(12/24 회의: Harper가 대신 지원할 수 없는 글은 "자세히 보기"). 이런 글은 `FoundWork.replyThere`가 참이고, Harper는 "링크로 그 글에 가서 쓴 사람에게 직접 답한다. Harper는 거기서 대신 쓸 수 없다"고 읽는다(`respondLine`).
+

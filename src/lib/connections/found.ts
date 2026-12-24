@@ -90,6 +90,8 @@ export type FoundWork = {
   address: boolean;
   /** Which of the two. Only an address in the post is certain to reach whoever posted it. */
   addressFrom: "post" | "elsewhere" | null;
+  /** A post on a social network or a community that gives no address: it is answered where it was written (a reply or a message). */
+  replyThere: boolean;
   /** The board it has to be applied on, when there is one. */
   platform: string | null;
   link: string;
@@ -161,6 +163,7 @@ function fromRow(row: Row): FoundWork | null {
     postedAt: text(row.posted_at),
     respond, address: respond === "interest" && (route === "posted_email" || route === "found_email"),
     addressFrom: respond !== "interest" ? null : route === "posted_email" ? "post" : route === "found_email" ? "elsewhere" : null,
+    replyThere: respond === "apply_link" && route === "comment_dm",
     platform: text(row.platform), link,
     language: text(row.language), must: strings(requirements.must), nice: strings(requirements.nice),
     source: text(row.source) ?? "", bodyKept: extra.body_kept !== false, roleId: text(row.role_id),
@@ -436,6 +439,8 @@ const dayWith = (day: DayText) => (value: string | null) => (value && !Number.is
 
 /** How the person answers it, in words Harper can act on. */
 export function respondLine(item: FoundWork): string {
+  if (item.respond === "apply_link" && item.replyThere)
+    return "They open the post through the link and answer whoever wrote it there themselves (a reply or a message). Harper cannot write there for them, and cannot tell them whether it reached anyone.";
   if (item.respond === "apply_link")
     return item.platform
       ? `They read it and apply on ${item.platform} themselves, through the link. Harper cannot apply or write for them there, and cannot tell them whether it reached anyone.`
@@ -496,6 +501,8 @@ export type FoundState = {
   answers: Record<string, { answer: FoundAnswer; at: string; reason?: string }>;
   /** Found work a default run started from, by name, with the run that last did: the next default run starts from others. */
   weighed: Record<string, { run: string; at: string }>;
+  /** Posts for which a run that may write to whoever posted them was started, and which kind of address it had. Absent until there is one. */
+  wanted?: Record<string, { at: string; from: "post" | "elsewhere" }>;
 };
 /** How many of the weighed are remembered, newest kept: enough for a year of weekly runs. */
 const WEIGHED_KEPT = 300;
@@ -503,7 +510,8 @@ const record = (value: unknown): Record<string, any> => (value && typeof value =
 const parseState = (body: string | undefined): FoundState => {
   try {
     const parsed = record(body ? JSON.parse(body) : {});
-    return { answers: record(parsed.answers), weighed: record(parsed.weighed) };
+    const wanted = record(parsed.wanted);
+    return { answers: record(parsed.answers), weighed: record(parsed.weighed), ...(Object.keys(wanted).length ? { wanted } : {}) };
   } catch {
     return { answers: {}, weighed: {} };
   }
@@ -635,6 +643,44 @@ export async function noteWeighed(store: ConnectionStore, args: { personId: stri
     const kept = Object.entries(state.weighed).sort(([, a], [, b]) => String(b.at).localeCompare(String(a.at))).slice(0, WEIGHED_KEPT);
     state.weighed = Object.fromEntries(kept);
   });
+}
+
+/** A run that may write to whoever posted this was started for them. Kept for the counts below; it starts nothing itself. */
+export async function noteWanted(store: ConnectionStore, args: { personId: string; name: string; from: "post" | "elsewhere"; at?: Date }): Promise<void> {
+  const name = foundNameOf(args.name);
+  if (!name) return;
+  await changeState(store, args.personId, state => {
+    (state.wanted ??= {})[name] = { at: (args.at ?? new Date()).toISOString(), from: args.from };
+  });
+}
+
+/**
+ * The member half of the counts from collected post to answer (the collector half: data_sc `scorecard --funnel`).
+ * Counted over everyone's found.json, in the last `days` days and in all: people Harper weighed found work for, what
+ * they answered, and for how many posts a run that may write to the poster was started, by the kind of address.
+ * Numbers only; nobody is named. Whether a mail went out and was answered is on the ledger (asked / answered) and is
+ * not joined here yet.
+ */
+export async function foundFunnel(store: ConnectionStore, now: Date = new Date(), days = 7) {
+  const since = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const zero = () => ({ people_weighed_for: 0, posts_weighed: 0, interested: 0, applied: 0, dismissed: 0, people_answered: 0, wanted_post_address: 0, wanted_found_address: 0 });
+  const recent = zero(), all = zero();
+  for (const file of await store.listFiles("people/")) {
+    if (!file.path.endsWith("/found.json")) continue;
+    const state = parseState(file.body);
+    for (const [bucket, from] of [[all, ""], [recent, since]] as const) {
+      const weighed = Object.values(state.weighed).filter(entry => String(entry?.at ?? "") >= from);
+      const answers = Object.values(state.answers).filter(entry => String(entry?.at ?? "") >= from);
+      const wanted = Object.values(state.wanted ?? {}).filter(entry => String(entry?.at ?? "") >= from);
+      bucket.people_weighed_for += weighed.length > 0 ? 1 : 0;
+      bucket.posts_weighed += weighed.length;
+      bucket.people_answered += answers.length > 0 ? 1 : 0;
+      for (const entry of answers) if (entry.answer in bucket) bucket[entry.answer] += 1;
+      bucket.wanted_post_address += wanted.filter(entry => entry.from === "post").length;
+      bucket.wanted_found_address += wanted.filter(entry => entry.from === "elsewhere").length;
+    }
+  }
+  return { as_of: now.toISOString(), days, recent, all };
 }
 
 /** Names an earlier default run started from. What `runId` itself took is left out, so the run reads the same list when it is built again. */

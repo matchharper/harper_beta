@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { FakeAdmin } from "@/lib/career/workspace/testSupport";
 import {
-  addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork, noteShortSearch, shortSearchRequests, shortSearchWords,
+  addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork, noteShortSearch, shortSearchRequests, shortSearchWords, noteWanted, foundFunnel,
 } from "./found";
 import { LocalConnectionStore } from "./localStore";
 import { setPeopleEmbedder } from "./peopleSearch";
@@ -131,7 +131,7 @@ const work = (over: Partial<FoundWork> = {}): FoundWork => ({
   id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company",
   summary: "Rate and correct Korean answers of a language model.", pay: { min: 40, max: 70, currency: "USD", period: "hour", text: "$40-70/hr", basis: "stated" },
   place: null, workMode: "remote", countries: ["KR", "US"], worldwide: false, hoursPerWeek: 10, timeSlots: ["weekend", "weekday_evening"], duration: "3 months",
-  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, addressFrom: null, platform: "Mercor", link: "https://mercor.test/jobs/1",
+  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, addressFrom: null, replyThere: false, platform: "Mercor", link: "https://mercor.test/jobs/1",
   language: "en", must: ["Native Korean"], nice: [], source: "aitrainer", bodyKept: true, roleId: null, ...over,
 });
 
@@ -194,6 +194,7 @@ test("posts that give an address come first in what Harper is handed, then ones 
   assert.deepEqual(addressFirst([a, d, b, c], true).map(item => item.name), ["b", "d", "a", "c"]);
   assert.deepEqual(addressFirst([a, b, c], false).map(item => item.name), ["a", "b", "c"]);       // a search Harper typed keeps its order
   assert.match(respondLine(d), /found elsewhere.*less certain/);
+  assert.match(respondLine(work({ respond: "apply_link", replyThere: true, platform: null })), /answer whoever wrote it there themselves/);
   assert.match(respondLine(b), /address to write to/);
   assert.match(respondLine(a), /cannot tell them whether it reached anyone/);
   assert.match(respondLine(c), /application form/);
@@ -219,4 +220,19 @@ test("a search that found too little is counted by its words, and only words sev
   await noteShortSearch(store, { personId: ME, words: ["주말 강의"], country: "KR", got: 0, at: new Date("2027-01-20T00:00:00Z") });
   const body = JSON.parse((await store.readFile("system/found-short-searches.json"))!.body) as { days: Record<string, unknown> };
   assert.deepEqual(Object.keys(body.days), ["2027-01-20"]);
+});
+
+test("the member half of the counts: people weighed for, their answers, and runs started by the kind of address", async () => {
+  const store = newStore(), other = "00000000-0000-0000-0000-0000000000b2";
+  const old = new Date("2026-12-01T00:00:00Z"), at = new Date("2026-12-23T00:00:00Z"), now = new Date("2026-12-24T00:00:00Z");
+  await noteWeighed(store, { personId: ME, names: ["000000010000", "000000020000"], runId: "r1", at });
+  await answerFound(store, { personId: ME, name: "000000010000", answer: "interested", at });
+  await noteWanted(store, { personId: ME, name: "000000010000", from: "post", at });
+  await answerFound(store, { personId: other, name: "000000030000", answer: "dismissed", at: old });
+  await noteWanted(store, { personId: other, name: "000000040000", from: "elsewhere", at: old });
+  const counted = await foundFunnel(store, now);
+  assert.deepEqual(counted.recent, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 0, people_answered: 1, wanted_post_address: 1, wanted_found_address: 0 });
+  assert.deepEqual(counted.all, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 1, people_answered: 2, wanted_post_address: 1, wanted_found_address: 1 });
+  assert.doesNotMatch(JSON.stringify(counted), new RegExp(`${ME}|${other}`));
+  assert.deepEqual(Object.keys(await foundState(store, other)).sort(), ["answers", "wanted", "weighed"]);
 });
