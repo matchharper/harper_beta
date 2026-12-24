@@ -8,13 +8,15 @@
  * - judged only from 100 first mails;
  * - off when the 7-day sign-up rate is under 3% and the 48-hour reply rate is under 3%; the sign-up rate is read only
  *   from mails at least 7 days old (50 of them at least), the reply rate from mails at least 48 hours old;
- * - off when unsubscribes are over 2% of the first mails.
+ * - off when unsubscribes are over 2% of the first mails beyond chance (rateEvidence.ts surelyOver, Shaun 12/24: 3 of
+ *   111 stopped the main channel on 12/21; now 5 of 100, 10 of 300, 28 of 1,000).
  * 가입 as the team counts it: an account made from the link of the person's first or follow-up mail (gtm id in the
  * link), after the first mail went. A claim by someone who already had an account is not a sign-up here.
  *
  * Pure: the tick (channelQuality.server.ts), /ops and the tests share it.
  */
 import { CHANNEL_LABELS, MAIN_CHANNELS, FILL_CHANNELS, type AgentCandidateChannel } from "./channels";
+import { surelyOver } from "./rateEvidence";
 
 export const QUALITY_DAYS = 14;
 export const QUALITY_MIN_SENT = 100;
@@ -48,8 +50,9 @@ export function channelQualityReason(stats: ChannelQuality, channel: AgentCandid
   if (stats.sent < QUALITY_MIN_SENT) return null;
   const where = `${CHANNEL_LABELS[channel]}: `;
   const again = "받는 사람·문구를 확인한 뒤 /ops에서 다시 켜 주세요";
-  if (stats.unsubscribed / stats.sent > QUALITY_UNSUBSCRIBE_RATE) {
-    return `${where}최근 ${QUALITY_DAYS}일 첫 메일 ${stats.sent}통 중 수신 거부가 ${stats.unsubscribed}명(${percent(stats.unsubscribed, stats.sent)})이라 이 채널을 껐어요. ${again}`;
+  if (surelyOver(stats.unsubscribed, stats.sent, QUALITY_UNSUBSCRIBE_RATE)) {
+    return `${where}최근 ${QUALITY_DAYS}일 첫 메일 ${stats.sent}통 중 수신 거부가 ${stats.unsubscribed}명(${percent(stats.unsubscribed, stats.sent)})으로 `
+      + `기준 ${percent(QUALITY_UNSUBSCRIBE_RATE, 1)}를 확실히 넘어 이 채널을 껐어요. ${again}`;
   }
   const signupLow = stats.signupBase >= QUALITY_MIN_MATURE && stats.signedUp / stats.signupBase < QUALITY_LOW_RATE;
   const replyLow = stats.replyBase > 0 && stats.replied / stats.replyBase < QUALITY_LOW_RATE;
@@ -67,7 +70,10 @@ export function channelQualityLine(stats: ChannelQuality | undefined): string {
   const signup = s.signupBase >= QUALITY_MIN_MATURE
     ? `7일 가입 ${percent(s.signedUp, s.signupBase)}` : `7일 가입 표본 부족 (${s.signupBase}/${QUALITY_MIN_MATURE}통)`;
   const reply = s.replyBase ? `48시간 답장 ${percent(s.replied, s.replyBase)}` : "48시간 답장 —";
-  return `품질 점검 (최근 ${QUALITY_DAYS}일 첫 메일 ${s.sent}통): ${signup} · ${reply} · 수신 거부 ${percent(s.unsubscribed, s.sent)}`;
+  // Over the limit but not beyond chance: said here, so a person sees it before the check would stop the channel.
+  const watch = s.unsubscribed / s.sent > QUALITY_UNSUBSCRIBE_RATE && !surelyOver(s.unsubscribed, s.sent, QUALITY_UNSUBSCRIBE_RATE)
+    ? ` (기준 ${percent(QUALITY_UNSUBSCRIBE_RATE, 1)}를 넘었지만 아직 우연일 수 있어 지켜봐요)` : "";
+  return `품질 점검 (최근 ${QUALITY_DAYS}일 첫 메일 ${s.sent}통): ${signup} · ${reply} · 수신 거부 ${percent(s.unsubscribed, s.sent)}${watch}`;
 }
 
 /** One first mail as the server reads it: when it went, and what its person did. */

@@ -59,7 +59,7 @@ import {
 import { windowOpenAt } from "./sendZones";
 import { postingMailArms, postingMailTested } from "./experiments";
 import { firstMailPicks } from "./copySlots";
-import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
+import { sendDay } from "./sendTiming";
 import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchBudgetNow } from "./budget";
 import { dayBudgetPlan } from "./budget.server";
 import { runDemand } from "./demand.server";
@@ -90,10 +90,11 @@ import {
 import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
-  BRAKE_DAYS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
-  KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, STREAM_PASS_MAX_USD,
-  TICK_LIMIT_MS, bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
-  redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
+  BRAKE_DAYS, COMPANY_CUT_OFF_NOTE, COMPANY_END_MS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
+  KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, STREAM_PASS_MAX_USD,
+  TICK_LIMIT_MS, bodyWithPostings, brakeReason, companyPassTick, draftExpired, draftedAt, endsWithin, followupTooLate, mayStartPerson,
+  maySendNow, retryDelayMs, redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep,
+  searchesLeft, sendCallTimeoutMs, sendLeaseMs,
   stillOpenPostings, streamPassDue, waitLabel, workPaused, workSideBySide, type SideBySideStep,
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
@@ -1680,25 +1681,37 @@ const COMPANY_MAIL_FRESH_MINUTES = 15;
 
 /**
  * Whether this send tick goes through the interest mails (the company step's agreements of the last 30 days and their
- * postings, ~80 reads that each tick did for nothing most of the time, Shaun 11/30): each half hour (a tick starting in
- * the first five minutes), or sooner when an agreement was just decided (store.server.ts interestMailsDue). A reply
+ * postings, ~80 reads that each tick did for nothing most of the time, Shaun 11/30): twice an hour (tickRules.ts
+ * companyPassTick), or sooner when an agreement was just decided (store.server.ts interestMailsDue). A reply
  * waiting for its company mail sends it from Ashley's tick. The rest of the company step (its stop, mails stuck
  * mid-send, company sourcing) runs every tick.
  */
 async function interestMailsThisTick(tick: Tick): Promise<boolean> {
-  if (new Date(tick.startedAt).getUTCMinutes() % 30 < SEND_TICK_MINUTES) return true;
+  if (companyPassTick(new Date(tick.startedAt))) return true;
   return interestMailsDue(COMPANY_MAIL_FRESH_MINUTES);
 }
 
-/** The non-customer company mails of the tick (companyMail.server.ts); a failure there never stops the candidate mails. */
+/**
+ * The non-customer company mails of the tick (companyMail.server.ts); a failure there never stops the candidate mails.
+ * It ends by COMPANY_END_MS whatever it waits for, and sends nothing after that: a step that ran into the route's limit
+ * kept the send lease, and the next tick could not send the candidates' mails (Shaun 12/24).
+ */
 async function companyMails(tick: Tick, sentBy: string): Promise<string | null> {
   try {
     const interest = await interestMailsThisTick(tick);
     if (!interest) tick.bump("company_mail_rest");
-    const company = await runCompanyMails({
+    let ended = false;
+    const done = await endsWithin(runCompanyMails({
       store: conversationStore, now: tick.now, settings: tick.settings, sentBy, startedAt: tick.startedAt,
-      runId: tick.run.id, configId: tick.configId, interest,
-    });
+      runId: tick.run.id, configId: tick.configId, interest, ended: () => ended,
+    }), tick.startedAt + COMPANY_END_MS - Date.now());
+    ended = true;
+    if (!done) {
+      tick.bump("company_mail_cut_off");
+      tick.problems.push(COMPANY_CUT_OFF_NOTE);
+      return null;
+    }
+    const company = done.value;
     tick.problems.push(...company.problems);
     if (company.sent) tick.bump("company_mail_sent", company.sent);
     // The nudges of asks a company did not answer (askFollowup.ts): counted in company_mail_sent too.
@@ -1844,11 +1857,11 @@ async function brakeUnhealthySenders(tick: Tick): Promise<void> {
 }
 
 /**
- * Sending under the one send lease (agent/tickRules.ts SEND_LEASE_MS): Ashley's replies and overlapping dispatch calls
+ * Sending under the one send lease (agent/tickRules.ts sendLeaseMs): Ashley's replies and overlapping dispatch calls
  * read the same queue, so only one sends at a time; the other skips sending this tick.
  */
 async function sendMailsAlone(tick: Tick, sentBy: string): Promise<void> {
-  const lease = await takeAgentSendLease(SEND_LEASE_MS);
+  const lease = await takeAgentSendLease(sendLeaseMs(tick.startedAt, Date.now()));
   if (!lease) { tick.bump("send_lease_busy"); return; }
   if (lease.killed) await noteKilledSend(tick);
   try {
