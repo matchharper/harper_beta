@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import { foundName, foundSql } from "./found";
+import { FOUND_NUMBERS, foundName, foundSql } from "./found";
 
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const ME = "aaaaaaaa-0000-4000-a000-000000000001";
@@ -25,7 +25,7 @@ async function database() {
       poster_type text, poster_name text, summary text, pay jsonb, pay_min numeric, pay_max numeric, pay_currency text, pay_period text,
       location_text text, work_mode text, country_code text, countries jsonb not null default '[]', worldwide boolean,
       hours_per_week numeric, time_slots jsonb not null default '[]', duration_text text, deadline timestamptz, deadline_open_ended boolean,
-      posted_at timestamptz, member_view text, contact_route text, platform text, language text, requirements jsonb, role_id uuid, extra jsonb not null default '{}',
+      posted_at timestamptz, member_view text, contact_route text, platform text, language text, requirements jsonb, role_id uuid, author_profile_url text, extra jsonb not null default '{}',
       title_embedding halfvec(6));
     create function public.search_external_roles_v2(p_sql text) returns setof jsonb language plpgsql set search_path = '' as $f$
       begin return query execute 'select to_jsonb(result) from (' || p_sql || ') result'; end $f$;
@@ -105,4 +105,37 @@ test("what is on their page already, a role they were recommended, and a typed s
   await add(4, "Just posted, not embedded yet", null);
   assert.equal((await read(foundSql({ personId: ME, limit: 10 })))[0].title, "Just posted, not embedded yet");
   assert.ok(!(await titles({})).includes("Just posted, not embedded yet"));
+});
+
+test("posts Harper can write to: any kind when the switch is on, only the usual kinds while it is off", async t => {
+  const { db, add, read } = await database();
+  t.after(() => db.close());
+  const written = { member_view: "interest", contact_route: "posted_email" };
+  await add(1, "Data contract", DATA, { kind: "contract" });
+  await add(2, "Data lead, full time, mail in the post", DATA, { kind: "full_time", ...written });
+  await add(3, "Data person wanted, kind not said", DATA, { kind: null, ...written, contact_route: "found_email" });
+  await add(4, "Data lead, full time, apply on a board", DATA, { kind: "full_time" });
+  await add(5, "Data person wanted, comments only", DATA, { kind: null, contact_route: "comment_dm" });
+  await add(6, "Data contest by mail", DATA, { kind: "contest", ...written });
+  const titles = async (over: Partial<Parameters<typeof foundSql>[0]>) => (await read(foundSql({ personId: ME, person: DATA, country: "KR", limit: 10, ...over }))).map(row => row.title).sort();
+  assert.deepEqual(await titles({ addressedAnyKind: false }), ["Data contract"]);
+  assert.deepEqual(await titles({ addressedAnyKind: true }), ["Data contract", "Data lead, full time, mail in the post", "Data person wanted, kind not said"]);
+  // Kinds that were asked for are answered as asked.
+  assert.deepEqual(await titles({ addressedAnyKind: true, kinds: ["contract"] }), ["Data contract"]);
+  assert.deepEqual(await titles({}), await titles({ addressedAnyKind: FOUND_NUMBERS.addressedAnyKind }));
+});
+
+test("of two posts as close, the one someone wrote lately comes first; a listing on its board does not get old", async t => {
+  const { db, add, read } = await database();
+  t.after(() => db.close());
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const searched = { extra: { found_by: "treg" } };
+  await add(1, "Written 25 days ago", DATA, { posted_at: ago(25), ...searched });
+  await add(2, "Written yesterday", DATA, { posted_at: ago(1), ...searched });
+  await add(3, "On its board since long ago", DATA, { posted_at: ago(200) });
+  await add(4, "Written yesterday, about something else", TRANSLATION, { posted_at: ago(1), ...searched });
+  const rows = await read(foundSql({ personId: ME, person: DATA, limit: 10 }));
+  assert.deepEqual(rows.map(row => row.title), ["On its board since long ago", "Written yesterday", "Written 25 days ago", "Written yesterday, about something else"]);
+  // Only the order knows of the age: the closeness that is read out is the same.
+  assert.equal(rows[1].closeness, rows[2].closeness);
 });

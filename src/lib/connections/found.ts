@@ -1,5 +1,6 @@
 /**
- * Paid work found outside Harper that is not a full-time job: contract, freelance, part-time and advisory work.
+ * Paid work found outside Harper that is not a full-time job: contract, freelance, part-time and advisory work. With
+ * FOUND_NUMBERS.addressedAnyKind on, also full-time, internship and unstated posts that Harper can write to.
  *
  * The collector (repo data_sc, `opportunities/`) reads boards and feeds and keeps each post as one row of
  * `found_posts`, with what the post itself says: who posted it, what it pays, when and where, how to respond.
@@ -39,6 +40,13 @@ export const FOUND_NUMBERS = {
   perSource: 2,
   sourceShare: 0.25,
   /**
+   * A search over what people wrote is not one board: posts by the companies' own people that Harper can write to are
+   * not held to the share above, and search firms and accounts that pass postings on are held to it together, whatever
+   * source they came by. Of the posts with an address gathered from LinkedIn on 2026-12-24, 729 of 841 were by search
+   * firms and 82 by the companies' own people. Off: every source is held to its share, as until then.
+   */
+  ownPeopleFree: true as boolean,
+  /**
    * The first two weeks after launch use only ways that surely reach the other side, an address in the post first
    * (meeting of 2026-12-24). So in what Harper is handed without asking, posts that give an address come before the
    * rest. An address the collector found elsewhere (the post gives none) also counts as a way Harper can write
@@ -47,12 +55,32 @@ export const FOUND_NUMBERS = {
    */
   addressFirst: true,
   foundAddressCounts: true,
+  /**
+   * Whether a post Harper can write to (an address in the post, or one found for it) is weighed whatever its kind:
+   * full-time and internship posts, and those whose kind nobody could read. Off: they stay out, as until 2026-12-24.
+   * Of 2,303 posts looking for someone gathered from LinkedIn that day, 229 were of the kinds below; most of the rest
+   * said no kind. They reach the person no other way: the posting search does not read them. Shaun has not decided.
+   */
+  addressedAnyKind: false as boolean,
+  /**
+   * A post someone wrote (a search found it) gets old in a way a listing on its board does not: at 30 days it stands
+   * this much further from the person than one written today, and in between by its age. Only the order changes. The
+   * collector closes such posts after 30 days. First value, set by Claude on 2026-12-24, not measured.
+   */
+  ageWeight: 0.05,
   /** When a category's text is given, how much it counts beside the person's own card. */
   aboutShare: 0.5,
 } as const;
 
 /** The kinds of work that are taken on beside a job. Internships and full-time postings come through the posting search. */
 export const BESIDE_JOB_KINDS = ["contract", "part_time", "freelance", "advisory"] as const;
+/** Kinds weighed too when Harper can write to the post (FOUND_NUMBERS.addressedAnyKind); so is a post with no kind. */
+const ADDRESSED_KINDS = ["full_time", "internship"] as const;
+export type PosterRole = "founder" | "employee" | "search_firm" | "relay";
+const POSTER_ROLES: Record<PosterRole, string> = {
+  founder: "someone who runs the company", employee: "someone at the company, or its own page",
+  search_firm: "a search firm, for a client", relay: "an account that passes on other companies' postings",
+};
 /** What the collector lets a person see: Harper can carry their interest, or they apply where it was posted. */
 const SHOWN_VIEWS = ["interest", "apply_link"] as const;
 
@@ -70,6 +98,13 @@ export type FoundWork = {
   kind: string | null;
   poster: string | null;
   posterType: string | null;
+  /**
+   * Who wrote it, as the collector's model read it (extra.poster_role): someone who runs the company, someone who works
+   * there or its own page, a search firm, or an account that passes on others' postings. Null when it could not be told.
+   */
+  posterRole: PosterRole | null;
+  /** The profile a post was written from, when no company is given for it. Only tells one writer's posts from another's; it is never written into what Harper reads. */
+  writtenFrom: string | null;
   summary: string | null;
   /** Null: the post states no amount. */
   pay: FoundPay | null;
@@ -137,7 +172,7 @@ const COLUMNS = [
   "id", "title", "kind", "poster_type", "poster_name", "summary", "pay", "pay_min", "pay_max", "pay_currency", "pay_period",
   "location_text", "work_mode", "country_code", "countries", "worldwide", "hours_per_week", "time_slots", "duration_text",
   "deadline", "deadline_open_ended", "posted_at", "member_view", "contact_route", "platform", "apply_url", "source_url", "canonical_url",
-  "language", "requirements", "role_id", "source", "extra",
+  "language", "requirements", "role_id", "source", "author_profile_url", "extra",
 ] as const;
 
 function fromRow(row: Row): FoundWork | null {
@@ -154,6 +189,8 @@ function fromRow(row: Row): FoundWork | null {
   return {
     id, name: foundName(id), title,
     kind: text(row.kind), poster: text(row.poster_name), posterType: text(row.poster_type), summary: text(row.summary),
+    posterRole: Object.hasOwn(POSTER_ROLES, String(extra.poster_role)) ? extra.poster_role : null,
+    writtenFrom: text(row.poster_name) ? null : text(row.author_profile_url)?.toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "") ?? null,
     pay: min === null && max === null ? null : {
       min, max, currency: text(row.pay_currency), period: text(row.pay_period), text: text(stated.text),
       basis: stated.estimated === true ? "estimated" : extra.pay_from_aggregator === true && extra.pay_source !== "listing" ? "listed" : "stated",
@@ -260,8 +297,14 @@ export type FoundQuery = {
   exclude?: readonly string[];
   /** A search Harper typed: results have at least one of the words in their title, summary or poster. */
   words?: readonly string[];
+  /** FOUND_NUMBERS.addressedAnyKind unless given. */
+  addressedAnyKind?: boolean;
   limit: number;
 };
+
+/** What a post's age takes from its closeness in the order (FOUND_NUMBERS.ageWeight). The closeness that is read out stays as it is. */
+const AGED = ` - CASE WHEN i.extra ->> 'found_by' IS NULL OR i.posted_at IS NULL THEN 0
+    ELSE ${FOUND_NUMBERS.ageWeight} * LEAST(1, GREATEST(0, EXTRACT(EPOCH FROM (now() - i.posted_at)) / 2592000.0)) END`;
 
 /**
  * The SQL that reads open found work for one person, closest first. The collector keeps a title's meaning as 1,536
@@ -271,6 +314,10 @@ export type FoundQuery = {
  */
 export function foundSql(query: FoundQuery): string {
   const kinds = (query.kinds?.length ? query.kinds : BESIDE_JOB_KINDS).filter(kind => /^[a-z_]+$/.test(kind));
+  const ofKinds = `i.kind IN (${kinds.map(sqlLiteral).join(",") || "''"})`;
+  // Kinds that were asked for are answered as asked.
+  const anyKind = !query.kinds?.length && (query.addressedAnyKind ?? FOUND_NUMBERS.addressedAnyKind);
+  const routes = ["posted_email", ...(FOUND_NUMBERS.foundAddressCounts ? ["found_email"] : [])];
   const country = query.country && /^[A-Za-z]{2}$/.test(query.country) ? query.country.toUpperCase() : null;
   const exclude = (query.exclude ?? []).flatMap(name => foundNameOf(name) ?? []);
   // 512 in production (peopleSearch.ts INDEX_DIMENSIONS); a title's first numbers are compared with as many as the card has.
@@ -282,7 +329,7 @@ export function foundSql(query: FoundQuery): string {
   const where = [
     "i.status = 'open'", "i.stage = 'itemized'",
     `i.member_view IN (${SHOWN_VIEWS.map(sqlLiteral).join(",")})`,
-    `i.kind IN (${kinds.map(sqlLiteral).join(",") || "''"})`,
+    anyKind ? `(${ofKinds} OR (i.member_view = 'interest' AND i.contact_route IN (${routes.map(sqlLiteral).join(",")}) AND (i.kind IS NULL OR i.kind IN (${ADDRESSED_KINDS.map(sqlLiteral).join(",")}))))` : ofKinds,
     "(i.deadline IS NULL OR i.deadline > now())",
     query.person || query.about ? "i.title_embedding IS NOT NULL" : "",
     // Open to their country, to anywhere, or the post does not say: what is not stated is not a no.
@@ -296,7 +343,7 @@ export function foundSql(query: FoundQuery): string {
   return `${query.person || query.about ? `WITH q AS MATERIALIZED (SELECT ${query.person ? vectorSql(query.person) : "NULL::public.halfvec"} AS person, ${query.about ? vectorSql(query.about) : "NULL::public.halfvec"} AS about)\n` : ""}SELECT ${COLUMNS.map(column => `i.${column}`).join(", ")}, ${closeness} AS closeness
 FROM public.${FOUND_TABLE} i
 WHERE ${where.join("\n  AND ")}
-ORDER BY closeness DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
+ORDER BY ${closeness}${AGED} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
 LIMIT ${limit}`;
 }
 
@@ -398,25 +445,33 @@ function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly
 }
 
 /**
- * At most perPoster from one poster, in the order given; a post without a poster counts for its source. With
- * `bySource`, one source also takes at most its share of the places while others have something to show: what it
- * would have taken beyond that is held back, and comes in only when the others run out. The order stays the one given.
+ * At most perPoster from one poster, in the order given; a post that names no company counts for the profile it was
+ * written from, and one without either for its source. With `bySource`, one source also takes at most its share of the
+ * places while others have something to show: what it would have taken beyond that is held back, and comes in only when
+ * the others run out. The order stays the one given.
  */
 export function spread(items: FoundWork[], limit: number, bySource = false): FoundWork[] {
   const posters = new Map<string, number>(), sources = new Map<string, number>();
   const shown: Array<{ item: FoundWork; at: number }> = [], held: Array<{ item: FoundWork; at: number }> = [];
   const perSource = bySource ? Math.max(FOUND_NUMBERS.perSource, Math.ceil(limit * FOUND_NUMBERS.sourceShare)) : Infinity;
-  const posterOf = (item: FoundWork) => (item.poster ? posterKey(item.poster) : `source:${item.source}`);
+  const posterOf = (item: FoundWork) => (item.poster ? posterKey(item.poster) : item.writtenFrom ? `from:${item.writtenFrom}` : `source:${item.source}`);
+  const shareOf = (item: FoundWork) => {
+    if (!FOUND_NUMBERS.ownPeopleFree || !item.posterRole) return item.source;
+    if (item.posterRole === "search_firm" || item.posterRole === "relay") return "for others";
+    return item.address ? null : item.source;
+  };
   const take = (entry: { item: FoundWork; at: number }) => {
     const key = posterOf(entry.item);
     if ((posters.get(key) ?? 0) >= FOUND_NUMBERS.perPoster) return;
     posters.set(key, (posters.get(key) ?? 0) + 1);
-    sources.set(entry.item.source, (sources.get(entry.item.source) ?? 0) + 1);
+    const share = shareOf(entry.item);
+    if (share) sources.set(share, (sources.get(share) ?? 0) + 1);
     shown.push(entry);
   };
   for (const [at, item] of items.entries()) {
     if (shown.length >= limit) break;
-    if ((sources.get(item.source) ?? 0) >= perSource) held.push({ item, at });
+    const share = shareOf(item);
+    if (share && (sources.get(share) ?? 0) >= perSource) held.push({ item, at });
     else take({ item, at });
   }
   for (const entry of held) {
@@ -428,8 +483,13 @@ export function spread(items: FoundWork[], limit: number, bySource = false): Fou
 
 // --- the text Harper reads -------------------------------------------------------------------------------------------
 
+/** Where found work is from and what it leaves out, as the folder, the index line and the lists say it after "paid work found on" or "from". */
+export const FOUND_WHAT = FOUND_NUMBERS.addressedAnyKind
+  ? "job boards and public posts, full-time jobs included when their writer can be written to"
+  : "job boards that is not a full-time job";
+
 const KINDS: Record<string, string> = {
-  contract: "contract work", part_time: "part-time work", freelance: "freelance project", advisory: "advising", internship: "internship",
+  full_time: "full-time job", contract: "contract work", part_time: "part-time work", freelance: "freelance project", advisory: "advising", internship: "internship",
 };
 const PERIODS: Record<string, string> = { hour: "an hour", day: "a day", week: "a week", month: "a month", year: "a year", project: "for the project" };
 // `full_time`: the board marks it as full-time hours (a contract worked like a job for its length), so not something done beside a job.
@@ -497,7 +557,7 @@ function factLines(item: FoundWork, day: DayText): string[] {
   const closes = item.openEnded ? "open until filled" : dayOf(item.deadline) ? `closes ${dayOf(item.deadline)}` : "no closing date is stated";
   return [
     `- Kind: ${KINDS[item.kind ?? ""] ?? item.kind ?? "not stated"}`,
-    `- Posted by: ${item.poster ?? "not stated"}${item.posterType === "person" ? " (a person, not a company)" : ""}`,
+    `- Posted by: ${item.poster ?? "not stated"}${item.posterRole ? ` (${POSTER_ROLES[item.posterRole]})` : item.posterType === "person" ? " (a person, not a company)" : ""}`,
     `- Pay: ${payLine(item.pay)}`,
     `- Time: ${foundTime(item)}`,
     `- Where: ${foundWhere(item)}`,

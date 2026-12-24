@@ -5,7 +5,7 @@
  * gets onto the person's page through upsert_opportunities with its file as target.
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
-import { FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
+import { FOUND_NOTE, FOUND_NUMBERS, FOUND_WHAT, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
 import { runDetached } from "@/lib/server/runDetached";
@@ -50,7 +50,7 @@ const listing = (scope: WorkspaceScope, item: FoundWork): WorkspaceListing => ({
 
 export const foundAdapter: WorkspaceAdapter = {
   prefix: "found/",
-  description: "Paid work found on job boards that is not a full-time job (contract, freelance, part-time, advising), the closest to this person first and without what is already on their page. Read-only; search finds by words among all of it.",
+  description: `Paid work found on ${FOUND_WHAT} (contract, freelance, part-time, advising), the closest to this person first and without what is already on their page. Read-only; search finds by words among all of it.`,
   hidden,
   async list(scope, folder, cursor) {
     if (hidden(scope)) throw notFound(folder);
@@ -74,7 +74,7 @@ export const foundAdapter: WorkspaceAdapter = {
 };
 
 /** The one line every input carries: that the folder exists and how it is ordered. Nothing is read for it. */
-export const FOUND_INDEX_LINE = "found/ · paid work from job boards that is not a full-time job, the closest to them first (list it, or search it by words)";
+export const FOUND_INDEX_LINE = `found/ · paid work from ${FOUND_WHAT}, the closest to them first (list it, or search it by words)`;
 
 /**
  * What a fill of their page starts from, beside scored postings and open requests: the found work closest to them and
@@ -87,7 +87,7 @@ export async function foundToWeigh(scope: Pick<WorkspaceScope, "admin" | "userId
   if (!items.length) return "";
   return [
     // Dates as the scored candidates beside it give theirs (reengagementOpportunities.ts).
-    "## Paid work found on job boards that is not a full-time job (dates: Asia/Seoul)",
+    `## Paid work found on ${FOUND_WHAT} (dates: Asia/Seoul)`,
     `${FOUND_NOTE}${method === "meaning" ? " Closest to them first." : " Their order here says nothing: meaning could not be compared this time."}`,
     renderFoundList(items, value => formatDay(value, "Asia/Seoul")),
     "More are in found/.",
@@ -117,7 +117,7 @@ export async function foundForDefaultRun(scope: Pick<WorkspaceScope, "admin" | "
   await noteWeighed(store, { personId: scope.userId, names: [...fresh.items, ...earlier].map(item => item.name), runId: args.runId, at: args.now });
   const day = (value: string) => formatDay(value, "Asia/Seoul");
   return [
-    "## Paid work found on job boards that is not a full-time job (dates: Asia/Seoul)",
+    `## Paid work found on ${FOUND_WHAT} (dates: Asia/Seoul)`,
     `${FOUND_NOTE}${fresh.method === "meaning" ? " Closest to them first." : " Their order here says nothing: meaning could not be compared this time."}`,
     fresh.items.length ? renderFoundList(fresh.items, day) : "",
     earlier.length ? `An earlier default run started from ${earlier.length === 1 ? "this one" : "these"} and did not put ${earlier.length === 1 ? "it" : "them"} on their page; nothing newer is as close:\n\n${renderFoundList(earlier, day)}` : "",

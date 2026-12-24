@@ -229,7 +229,7 @@ test("for someone with connections the run also starts from found work, right af
     const facts = await input(db, run, { found });
     assert.deepEqual(asked, [[owner, run, 5]]);
     const bundle = periodicWorkBundle(facts);
-    assert.match(bundle[0], /^This run brings: 2 pieces of paid work from job boards that is not a full-time job/);
+    assert.match(bundle[0], /^This run brings: 2 pieces of paid work from job boards /);
     assert.equal(bundle[1], facts.candidates);
     assert.equal(bundle[2], section);
     assert.equal(bundle.filter(part => part.includes("found/aaaaaaaaaaaa.md")).length, 1);      // once, not again among the other facts

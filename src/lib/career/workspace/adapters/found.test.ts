@@ -159,7 +159,7 @@ test("work this person cannot take is not listed or handed to a run, and why is 
 test("what a fill starts from: the note once, each post under its file name, dates as days", async () => {
   const { scope } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Translation of a manual", deadline: "2027-01-05T14:59:00Z", deadline_open_ended: false })]);
   const text = await foundToWeigh(scope(), { about: "주말에 하는 일\n토·일 원격", limit: 8 });
-  assert.match(text, /^## Paid work found on job boards that is not a full-time job \(dates: Asia\/Seoul\)\n\n/);
+  assert.match(text, /^## Paid work found on job boards [^\n]+ \(dates: Asia\/Seoul\)\n\n/);
   assert.equal(text.split("not a request from a member").length - 1, 1);
   assert.match(text, new RegExp(`### ${ref(1).replace(".", "\\.")} · Dashboard work\\n- Kind`));
   assert.match(text, /closes 2027-01-05/);
@@ -174,7 +174,7 @@ test("a default run starts from found work no default run has weighed yet, and s
 
   const first = await foundForDefaultRun(person, { runId: "run-1", limit: 2 });
   assert.deepEqual(names(first), [ref(1), ref(2)]);
-  assert.match(first, /^## Paid work found on job boards that is not a full-time job \(dates: Asia\/Seoul\)\n\nPaid work Harper's collector read on job boards/);
+  assert.match(first, /^## Paid work found on job boards [^\n]+ \(dates: Asia\/Seoul\)\n\nPaid work Harper's collector read on job boards/);
   assert.doesNotMatch(first, /earlier default run/);
   // The same run built again reads the same list: what it took itself does not count as weighed before.
   assert.deepEqual(names(await foundForDefaultRun(person, { runId: "run-1", limit: 2 })), [ref(1), ref(2)]);

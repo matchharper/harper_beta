@@ -70,6 +70,32 @@ test("for one person: their country and card go into the search, one per poster,
   setPeopleEmbedder(null);
 });
 
+test("posts people wrote: one per writer, the companies' own people are not held back, search firms take a small share", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const wrote = (n: number, who: string, role: string | null, over: Record<string, unknown> = {}) => row(n, {
+    source: "post_search", poster_name: null, poster_type: "person", author_profile_url: `https://www.linkedin.com/in/${who}/`,
+    member_view: "interest", contact_route: "posted_email", extra: role ? { poster_role: role } : {}, ...over,
+  });
+  const posts = world([
+    wrote(1, "firm-a", "search_firm"), wrote(2, "firm-b", "search_firm"), wrote(3, "firm-c", "search_firm"), wrote(4, "relay-a", "relay"),
+    wrote(5, "founder-a", "founder"), wrote(6, "founder-a", "founder"), wrote(7, "hr-a", "employee"), wrote(8, "hr-b", "employee"),
+  ]);
+  const shown = await foundFor(posts.admin, newStore(), { personId: ME, limit: 5 });
+  // Two of the four posted for others; one of the founder's two; both of the companies' own.
+  assert.deepEqual(shown.items.map(item => item.title), ["Work 1", "Work 2", "Work 5", "Work 7", "Work 8"]);
+  const text = renderFoundList(shown.items);
+  assert.match(text, /Posted by: not stated \(a search firm, for a client\)/);
+  assert.match(text, /Posted by: not stated \(someone who runs the company\)/);
+  assert.doesNotMatch(text, /founder-a|firm-a|linkedin\.com\/in/);
+  // Nothing else to show: search firms fill the places.
+  const only = world([1, 2, 3, 4].map(n => wrote(n, `firm-${n}`, "search_firm")));
+  assert.equal((await foundFor(only.admin, newStore(), { personId: ME, limit: 4 })).items.length, 4);
+  // Who wrote it could not be told: the source keeps to its share, but each writer counts for themselves.
+  const unknown = world([...[1, 2, 3].map(n => wrote(n, `person-${n}`, null)), row(4), row(5, { source: "himalayas" })]);
+  assert.deepEqual((await foundFor(unknown.admin, newStore(), { personId: ME, limit: 4 })).items.map(item => item.title), ["Work 1", "Work 2", "Work 4", "Work 5"]);
+  setPeopleEmbedder(null);
+});
+
 test("one board does not fill the places while other boards have something to show, and fills them when they do not", async () => {
   setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
   // The six closest are from one board; two other boards follow.

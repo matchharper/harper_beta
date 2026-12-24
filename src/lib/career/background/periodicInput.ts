@@ -17,7 +17,7 @@ import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } 
 import { findClosedPostings } from "../matching/postingLiveness";
 import { searchRecentPostings } from "./recentPostings";
 import { DIVIDED_HEADING, readDividedCandidates } from "./categoryCandidates";
-import { FOUND_NUMBERS } from "@/lib/connections/found";
+import { FOUND_NUMBERS, FOUND_WHAT } from "@/lib/connections/found";
 import { connectionsOn } from "@/lib/connections/store";
 import { onlySignupKind } from "../workspace/adapters/profile";
 import { renderCompanyCards } from "../companies/card";
@@ -629,7 +629,7 @@ export function periodicWorkBundle(facts: PeriodicRunFacts): string[] {
   const brought = [
     shown ? `${shown[1]} candidates not yet recommended (of ${shown[2]} evaluated)` : "",
     facts.candidateFacts?.recentShown ? `${facts.candidateFacts.recentShown} more roles posted in the last two weeks, scored as the run began` : "",
-    foundCount(facts) ? `${foundCount(facts)} pieces of paid work from job boards that is not a full-time job` : "",
+    foundCount(facts) ? `${foundCount(facts)} pieces of paid work from ${FOUND_WHAT}` : "",
     lines.length ? `${lines.length} things worth passing on (${[kinds(/^- \[(event|signup)\]/, "events or sign-ups"), kinds(/^- \[company news\]/, "company news"),
       kinds(/^- \[industry news\]/, "industry news"), kinds(/^- \[host history\]/, "company event histories")].filter(Boolean).join(", ")})` : "",
     facts.stalled.length ? `${facts.stalled.length} steps that have not moved` : "",
