@@ -61,9 +61,9 @@ export const FOUND_NUMBERS = {
    * Whether a post Harper can write to (an address in the post, or one found for it) is weighed whatever its kind:
    * full-time and internship posts, and those whose kind nobody could read. Off: they stay out, as until 2026-12-24.
    * Of 2,303 posts looking for someone gathered from LinkedIn that day, 229 were of the kinds below; most of the rest
-   * said no kind. They reach the person no other way: the posting search does not read them. Shaun has not decided.
+   * said no kind. They reach the person no other way: the posting search does not read them. On since Shaun decided (2026-12-24 19:23).
    */
-  addressedAnyKind: false as boolean,
+  addressedAnyKind: true as boolean,
   /**
    * A post someone wrote (a search found it) gets old in a way a listing on its board does not: at 30 days it stands
    * this much further from the person than one written today, and in between by its age. Only the order changes. The
