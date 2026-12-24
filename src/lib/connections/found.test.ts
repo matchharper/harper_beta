@@ -96,6 +96,34 @@ test("posts people wrote: one per writer, the companies' own people are not held
   setPeopleEmbedder(null);
 });
 
+test("a post that hides who is hiring behind a search firm comes last, only into places nothing else fills; one that names the company is like any other", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const wrote = (n: number, role: string, employer: string | null, name = "", over: Record<string, unknown> = {}) => row(n, {
+    source: "post_search", poster_name: null, poster_type: "person", author_profile_url: `https://www.linkedin.com/in/p${n}/`, member_view: "interest", contact_route: "posted_email",
+    extra: { poster_role: role, classify: { employer, employer_name: name }, ...(employer === "hidden" ? { middleman: true } : {}) }, ...over,
+  });
+  const titles = async (rows: ReturnType<typeof row>[], limit: number, more: Record<string, unknown> = {}) =>
+    (await foundFor(world(rows).admin, newStore(), { personId: ME, limit, ...more })).items.map(item => item.title);
+  const hidden = [1, 2, 3].map(n => wrote(n, "search_firm", "hidden"));
+  const named = [4, 5, 6, 7].map(n => wrote(n, "search_firm", "named", `Client ${n}`));
+  // The four that name their company fill the places though the hidden ones are closer, and are not held to a share.
+  assert.deepEqual(await titles([...hidden, ...named], 4), ["Work 4", "Work 5", "Work 6", "Work 7"]);
+  // One place is left empty: one hidden post takes it, last. With more left empty, still only a quarter of the places.
+  assert.deepEqual(await titles([...hidden, ...named], 5), ["Work 4", "Work 5", "Work 6", "Work 7", "Work 1"]);
+  assert.deepEqual(await titles(hidden, 8), ["Work 1", "Work 2"]);
+  // A search Harper typed gets them too, after the rest.
+  assert.deepEqual(await titles([...hidden, ...named.slice(0, 1)], 3, { words: ["work"] }), ["Work 4", "Work 1", "Work 2"]);
+  // The rows read are not used up by them either.
+  const { admin, sql } = world(named);
+  const shown = await foundFor(admin, newStore(), { personId: ME, limit: 4 });
+  assert.match(sql[0], /ORDER BY CASE WHEN i\.extra ->> 'middleman' = 'true' THEN 1 ELSE 0 END, /);
+  // What Harper reads says who is hiring, or that the post does not.
+  assert.match(renderFoundList(shown.items), /Posted by: not stated \(a search firm, for a client\)\n- Who is hiring: Client 4 \(as read from the post\)/);
+  const only = (await foundFor(world(hidden).admin, newStore(), { personId: ME, limit: 4 })).items;
+  assert.match(renderFoundList(only), /Who is hiring: the post does not say\. It can only be answered through whoever posted it\./);
+  setPeopleEmbedder(null);
+});
+
 test("one board does not fill the places while other boards have something to show, and fills them when they do not", async () => {
   setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
   // The six closest are from one board; two other boards follow.

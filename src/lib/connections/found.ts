@@ -42,12 +42,18 @@ export const FOUND_NUMBERS = {
   sourceShare: 0.25,
   /**
    * A search over what people wrote is not one board: posts by the companies' own people that Harper can write to are
-   * not held to the share above, and search firms and accounts that pass postings on count together (`forOthersShare`),
-   * whatever source they came by. Of the posts with an address gathered from LinkedIn on 2026-12-24, 729 of 841 were by search
+   * not held to the share above, and neither are posts by a search firm that name the company they are for. Accounts that
+   * pass postings on, and search firms whose company was not read, count together (`forOthersShare`), whatever source they came by. Of the posts with an address gathered from LinkedIn on 2026-12-24, 729 of 841 were by search
    * firms and 82 by the companies' own people. Off: every source is held to its share, as until then.
    */
   ownPeopleFree: true as boolean,
-  /** Posts by search firms and by accounts that pass postings on, together: never more than this share of what is handed over at once, even when nothing else is left to show (Shaun 2026-12-24: collect them, show fewer). */
+  /**
+   * Posts by accounts that pass postings on, and by search firms for which it was not read whether they name the company:
+   * together never more than this share of what is handed over at once, even when nothing else is left to show (Shaun
+   * 2026-12-24 18:18: collect them, show fewer). A post that hides who is hiring behind a search firm (extra.middleman)
+   * comes only into places nothing else fills, last, and is held to this share too (Shaun 2026-12-24 21:26: what cannot be
+   * reached without going through the headhunter is to be avoided). A search firm that names the company is like any other post.
+   */
   forOthersShare: 0.25,
   /**
    * The first two weeks after launch use only ways that surely reach the other side, an address in the post first
@@ -131,6 +137,12 @@ export type FoundWork = {
    * there or its own page, a search firm, or an account that passes on others' postings. Null when it could not be told.
    */
   posterRole: PosterRole | null;
+  /** The company that is hiring, when the post names one (extra.classify.employer_name). */
+  employer?: string | null;
+  /** The post says who is hiring (true) or keeps it back (false), as the collector's model read it. Absent when it was not read. */
+  employerNamed?: boolean;
+  /** Written for a company the post does not name: it cannot be answered without going through whoever wrote it (extra.middleman). */
+  middleman?: boolean;
   /** The profile a post was written from, when no company is given for it. Only tells one writer's posts from another's; it is never written into what Harper reads. */
   writtenFrom: string | null;
   summary: string | null;
@@ -212,6 +224,7 @@ function fromRow(row: Row): FoundWork | null {
   const link = text(row.apply_url) ?? text(row.canonical_url) ?? text(row.source_url);
   if (!id || !title || !link || !(SHOWN_VIEWS as readonly string[]).includes(row.member_view)) return null;
   const stated = json(row.pay) ?? {}, requirements = json(row.requirements) ?? {}, extra = json(row.extra) ?? {};
+  const classified = extra.classify && typeof extra.classify === "object" ? extra.classify as Record<string, unknown> : {};
   const min = number(row.pay_min), max = number(row.pay_max);
   const countries = strings(json(row.countries)).map(code => code.toUpperCase());
   const country = text(row.country_code)?.toUpperCase();
@@ -226,6 +239,8 @@ function fromRow(row: Row): FoundWork | null {
     id, name: foundName(id), title,
     kind: text(row.kind), poster: text(row.poster_name), posterType: text(row.poster_type), summary: text(row.summary),
     posterRole: Object.hasOwn(POSTER_ROLES, String(extra.poster_role)) ? extra.poster_role : null,
+    ...(classified.employer === "named" || classified.employer === "hidden" ? { employerNamed: classified.employer === "named", employer: text(classified.employer_name) } : {}),
+    ...(extra.middleman === true ? { middleman: true } : {}),
     writtenFrom: text(row.poster_name) ? null : text(row.author_profile_url)?.toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "") ?? null,
     pay: min === null && max === null && !status ? null : {
       min, max, currency: text(row.pay_currency), period: text(row.pay_period), text: text(stated.text),
@@ -345,6 +360,9 @@ export type FoundQuery = {
 const AGED = ` - CASE WHEN i.extra ->> 'found_by' IS NULL OR i.posted_at IS NULL THEN 0
     ELSE ${FOUND_NUMBERS.ageWeight} * LEAST(1, GREATEST(0, EXTRACT(EPOCH FROM (now() - i.posted_at)) / 2592000.0)) END`;
 
+/** Posts that hide who is hiring stand after all others, so that the rows read are not used up by them. */
+const HIDDEN_LAST = "CASE WHEN i.extra ->> 'middleman' = 'true' THEN 1 ELSE 0 END, ";
+
 const UNCLEAR = ` - CASE WHEN i.extra ->> 'who' = 'unclear' THEN ${FOUND_NUMBERS.unclearWeight} ELSE 0 END`;
 
 /**
@@ -384,7 +402,7 @@ export function foundSql(query: FoundQuery): string {
   return `${query.person || query.about ? `WITH q AS MATERIALIZED (SELECT ${query.person ? vectorSql(query.person) : "NULL::public.halfvec"} AS person, ${query.about ? vectorSql(query.about) : "NULL::public.halfvec"} AS about)\n` : ""}SELECT ${COLUMNS.map(column => `i.${column}`).join(", ")}, ${closeness} AS closeness
 FROM public.${FOUND_TABLE} i
 WHERE ${where.join("\n  AND ")}
-ORDER BY ${closeness}${AGED}${UNCLEAR} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
+ORDER BY ${HIDDEN_LAST}${closeness}${AGED}${UNCLEAR} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
 LIMIT ${limit}`;
 }
 
@@ -496,8 +514,15 @@ export function withoutPay(item: Pick<FoundWork, "kind" | "pay">): boolean {
  * What is handed over: the paid ones by the limits of `spread`, then at most FOUND_NUMBERS.withoutPayShare that pay
  * nothing fixed. When the paid ones fill the places, one without pay takes the last place only if it is closer to the
  * person than the post that stood there. What was asked for by words or kind is only held to one per poster.
+ * Posts that hide who is hiring behind a search firm come last, and only into places the rest leaves empty.
  */
 export function handOver(items: FoundWork[], limit: number, unasked: boolean): FoundWork[] {
+  const first = firstOf(items.filter(item => !item.middleman), limit, unasked);
+  const room = Math.min(limit - first.length, unasked ? Math.max(1, Math.ceil(limit * FOUND_NUMBERS.forOthersShare)) : limit);
+  return room > 0 ? [...first, ...spread(items.filter(item => item.middleman), room)] : first;
+}
+
+function firstOf(items: FoundWork[], limit: number, unasked: boolean): FoundWork[] {
   if (!unasked) return spread(items, limit);
   const paid = spread(addressFirst(items.filter(item => !withoutPay(item)), true), limit, true);
   const more = spread(items.filter(withoutPay), Math.floor(limit * FOUND_NUMBERS.withoutPayShare));
@@ -514,7 +539,7 @@ export function handOver(items: FoundWork[], limit: number, unasked: boolean): F
 
 function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
   const kept = new Set([...card.currentCompanies, ...blocked.map(posterKey)].filter(Boolean));
-  return items.filter(item => !item.poster || !kept.has(posterKey(item.poster)));
+  return items.filter(item => ![item.poster, item.employer].some(name => name && kept.has(posterKey(name))));
 }
 
 const FOR_OTHERS = "for others";
@@ -523,7 +548,8 @@ const FOR_OTHERS = "for others";
  * At most perPoster from one poster, in the order given; a post that names no company counts for the profile it was
  * written from, and one without either for its source. With `bySource`, one source also takes at most its share of the
  * places while others have something to show: what it would have taken beyond that is held back, and comes in only when
- * the others run out. Posts written for others (search firms, relays) stop at their own share and do not come back in.
+ * the others run out. Posts written for others (accounts that pass postings on, and search firms unless they name the
+ * company) stop at their own share and do not come back in.
  * The order stays the one given.
  */
 export function spread(items: FoundWork[], limit: number, bySource = false): FoundWork[] {
@@ -534,7 +560,7 @@ export function spread(items: FoundWork[], limit: number, bySource = false): Fou
   const posterOf = (item: FoundWork) => (item.poster ? posterKey(item.poster) : item.writtenFrom ? `from:${item.writtenFrom}` : `source:${item.source}`);
   const shareOf = (item: FoundWork) => {
     if (!FOUND_NUMBERS.ownPeopleFree || !item.posterRole) return item.source;
-    if (item.posterRole === "search_firm" || item.posterRole === "relay") return FOR_OTHERS;
+    if (item.posterRole === "relay" || (item.posterRole === "search_firm" && !item.employerNamed)) return FOR_OTHERS;
     return item.address ? null : item.source;
   };
   const take = (entry: { item: FoundWork; at: number }) => {
@@ -648,6 +674,8 @@ function factLines(item: FoundWork, day: DayText): string[] {
   return [
     `- Kind: ${KINDS[item.kind ?? ""] ?? item.kind ?? "not stated"}`,
     `- Posted by: ${item.poster ?? "not stated"}${item.posterRole ? ` (${POSTER_ROLES[item.posterRole]})` : item.posterType === "person" ? " (a person, not a company)" : ""}`,
+    item.middleman ? "- Who is hiring: the post does not say. It can only be answered through whoever posted it."
+      : item.employer && posterKey(item.employer) !== posterKey(item.poster ?? "") ? `- Who is hiring: ${item.employer} (as read from the post)` : "",
     `- Pay: ${payLine(item.pay)}`,
     `- Time: ${foundTime(item)}`,
     `- Where: ${foundWhere(item)}`,
