@@ -143,6 +143,21 @@ test("posts the hiring side wrote itself without an address: read only while the
   assert.deepEqual(await titles({}), await titles({ ownWordsAnyKind: FOUND_NUMBERS.ownWordsAnyKind }));
 });
 
+test("with a lead, a post Harper can write to stands that much closer and no more", async t => {
+  const { db, add, read } = await database();
+  t.after(() => db.close());
+  const near = [0.95, 0.3122, 0, 0], far = [0.6, 0.8, 0, 0];          // 0.95 and 0.6 close to the person
+  await add(1, "Data work, answered where it was written", DATA, { posted_at: "2026-12-01T00:00:00Z" });
+  await add(2, "Near, mail in the post", near, { member_view: "interest", contact_route: "posted_email" });
+  await add(3, "Far, mail in the post", far, { member_view: "interest", contact_route: "posted_email" });
+  await add(4, "Near, a form Harper can fill in", near, { member_view: "interest", contact_route: "application_form" });
+  const titles = async (addressLead?: number) => (await read(foundSql({ personId: ME, person: DATA, country: "KR", limit: 10, addressLead }))).map(row => row.title);
+  const plain = ["Data work, answered where it was written", "Near, a form Harper can fill in", "Near, mail in the post", "Far, mail in the post"];
+  assert.deepEqual([await titles(), await titles(0)], [plain, plain]);
+  assert.deepEqual(await titles(0.08), ["Near, mail in the post", "Data work, answered where it was written", "Near, a form Harper can fill in", "Far, mail in the post"]);
+  assert.equal(FOUND_NUMBERS.addressLead, 0);
+});
+
 test("of two posts as close, the one someone wrote lately comes first; a listing on its board does not get old", async t => {
   const { db, add, read } = await database();
   t.after(() => db.close());

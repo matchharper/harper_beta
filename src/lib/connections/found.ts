@@ -65,6 +65,15 @@ export const FOUND_NUMBERS = {
   addressFirst: true,
   foundAddressCounts: true,
   /**
+   * 0: `addressFirst` puts every post with an address before the rest, however far it is from the person. Above 0: such a
+   * post stands only this much closer, and a post they answer where it was written comes in when it is closer than that.
+   * Measured 2026-12-25 with 24 invented people in Korea, ten posts each, all posts gathered so far, a model judging the
+   * fit, `ownWordsAnyKind` on: posts that suit 1.08 a person at 0 and 1.50 at 0.08; people with one or more 14 and 16;
+   * people with one or more that Harper can write to 14 and 14. For 40 in other countries 1.07 and 1.45, 26 and 31, 25 and
+   * 24. 0 until Shaun decides.
+   */
+  addressLead: 0 as number,
+  /**
    * Whether a post Harper can write to (an address in the post, or one found for it) is weighed whatever its kind:
    * full-time and internship posts, and those whose kind nobody could read. Off: they stay out, as until 2026-12-24.
    * Of 2,303 posts looking for someone gathered from LinkedIn that day, 229 were of the kinds below; most of the rest
@@ -75,7 +84,8 @@ export const FOUND_NUMBERS = {
    * Whether a post the hiring side wrote itself (extra.poster_role founder or employee) is weighed whatever its kind even
    * when no address is known for it: the person reads it where it was posted. `addressFirst` keeps it after every post
    * Harper can write to. Of the 991 posts hirers wrote themselves on 2026-12-24 (collector's model), 392 are left out
-   * while this is off; of those a member in Korea can take, 54 of 97. Off until Shaun decides.
+   * while this is off; of those a member in Korea can take, 54 of 97. With `addressLead` at 0 turning it on changes little: posts with an address
+   * already fill the places (posts that suit 1.04 a person off, 1.08 on). Off until Shaun decides.
    */
   ownWordsAnyKind: false as boolean,
   /**
@@ -362,6 +372,8 @@ export type FoundQuery = {
   addressedAnyKind?: boolean;
   /** FOUND_NUMBERS.ownWordsAnyKind unless given. */
   ownWordsAnyKind?: boolean;
+  /** How much closer a post Harper can write to stands. None unless given: a search Harper typed keeps the order of closeness. */
+  addressLead?: number;
   limit: number;
 };
 
@@ -410,10 +422,12 @@ export function foundSql(query: FoundQuery): string {
     wordsSql(query.words ?? []),
   ].filter(Boolean);
   const limit = Math.max(1, Math.min(200, Math.floor(query.limit)));
+  const lead = query.addressLead && query.addressLead > 0 && (query.person || query.about)
+    ? ` + CASE WHEN i.member_view = 'interest' AND i.contact_route IN (${routes.map(sqlLiteral).join(",")}) THEN ${Number(query.addressLead)} ELSE 0 END` : "";
   return `${query.person || query.about ? `WITH q AS MATERIALIZED (SELECT ${query.person ? vectorSql(query.person) : "NULL::public.halfvec"} AS person, ${query.about ? vectorSql(query.about) : "NULL::public.halfvec"} AS about)\n` : ""}SELECT ${COLUMNS.map(column => `i.${column}`).join(", ")}, ${closeness} AS closeness
 FROM public.${FOUND_TABLE} i
 WHERE ${where.join("\n  AND ")}
-ORDER BY ${HIDDEN_LAST}${closeness}${AGED}${UNCLEAR} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
+ORDER BY ${HIDDEN_LAST}${closeness}${AGED}${UNCLEAR}${lead} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
 LIMIT ${limit}`;
 }
 
@@ -479,7 +493,7 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
   const read = Math.min(200, args.limit * 8 + 8);
   // A search Harper typed, and kinds asked for, are answered as asked: the limits are for what Harper is handed without asking.
   const bySource = !args.words?.length && !args.kinds?.length;
-  const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
+  const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read, ...(bySource ? { addressLead: FOUND_NUMBERS.addressLead } : {}) }));
   if (person || aboutVector) return result({ items: handOver(kept(rows), args.limit, bySource), method: "meaning", country });
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
@@ -509,7 +523,8 @@ export function ableOnly(items: FoundWork[], profile: AbilityProfile | null, lef
 export function addressFirst(items: FoundWork[], unasked: boolean): FoundWork[] {
   if (!unasked) return items;
   // An address in the post, then one found elsewhere, then the rest.
-  const ordered = (some: FoundWork[]) => !FOUND_NUMBERS.addressFirst ? some
+  // With a lead they already stand where they should (foundSql).
+  const ordered = (some: FoundWork[]) => !FOUND_NUMBERS.addressFirst || FOUND_NUMBERS.addressLead > 0 ? some
     : [...some.filter(item => item.addressFrom === "post"), ...some.filter(item => item.address && item.addressFrom !== "post"), ...some.filter(item => !item.address)];
   return [...ordered(items.filter(item => !item.openUnclear)), ...ordered(items.filter(item => item.openUnclear))];
 }
