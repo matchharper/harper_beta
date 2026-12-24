@@ -36,7 +36,7 @@ export function describeWanted(item: FoundWork, address: string, from: "post" | 
       addressLine(address, from),
       "Whoever posted it is not on Harper and has not heard from Harper about this person. Nothing has been written to them.",
       FOUND_WRITING,
-      "Pressing the button told you they want it. It did not say what about them may be told to whoever posted it.",
+      "Pressing the button told you they want it. It did not say that its pay, hours or length suit them, or what about them may be told to whoever posted it.",
     ],
     refs: [path],
     theirWord: true,
