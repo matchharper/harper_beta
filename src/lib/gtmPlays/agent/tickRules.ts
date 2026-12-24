@@ -36,12 +36,59 @@ export const SEARCH_MAX_MS = 150_000;
 export const SEARCH_END_BY_MS = 255_000;
 /** … and is not started with less than this left. */
 export const SEARCH_MIN_MS = 60_000;
+/**
+ * The company mails go last in a send tick (run.server.ts sendMails): no posting is started after this, so the one in
+ * work has the rest of the tick (an address lookup, two model calls and a send) …
+ */
+export const COMPANY_UNTIL_MS = 210_000;
+/** … and the step is left there at this point, whatever it still waits for, so the tick gives the send lease back. */
+export const COMPANY_END_MS = 285_000;
 /** One provider call (Resend) at most. */
 export const SEND_CALL_TIMEOUT_MS = 20_000;
 
 /** Whether a new mail may still go out (`startedAt`: when the dispatch request started). */
 export function maySendNow(startedAt: number, now: number): boolean {
   return now - startedAt < SEND_UNTIL_MS;
+}
+
+/** Whether the company mails may start another posting. */
+export function mayStartCompanyMail(startedAt: number, now: number): boolean {
+  return now - startedAt < COMPANY_UNTIL_MS;
+}
+
+/**
+ * The send ticks that go through every agreed posting and unanswered ask (run.server.ts interestMailsThisTick): twice an
+ * hour, a quarter past and a quarter to. Ashley's tick reads the same asks on the hour and the half hour (askFollowup.ts
+ * askFollowupTick); both in one tick was too much for it (Shaun 12/24).
+ */
+export function companyPassTick(at: Date): boolean {
+  return (at.getUTCMinutes() + 15) % 30 < 5;
+}
+
+/** `work`'s value, or null once `ms` pass first (it is left running; its later error is dropped). */
+export async function endsWithin<T>(work: Promise<T>, ms: number): Promise<{ value: T } | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, ms)); });
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work.then((value) => ({ value })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `work` on every item, `atOnce` at a time; the results in the items' order. The first error is thrown. */
+export async function mapAtOnce<T, R>(items: readonly T[], atOnce: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(atOnce, items.length)) }, worker));
+  return results;
 }
 
 /** Whether a new person may still be started. */
@@ -320,11 +367,15 @@ export function brakeReason(
 // One sender at a time
 
 /**
- * Sending is leased for this long (Ashley's replies and the send tick, and two overlapping dispatch calls, must never
- * send from the one queue at once: both would read the same approved people and mail them twice). Under the route's
- * limit, so a killed call frees it; the next taker notices it was never given back (KILLED_SEND_NOTE).
+ * How long sending is leased for a call that started at `startedAt` (Ashley's replies and the send tick, and two
+ * overlapping dispatch calls, must never send from the one queue at once: both would read the same approved people and
+ * mail them twice): until the route's limit, when the call is dead whatever it was doing. The next taker notices it was
+ * never given back (KILLED_SEND_NOTE). It was 290 s from when it was taken, so a killed call also took the next tick's
+ * sending with it (12/21-12/23: 48 killed send ticks, 50 ticks after them that could not send, Shaun 12/24).
  */
-export const SEND_LEASE_MS = 290_000;
+export function sendLeaseMs(startedAt: number, now: number): number {
+  return Math.max(1_000, startedAt + TICK_LIMIT_MS - now);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The run's error line
@@ -334,6 +385,9 @@ export const KILLED_TICK_NOTE = "지난 실행이 끝까지 가지 못하고 멈
 
 /** Set by the next send tick when the last one never gave the send lease back (killed at the time limit). */
 export const KILLED_SEND_NOTE = "지난 보내기 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
+
+/** The company mails did not end by COMPANY_END_MS; the candidates' mails before them went. */
+export const COMPANY_CUT_OFF_NOTE = "회사 메일 단계가 시간 안에 끝나지 않아 이번 실행에서는 여기까지만 했어요 (후보 메일은 먼저 보냈어요)";
 
 /**
  * The run's error after a tick: the tick's problems joined (kept until a tick without any), or null with clear when

@@ -9,7 +9,7 @@ import { JOB_MUST, buildBroadPool, ensureJobScores, jdQueryText } from "@/lib/or
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { isSameOrg } from "../cardPrivacy";
 import { HARPER_WORKSPACE_ID, gtmWritesEnabled } from "../constants";
-import { gtmRead, gtmWrite } from "../db.server";
+import { gtmRead, gtmWrite, type GtmReadSql } from "../db.server";
 import { gtmStructuredCall } from "../llm.server";
 import { gtmMailsTable, gtmUnsubscribeUrl, type GtmPostingSnapshot } from "../mailSend.server";
 import { kstDayWindow } from "../sendLimit";
@@ -49,7 +49,7 @@ import { isBlockedCompany } from "./exclusion.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
 import { mayAgentSpend, recordAgentSpend } from "./spend.server";
 import { mapAgentPerson, readAgentPerson, readAgentSettings, readChannelBrakes, updateAgentPerson } from "./store.server";
-import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRules";
+import { MEMBER_SEARCH_UNTIL_MS, mayStartCompanyMail, maySendNow, sendCallTimeoutMs } from "./tickRules";
 import type { AgentPerson, AgentSettings } from "./types";
 import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 import { repliesOn } from "./switches";
@@ -117,11 +117,11 @@ function urlVariants(url: string): string[] {
 type SnapshotRow = { kind: string | null; role_id: string | null; company_name: string | null; title: string | null; location: string | null };
 
 /** The posting as the interested candidates' mails proposed it (the mail's snapshot first, then the person row's). */
-async function postingSnapshot(url: string, personIds: readonly string[]): Promise<SnapshotRow | null> {
+async function postingSnapshot(sql: GtmReadSql, url: string, personIds: readonly string[]): Promise<SnapshotRow | null> {
   const ids = personIds.filter((id) => UUID.test(id));
   if (!ids.length) return null;
   const key = postingKey(url);
-  const [row] = await gtmRead((sql) => sql<SnapshotRow[]>`
+  const [row] = await sql<SnapshotRow[]>`
     with snapshots as (
       select e.value as posting, 0 as rank, m.created_at as at
       from public.gtm_mails m
@@ -138,7 +138,7 @@ async function postingSnapshot(url: string, personIds: readonly string[]): Promi
     from snapshots
     where lower(regexp_replace(btrim(coalesce(posting ->> 'url', '')), '/+$', '')) = ${key}
     order by rank, at desc limit 1
-  `);
+  `;
   return row ?? null;
 }
 
@@ -148,8 +148,8 @@ type RoleRow = {
   homepage_url: string | null; is_internal: boolean | null;
 };
 
-async function postingRole(roleId: string | null, url: string): Promise<RoleRow | null> {
-  const [row] = await gtmRead((sql) => sql<RoleRow[]>`
+async function postingRole(sql: GtmReadSql, roleId: string | null, url: string): Promise<RoleRow | null> {
+  const [row] = await sql<RoleRow[]>`
     select r.role_id::text as role_id, r.name, r.description, r.location_text, r.source_type,
       (not coalesce(r.is_expired, false) and (r.expires_at is null or r.expires_at > now())
         and coalesce(lower(btrim(r.status)), 'active') in ('active', 'top_priority')) as open,
@@ -158,7 +158,7 @@ async function postingRole(roleId: string | null, url: string): Promise<RoleRow 
     left join public.company_workspace w on w.company_workspace_id = r.company_workspace_id
     where ${roleId ? sql`r.role_id = ${roleId}::uuid` : sql`r.external_jd_url = any(${urlVariants(url)}::text[])`}
     order by r.updated_at desc nulls last limit 1
-  `);
+  `;
   return row ?? null;
 }
 
@@ -180,8 +180,21 @@ async function readCustomers(): Promise<CustomerWorkspace[]> {
   }));
 }
 
+/** One read of the customers serves the postings read together (a pass reads ~110 of them, each read them again). */
+const CUSTOMERS_KEEP_MS = 60_000;
+let customersKept: { at: number; rows: Promise<CustomerWorkspace[]> } | null = null;
+
+function recentCustomers(): Promise<CustomerWorkspace[]> {
+  if (customersKept && Date.now() - customersKept.at < CUSTOMERS_KEEP_MS) return customersKept.rows;
+  const kept = { at: Date.now(), rows: readCustomers() };
+  customersKept = kept;
+  // A failed read is not kept: the next posting reads again.
+  kept.rows.catch(() => { if (customersKept === kept) customersKept = null; });
+  return kept.rows;
+}
+
 async function isCustomer(names: readonly string[], workspaceId: string | null, domain: string | null, customers?: CustomerWorkspace[]): Promise<boolean> {
-  return matchesCustomer(customers ?? await readCustomers(), { names: names.filter((name) => name.trim()), domain, workspaceId });
+  return matchesCustomer(customers ?? await recentCustomers(), { names: names.filter((name) => name.trim()), domain, workspaceId });
 }
 
 /**
@@ -218,9 +231,12 @@ export async function readCompanyPosting(signals: readonly InterestSignal[]): Pr
   const first = signals[0];
   if (!first?.postingUrl?.trim()) return null;
   const url = first.postingUrl.trim();
-  const snapshot = await postingSnapshot(url, signals.map((signal) => signal.personId));
-  const roleId = snapshot?.role_id && UUID.test(snapshot.role_id) ? snapshot.role_id : null;
-  const role = await postingRole(roleId, url);
+  // One transaction for the two rows: a pass over the agreed postings reads ~110 of them.
+  const { snapshot, role } = await gtmRead(async (sql) => {
+    const mailed = await postingSnapshot(sql, url, signals.map((signal) => signal.personId));
+    const roleId = mailed?.role_id && UUID.test(mailed.role_id) ? mailed.role_id : null;
+    return { snapshot: mailed, role: await postingRole(sql, roleId, url) };
+  });
   if (!role) return readSourcedPosting(url);
   const companyName = (snapshot?.company_name || role.published_name || role.company_name || first.companyName || "").trim();
   const title = (snapshot?.title || role.name || first.postingTitle || "").trim();
@@ -719,6 +735,7 @@ async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sent
   const current = await readAgentSettings();
   // Company mails follow a candidate's reply: 켜짐/꺼짐 and the 답장 switch (agent/switches.ts).
   if (!repliesOn(current)) return { status: "later", reason: "agent_off" };
+  if (ctx.ended?.()) return { status: "later", reason: "no_time" };
   // Without a list of mailboxes, the older 하루 메일 수 for company mails; with one, each mailbox's own max (the pick below).
   if (!capsPerMailbox(ctx.settings) && await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) {
     return { status: "later", reason: "daily_cap" };
@@ -980,6 +997,8 @@ type TickContext = {
   configId: string | null;
   lookupsStarted: number;
   memberSearches: number;
+  /** The tick left this step (run.server.ts companyMails): nothing more goes out. */
+  ended?: () => boolean;
 };
 
 export type RunCompanyMailsInput = {
@@ -1008,6 +1027,8 @@ export type RunCompanyMailsInput = {
   focus?: readonly string[];
   /** With focus: a posting whose members are not counted goes without them (else it waits for their search). */
   withoutMembers?: boolean;
+  /** True once the tick left this step (tickRules.ts COMPANY_END_MS): a mail still being made is not sent. */
+  ended?: () => boolean;
 };
 
 /**
@@ -1029,7 +1050,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
   const { settings, now } = input;
   const ctx: TickContext = {
     now, startedAt: input.startedAt, settings, runId: input.runId ?? null, configId: input.configId ?? null,
-    lookupsStarted: 0, memberSearches: 0, senders: await tickSenderPlan(settings, now),
+    lookupsStarted: 0, memberSearches: 0, senders: await tickSenderPlan(settings, now), ended: input.ended,
   };
   const windowOpen = sendWindowNow(settings, now) && !agentSenderProblem(settings);
   if (windowOpen && !focus) {
@@ -1050,7 +1071,8 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     now,
     senderName: settings.senderName?.trim() ?? "",
     windowOpen,
-    timeLeft: () => maySendNow(input.startedAt, Date.now()),
+    // Ashley's own company mails (focus) keep the tick's send limit: her reply waits for them.
+    timeLeft: () => !input.ended?.() && (focus ? maySendNow : mayStartCompanyMail)(input.startedAt, Date.now()),
     quotaLeft: async () => quota,
     stopped: async () => false,
     signals: async (since) => {
