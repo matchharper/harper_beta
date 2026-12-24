@@ -130,8 +130,8 @@ export function followupSendWindow(
   return personSendWindow(row, settings, now, { openedAt: fresh ? row.openedAt : null });
 }
 
-/** The follow-ups planned today but not sent this tick: the first mails leave today's cap for them. */
-const followupReserves = new WeakMap<Date, number>();
+/** The follow-ups planned today but not sent this tick, by mailbox: the first mails leave today's room for them. */
+const followupReserves = new WeakMap<Date, ReadonlyMap<string, number>>();
 
 /**
  * The due follow-ups to try in this tick, in their order (followUps: newest signal first). They come before the first
@@ -156,12 +156,14 @@ export async function planFollowups<T extends { id: string }>(
     const left = room.get(mailbox.email) ?? mailbox.room;
     if (left <= 0) return [];
     room.set(mailbox.email, left - 1);
-    return [{ person: row, ...timing }];
+    return [{ person: row, mailbox: mailbox.email, ...timing }];
   }).slice(0, budget.quota);
   const pace = windowPace({ quota: planned.length, planned });
-  const tryNow = planned.filter((item) => item.openNow).slice(0, pace).map((item) => item.person);
-  followupReserves.set(now, Math.max(0, planned.length - tryNow.length));
-  return tryNow;
+  const tryNow = planned.filter((item) => item.openNow).slice(0, pace);
+  const reserved = new Map<string, number>();
+  for (const item of planned) if (!tryNow.includes(item)) reserved.set(item.mailbox, (reserved.get(item.mailbox) ?? 0) + 1);
+  followupReserves.set(now, reserved);
+  return tryNow.map((item) => item.person);
 }
 
 /**
@@ -203,7 +205,10 @@ export const personChannel = (person: Pick<AgentPerson, "source" | "method" | "i
 export async function mailsToSendNow(settings: AgentSettings, now: Date, max: number): Promise<Array<{ person: AgentPerson; due: boolean }>> {
   const budget = await tickMailBudget(settings, now);
   // Today's cap less the follow-ups still planned today (planFollowups): they go first, whenever their window comes.
-  const quota = Math.max(0, budget.quota - (followupReserves.get(now) ?? 0));
+  // Also what the mailboxes' cold caps leave for first mails: the pace spreads what can really go today.
+  const reserved = followupReserves.get(now) ?? new Map<string, number>();
+  const firstRoom = (await tickSenderPlan(settings, now)).firstRoomTotal(reserved);
+  const quota = Math.max(0, Math.min(budget.quota - [...reserved.values()].reduce((sum, n) => sum + n, 0), firstRoom));
   if (quota <= 0) return [];
   const room = await channelRoomToday(settings, now);
   const queue = (await listAgentSendQueue(QUEUE_LOOKAHEAD)).sort(byQueueOrder);

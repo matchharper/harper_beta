@@ -5,7 +5,7 @@ import { gtmRead } from "../db.server";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import {
-  cleanSenderEmail, effectiveSenders, pickSender, primarySender, senderBraked, senderDomain, senderProvider, senderRoomTotal,
+  cleanSenderEmail, effectiveSenders, firstRoomTotal, pickSender, primarySender, senderBraked, senderDomain, senderProvider, senderRoomTotal,
   threadSender, type AgentSender, type SenderBrake, type SenderPickState, type ThreadSender,
 } from "./senders";
 import { followupShareLeft } from "./followupGate";
@@ -109,6 +109,11 @@ export type SenderPlan = {
   thread: (firstFrom: string | null | undefined) => ThreadSender;
   /** What the mailboxes that can send now may still send today, together (Infinity: one has no max of its own). */
   roomTotal: () => number;
+  /**
+   * First mails they may still send today, together, under their cold caps and the domain's, less the follow-ups still
+   * planned today by mailbox (agent/senders.ts firstRoomTotal).
+   */
+  firstRoomTotal: (reserved?: ReadonlyMap<string, number>) => number;
   spend: (email: string) => void;
   /**
    * Follow-ups this mailbox may still send today (agent/followupGate.ts FOLLOWUP_SHARE of its daily max); no share
@@ -143,13 +148,13 @@ export async function buildSenderPlan(
   const warming = new Set(senders.filter((sender) => sender.coldPlan?.kind === "warmup").map((sender) => domainOf(sender.email)));
   const domainSum = (counts: ReadonlyMap<string, number>, domain: string) =>
     [...counts].reduce((sum, [email, n]) => (domainOf(email) === domain ? sum + n : sum), 0);
+  const domainRoom = (domain: string) => (warming.has(domain)
+    ? domainColdRoom(domainSum(coldYesterday, domain), domainSum(cold, domain)) : Number.POSITIVE_INFINITY);
   const coldRoom = (email: string) => {
     const sender = senders.find((item) => item.email === email);
     const cap = sender ? coldCapToday(sender, today) : null;
     if (cap === null || !sender) return Number.POSITIVE_INFINITY;
-    const own = cap - (cold.get(email) ?? 0);
-    const domain = domainOf(email);
-    return warming.has(domain) ? Math.min(own, domainColdRoom(domainSum(coldYesterday, domain), domainSum(cold, domain))) : own;
+    return Math.min(cap - (cold.get(email) ?? 0), domainRoom(domainOf(email)));
   };
   const unavailable = new Map<string, string>();
   for (const sender of senders) {
@@ -172,6 +177,7 @@ export async function buildSenderPlan(
     company: () => threadSender(state, listed ? primarySender(senders.filter((sender) => sender.enabled))?.email ?? only : only),
     thread: (firstFrom) => threadSender(state, listed ? firstFrom : only),
     roomTotal: () => senderRoomTotal(state),
+    firstRoomTotal: (reserved) => firstRoomTotal(state, { reserved, domainRoom }),
     spend: (email) => {
       const address = cleanSenderEmail(email);
       used.set(address, (used.get(address) ?? 0) + 1);
