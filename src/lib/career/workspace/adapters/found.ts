@@ -5,10 +5,7 @@
  * gets onto the person's page through upsert_opportunities with its file as target.
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
-import {
-  FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteWeighed, renderFound, renderFoundList, weighedBefore,
-  type FoundWork,
-} from "@/lib/connections/found";
+import { FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundWork, noteShortSearch } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
 import { notFound } from "../errors";
@@ -30,7 +27,10 @@ export async function foundSeen(store: ConnectionStore, personId: string): Promi
 
 async function closest(scope: WorkspaceScope, args: { limit: number; about?: string; words?: string[] }) {
   const store = await connectionStore(scope.admin);
-  return foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), ...args });
+  const result = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), ...args });
+  // A search that found too little is counted, so the collector looks for those words first (found.ts, SHORT_SEARCH).
+  if (args.words?.length) await noteShortSearch(store, { personId: scope.userId, words: args.words, country: result.country, got: result.items.length });
+  return result;
 }
 
 const listing = (scope: WorkspaceScope, item: FoundWork): WorkspaceListing => ({

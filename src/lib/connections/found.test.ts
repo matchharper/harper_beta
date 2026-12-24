@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { FakeAdmin } from "@/lib/career/workspace/testSupport";
-import { addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork } from "./found";
+import {
+  addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork, noteShortSearch, shortSearchRequests, shortSearchWords,
+} from "./found";
 import { LocalConnectionStore } from "./localStore";
 import { setPeopleEmbedder } from "./peopleSearch";
 
@@ -195,4 +197,26 @@ test("posts that give an address come first in what Harper is handed, then ones 
   assert.match(respondLine(b), /address to write to/);
   assert.match(respondLine(a), /cannot tell them whether it reached anyone/);
   assert.match(respondLine(c), /application form/);
+});
+
+test("a search that found too little is counted by its words, and only words several people came up short on are handed to the collector", async () => {
+  const store = newStore();
+  const at = new Date("2026-12-24T05:00:00Z"), other = "00000000-0000-0000-0000-0000000000b2", third = "00000000-0000-0000-0000-0000000000b3";
+  assert.equal(shortSearchWords(["  프리랜서", "번역  "]), "프리랜서 번역");
+  for (const kept of [["kim@x.test"], ["https://x.test"], ["01012345678"], ["a".repeat(61)], [" "]]) assert.equal(shortSearchWords(kept), null);
+  assert.equal(await noteShortSearch(store, { personId: ME, words: ["프리랜서", "번역"], country: "kr", got: 1, at }), true);
+  assert.equal(await noteShortSearch(store, { personId: ME, words: ["프리랜서 번역"], country: "KR", got: 0, at }), true);          // the same person again that day
+  assert.equal(await noteShortSearch(store, { personId: other, words: ["프리랜서 번역"], country: "KR", got: 2, at }), true);
+  assert.equal(await noteShortSearch(store, { personId: other, words: ["주말 강의"], country: "KR", got: 0, at }), true);             // one person only
+  assert.equal(await noteShortSearch(store, { personId: third, words: ["프리랜서 번역"], country: "US", got: 3, at }), false);        // found enough
+  assert.equal(await noteShortSearch(store, { personId: third, words: ["kim@x.test"], country: "KR", got: 0, at }), false);
+  const handed = await shortSearchRequests(store, new Date("2026-12-25T00:00:00Z"));
+  assert.deepEqual(handed.requests, { "프리랜서 번역": 2 });                                                                           // two people, not three searches
+  assert.deepEqual(handed.by_country, { KR: { "프리랜서 번역": 2 } });
+  assert.doesNotMatch(JSON.stringify(handed), new RegExp(`${ME}|${other}`));
+  assert.deepEqual((await shortSearchRequests(store, new Date("2027-01-02T00:00:00Z"))).requests, {});                                  // older than a week
+  // Days older than what is kept are dropped on the next write.
+  await noteShortSearch(store, { personId: ME, words: ["주말 강의"], country: "KR", got: 0, at: new Date("2027-01-20T00:00:00Z") });
+  const body = JSON.parse((await store.readFile("system/found-short-searches.json"))!.body) as { days: Record<string, unknown> };
+  assert.deepEqual(Object.keys(body.days), ["2027-01-20"]);
 });

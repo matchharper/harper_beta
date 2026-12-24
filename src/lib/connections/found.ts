@@ -539,6 +539,89 @@ export async function answerFound(store: ConnectionStore, args: { personId: stri
   });
 }
 
+// --- searches that found too little ----------------------------------------------------------------------------------
+
+/**
+ * When a search Harper typed in found/ comes back with fewer than `below` posts, the words are counted so that the
+ * collector searches for them first (data_sc opportunities: demand.requests, `collect --requests`). What is kept is
+ * the words, the person's country and how many different people it happened to on a day; who they were is not kept
+ * (a short hash that differs by day and by words tells one person's repeats apart and is never exported). Only words
+ * at least `minPeople` people came up short on are handed to the collector, so one person's own words do not leave.
+ * First values, set by Claude on 2026-12-24.
+ */
+export const SHORT_SEARCH = { below: 3, keptDays: 14, days: 7, minPeople: 2, maxChars: 60 } as const;
+const SHORT_FILE = "system/found-short-searches.json";
+type ShortSearches = { days: Record<string, Record<string, { n: number; who: string[] }>> };
+
+/** The words as they are counted, or null when they should not be kept (empty, long, or carrying an address, a link or a number). */
+export function shortSearchWords(words: readonly string[]): string | null {
+  const text = words.map(word => String(word ?? "").trim()).filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!text || text.length > SHORT_SEARCH.maxChars || /@|https?:|www\.|\d{5,}/.test(text)) return null;
+  return text;
+}
+
+const parseShort = (body: string | null | undefined): ShortSearches => {
+  try {
+    const raw = JSON.parse(body ?? "") as ShortSearches;
+    return raw && typeof raw === "object" && raw.days && typeof raw.days === "object" ? raw : { days: {} };
+  } catch {
+    return { days: {} };
+  }
+};
+
+/** Counts one search that came up short. Never fails the search it is called from. */
+export async function noteShortSearch(store: ConnectionStore, args: { personId: string; words: readonly string[]; country: string | null; got: number; at?: Date }): Promise<boolean> {
+  const words = shortSearchWords(args.words);
+  if (!words || args.got >= SHORT_SEARCH.below) return false;
+  const at = args.at ?? new Date(), day = at.toISOString().slice(0, 10);
+  const key = `${(args.country ?? "").toUpperCase()}|${words}`;
+  const who = textHash(`${day}|${key}|${args.personId}`).slice(0, 10);
+  const oldest = new Date(at.getTime() - SHORT_SEARCH.keptDays * 86_400_000).toISOString().slice(0, 10);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const file = await store.readFile(SHORT_FILE);
+      const state = parseShort(file?.body);
+      const entry = ((state.days[day] ??= {})[key] ??= { n: 0, who: [] });
+      entry.n += 1;
+      if (!entry.who.includes(who)) entry.who.push(who);
+      for (const kept of Object.keys(state.days)) if (kept < oldest) delete state.days[kept];
+      try {
+        await store.writeFile(SHORT_FILE, JSON.stringify(state), file?.revision ?? null, null);
+        return true;
+      } catch (error) {
+        if (!(error instanceof StoreConflict) || attempt >= 4) throw error;
+      }
+    }
+  } catch (error) {
+    console.warn("[connections] a short search was not counted", error instanceof Error ? error.message : String(error));
+    return false;
+  }
+}
+
+/**
+ * What the collector is handed: words -> on how many person-days they came up short in the last `days` days, for
+ * words that at least `minPeople` people came up short on. The same shape as the collector's demand file.
+ */
+export async function shortSearchRequests(store: ConnectionStore, now: Date = new Date()): Promise<{ as_of: string; days: number; requests: Record<string, number>; by_country: Record<string, Record<string, number>> }> {
+  const state = parseShort((await store.readFile(SHORT_FILE))?.body);
+  const since = new Date(now.getTime() - SHORT_SEARCH.days * 86_400_000).toISOString().slice(0, 10);
+  const people = new Map<string, number>(), byCountry: Record<string, Record<string, number>> = {};
+  for (const [day, entries] of Object.entries(state.days)) {
+    if (day <= since) continue;
+    for (const [key, entry] of Object.entries(entries)) {
+      const [country, ...rest] = key.split("|"), words = rest.join("|"), count = Array.isArray(entry?.who) ? entry.who.length : 0;
+      people.set(words, (people.get(words) ?? 0) + count);
+      ((byCountry[country || "unknown"] ??= {})[words] = (byCountry[country || "unknown"][words] ?? 0) + count);
+    }
+  }
+  const kept = new Set([...people].filter(([, count]) => count >= SHORT_SEARCH.minPeople).map(([words]) => words));
+  return {
+    as_of: now.toISOString().slice(0, 10), days: SHORT_SEARCH.days,
+    requests: Object.fromEntries([...people].filter(([words]) => kept.has(words)).sort((a, b) => b[1] - a[1])),
+    by_country: Object.fromEntries(Object.entries(byCountry).map(([country, words]) => [country, Object.fromEntries(Object.entries(words).filter(([word]) => kept.has(word)))]).filter(([, words]) => Object.keys(words as object).length)),
+  };
+}
+
 /**
  * A default run started from these. Kept so that the next default run starts from found work none has weighed yet
  * instead of the same closest few each time; what Harper made of them is not recorded here (it is on their page or it is not).
