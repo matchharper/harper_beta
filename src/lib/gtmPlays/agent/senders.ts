@@ -334,6 +334,30 @@ export function senderRoomTotal(state: SenderPickState): number {
   return total;
 }
 
+/**
+ * First mails the mailboxes may still send today, together: each one's room under its daily max and its cold cap
+ * (`coldRoom`), less the follow-ups still planned from it today (`reserved`, by address), a domain's mailboxes together
+ * at most `domainRoom`. The pace shares this over the day (sendPace.server.ts mailsToSendNow): with the daily maxes
+ * alone (150 a mailbox, while a warming one may send 22) a day's mails went out within half an hour (Shaun 12/24).
+ */
+export function firstRoomTotal(state: SenderPickState, options: {
+  reserved?: ReadonlyMap<string, number>; domainRoom?: (domain: string) => number;
+} = {}): number {
+  const byDomain = new Map<string, { room: number; reserved: number }>();
+  for (const sender of state.senders) {
+    if (!sendable(state, sender)) continue;
+    const left = Math.max(0, Math.min(senderRoomLeft(sender, state.used.get(sender.email) ?? 0), state.coldRoom?.(sender.email) ?? Number.POSITIVE_INFINITY));
+    const domain = senderDomain(sender.email);
+    const sum = byDomain.get(domain) ?? { room: 0, reserved: 0 };
+    byDomain.set(domain, { room: sum.room + left, reserved: sum.reserved + Math.min(left, options.reserved?.get(sender.email) ?? 0) });
+  }
+  let total = 0;
+  for (const [domain, sum] of byDomain) {
+    total += Math.max(0, Math.min(sum.room, options.domainRoom?.(domain) ?? Number.POSITIVE_INFINITY) - sum.reserved);
+  }
+  return total;
+}
+
 /** The list as /ops and the 설정 묶음 name it: "a@x.com (꺼짐) · b@y.com (하루 10통)". */
 export function sendersLine(senders: readonly AgentSender[]): string {
   return senders.map((sender) => {
