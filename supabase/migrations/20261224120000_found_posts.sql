@@ -1,7 +1,7 @@
 -- Posts the collector (data_sc/opportunities) reads outside Harper: paid work that is not a full-time posting, and
 -- how whoever posted it can be reached. Read by src/lib/connections/found.ts; written only by the collector.
 --
--- Same statements as data_sc opportunities/sql/opportunity_items.sql (commit 041956b, 2026-12-24), which the
+-- Same statements as data_sc opportunities/sql/found_posts.sql (commit 041956b, 2026-12-24), which the
 -- collector's Postgres tests create and use. Nothing in this file changes a table that exists.
 --
 -- Only the service role reads or writes these tables: members never query them, the server does it for them
@@ -16,7 +16,7 @@
 -- halfvec은 pgvector가 주는 형식이고 운영 DB에 이미 있다 (role_search가 쓴다).
 begin;
 
-create table if not exists public.opportunity_items (
+create table if not exists public.found_posts (
   id uuid primary key,
   source text not null,                 -- 모은 곳
   source_key text not null,             -- 그곳에서 이 글을 가리키는 값
@@ -81,16 +81,16 @@ create table if not exists public.opportunity_items (
   updated_at timestamptz not null,
   unique (source, source_key)
 );
-create index if not exists opportunity_items_live_idx on public.opportunity_items (status, stage, kind);
-create index if not exists opportunity_items_canonical_idx on public.opportunity_items (canonical_url) where canonical_url is not null;
-create index if not exists opportunity_items_changed_idx on public.opportunity_items (updated_at);
-create index if not exists opportunity_items_role_idx on public.opportunity_items (role_id) where role_id is not null;
-create index if not exists opportunity_items_keyword_idx on public.opportunity_items using gin (keyword_tsv);
+create index if not exists found_posts_live_idx on public.found_posts (status, stage, kind);
+create index if not exists found_posts_canonical_idx on public.found_posts (canonical_url) where canonical_url is not null;
+create index if not exists found_posts_changed_idx on public.found_posts (updated_at);
+create index if not exists found_posts_role_idx on public.found_posts (role_id) where role_id is not null;
+create index if not exists found_posts_keyword_idx on public.found_posts using gin (keyword_tsv);
 -- 제목 임베딩에는 벡터 인덱스를 두지 않는다. 2.0 검색도 조건으로 거른 뒤 전부 비교한다 (role_search에 벡터 인덱스 없음, 12/23 확인).
 
 -- 9 연락처 값과 출처. normalized는 "같은 연락처에 30일 안에 다시 연락하지 않는다"를 지키는 데 쓴다.
-create table if not exists public.opportunity_contacts (
-  opportunity_id uuid not null references public.opportunity_items(id) on delete cascade,
+create table if not exists public.found_post_contacts (
+  post_id uuid not null references public.found_posts(id) on delete cascade,
   kind text not null,
   value text not null,
   normalized text not null,
@@ -99,15 +99,15 @@ create table if not exists public.opportunity_contacts (
   purpose text not null default 'unknown',  -- apply | recruiting | return | other | unknown
   evidence text,
   created_at timestamptz not null,
-  primary key (opportunity_id, kind, normalized)
+  primary key (post_id, kind, normalized)
 );
-create index if not exists opportunity_contacts_normalized_idx on public.opportunity_contacts (normalized);
+create index if not exists found_post_contacts_normalized_idx on public.found_post_contacts (normalized);
 
 -- 같은 기회가 올라온 다른 곳. 합칠 때 모은 곳을 모두 남긴다.
-create table if not exists public.opportunity_sightings (
+create table if not exists public.found_post_sightings (
   source text not null,
   source_key text not null,
-  opportunity_id uuid not null references public.opportunity_items(id) on delete cascade,
+  post_id uuid not null references public.found_posts(id) on delete cascade,
   url text,
   first_seen_at timestamptz not null,
   last_seen_at timestamptz not null,
@@ -115,7 +115,7 @@ create table if not exists public.opportunity_sightings (
 );
 
 -- 수집처별 상태: 어디까지 읽었는지(cursor), 마지막으로 성공한 때. 수집이 멈춘 곳을 여기서 본다.
-create table if not exists public.opportunity_source_state (
+create table if not exists public.found_sources (
   source text primary key,
   cursor text,
   last_run_at timestamptz,
@@ -124,11 +124,11 @@ create table if not exists public.opportunity_source_state (
   last_report jsonb
 );
 
-alter table public.opportunity_items enable row level security;
-alter table public.opportunity_contacts enable row level security;
-alter table public.opportunity_sightings enable row level security;
-alter table public.opportunity_source_state enable row level security;
-revoke all on public.opportunity_items, public.opportunity_contacts, public.opportunity_sightings, public.opportunity_source_state from public, anon, authenticated;
-grant all on public.opportunity_items, public.opportunity_contacts, public.opportunity_sightings, public.opportunity_source_state to service_role;
+alter table public.found_posts enable row level security;
+alter table public.found_post_contacts enable row level security;
+alter table public.found_post_sightings enable row level security;
+alter table public.found_sources enable row level security;
+revoke all on public.found_posts, public.found_post_contacts, public.found_post_sightings, public.found_sources from public, anon, authenticated;
+grant all on public.found_posts, public.found_post_contacts, public.found_post_sightings, public.found_sources to service_role;
 
 commit;

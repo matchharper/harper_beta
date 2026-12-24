@@ -20,12 +20,12 @@ async function database() {
   await db.exec(`
     create extension vector;
     create table public.talent_opportunity_recommendation(talent_id uuid, role_id uuid);
-    create table public.opportunity_items(
+    create table public.found_posts(
       id uuid primary key, source text, source_url text, canonical_url text, apply_url text, stage text, status text, title text, kind text,
       poster_type text, poster_name text, summary text, pay jsonb, pay_min numeric, pay_max numeric, pay_currency text, pay_period text,
       location_text text, work_mode text, country_code text, countries jsonb not null default '[]', worldwide boolean,
       hours_per_week numeric, time_slots jsonb not null default '[]', duration_text text, deadline timestamptz, deadline_open_ended boolean,
-      posted_at timestamptz, member_view text, platform text, language text, requirements jsonb, role_id uuid, extra jsonb not null default '{}',
+      posted_at timestamptz, member_view text, contact_route text, platform text, language text, requirements jsonb, role_id uuid, extra jsonb not null default '{}',
       title_embedding halfvec(6));
     create function public.search_external_roles_v2(p_sql text) returns setof jsonb language plpgsql set search_path = '' as $f$
       begin return query execute 'select to_jsonb(result) from (' || p_sql || ') result'; end $f$;
@@ -36,7 +36,7 @@ async function database() {
       member_view: "apply_link", country_code: "KR", posted_at: `2026-12-0${n}T00:00:00Z`, title_embedding: first ? title(first) : null, ...over,
     };
     const keys = Object.keys(row);
-    return db.query(`insert into public.opportunity_items(${keys.join(",")}) values (${keys.map((_, index) => `$${index + 1}`).join(",")})`,
+    return db.query(`insert into public.found_posts(${keys.join(",")}) values (${keys.map((_, index) => `$${index + 1}`).join(",")})`,
       keys.map(key => (row[key] !== null && typeof row[key] === "object" ? JSON.stringify(row[key]) : row[key])));
   };
   const read = async (sql: string) => (await db.query<{ search_external_roles_v2: any }>("select * from public.search_external_roles_v2($1)", [sql])).rows.map(row => row.search_external_roles_v2);

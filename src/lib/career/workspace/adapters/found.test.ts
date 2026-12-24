@@ -45,7 +45,7 @@ async function setup(rows: Row[]) {
     talent_users: [{ user_id: USER, name: "Ara Kim", email: "ara@a.test", headline: "Data analyst", location: "Seoul" }],
     talent_setting: [{ user_id: USER, profile_visibility: "open", engagement_types: ["fractional"], blocked_companies: [] }],
     talent_experiences: [], talent_educations: [], talent_location_facets: [{ talent_id: USER, country_code: "KR" }],
-    talent_opportunity_recommendation: [], opportunity_items: rows,
+    talent_opportunity_recommendation: [], found_posts: rows,
   };
   // The database filters and orders (connections/found.database.test.ts); here it leaves out what the SQL names and keeps the order given.
   const rpcs = { search_external_roles_v2: (args: Row) => rows.filter(row => !String(args.p_sql).includes(`'${foundName(row.id)}'`) && row.status === "open")

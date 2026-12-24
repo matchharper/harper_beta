@@ -16,7 +16,7 @@
 ## 3. 흐름
 
 ```
-수집기(data_sc)  →  opportunity_items 표  →  found.ts(읽기·순서·글)  →  Harper가 found/ 파일을 읽음
+수집기(data_sc)  →  found_posts 표  →  found.ts(읽기·순서·글)  →  Harper가 found/ 파일을 읽음
                                                                         →  upsert_opportunities(target: found/<이름>.md, explanation)
                                                                         →  기회 화면(전체 또는 카테고리)에 카드
 ```
@@ -38,7 +38,7 @@
 - 닫혔거나 마감이 지난 글, 수집기가 보여 주지 말라고 표시한 글(`member_view`가 `interest`·`apply_link`가 아닌 것)은 읽지 않는다.
 - 그 사람이 지금 다니는 회사의 글, 제외한 회사의 글은 내지 않는다.
 - 공고 검색이 이미 역할로 추천한 글(`role_id`가 같은 것)은 내지 않는다. 같은 글이 화면에 두 번 나오지 않게 하려는 것이다.
-- 글쓴이의 연락처는 읽지 않는다. 연락처는 `opportunity_contacts` 표에 따로 있고, 이 코드는 그 표를 읽지 않는다.
+- 글쓴이의 연락처는 읽지 않는다. 연락처는 `found_post_contacts` 표에 따로 있고, 이 코드는 그 표를 읽지 않는다.
 - 나라: 그 사람의 나라에서 할 수 있는 글, 어디서나 되는 글, 나라를 적지 않은 글을 읽는다. 다른 나라만 되는 글은 읽지 않는다. 그 사람의 나라를 모르면 거르지 않는다.
 
 Harper가 정하는 것: 어느 글이 그 사람에게 시간을 쓸 만한지, 몇 개를 올릴지, 어느 카테고리에 넣을지, 뭐라고 쓸지. 기준은 이미 있는 글(`work-beside-a-job.md`, categories skill)이고 이번에 프롬프트를 더하지 않았다. 바꾼 문장은 도구 설명의 한 문장뿐이다(`open/`, `asks/` 옆에 `found/`를 적음, 80자쯤 늘어남).
@@ -82,7 +82,7 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 정해 주실 것:
 
 1. **11/17 지침과 다르다.** 그 지침은 추천 기록을 `talent_opportunity_recommendation` 한 곳에 두고, 새 채용 글도 `company_roles`에 저장하라고 한다. 이 구현은 추천 행 없이 카테고리 참조로만 올린다. 그렇게 한 까닭은 셋이다. 회사가 없는 글이 많아 `company_workspace`를 만들어야 하고(12/3 지침과 부딪침), 추천 표는 "역할 아니면 회사"를 전제한 파일이 131개이며, 열어 둔 요청이 이미 같은 방식(파일 참조)으로 올라간다. 물러설 자리는 회사가 확인되는 글만 `company_roles`에 넣는 것이다(수집기에 `company_roles_bridge.py`가 있다).
-2. **폴더 이름 `found/`와 표 이름 `opportunity_items`.** 표 이름은 `found.ts`의 `FOUND_TABLE` 한 곳에 있다.
+2. **폴더 이름 `found/`와 표 이름 `found_posts`.** 표 이름은 `found.ts`의 `FOUND_TABLE` 한 곳에 있다.
 3. **정규직이 아닌 공고가 두 길로 온다.** `company_roles`의 계약직·파트타임은 지금처럼 공고 검색(`work`)으로 오고, 같은 글이 수집기를 거쳐 `found/`에도 올 수 있다. 이미 역할로 추천된 글은 뺐지만, 한쪽으로 모을지는 정하지 않았다.
 
 이어서 만들 것(이 브랜치에 없음):
@@ -97,7 +97,7 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 
 - `FoundWork.address`: 글 자체에 Harper가 쓸 수 있는 메일이 적혀 있으면 참이다(수집 표의 `contact_route = posted_email`).
 - Harper가 묻지 않고 건네받는 목록(더보기, 정기 실행, `list found/`)에서는 메일이 적힌 글이 앞에 온다(`FOUND_NUMBERS.addressFirst`, `addressFirst`). Harper가 낱말로 찾은 검색은 순서를 바꾸지 않는다.
-- 글 밖에서 찾아낸 메일(`found_email`)은 수집 표에는 남지만 Harper가 쓸 수 있는 길로 치지 않는다(`FOUND_NUMBERS.foundAddressCounts = false`). 닿는지 확인된 적이 없어서다. 그런 글은 바깥 링크로 읽는 글로 보인다.
+- 글 밖에서 찾아낸 메일(`found_email`)도 Harper가 쓸 수 있는 길로 친다(`FOUND_NUMBERS.foundAddressCounts = true`, Shaun 12/24 13:26: "찾아낸 메일도 관심있어요 로 설정하는게 맞는거같아"). 다만 닿는지 확인된 적이 없는 주소라 셋을 달리 다룬다: (1) Harper가 받는 목록에서는 글에 적힌 주소가 먼저, 찾아낸 주소가 그 다음이다(`addressFirst`). (2) 실행에는 "글에는 주소가 없고 다른 곳에서 찾은 주소이며 닿는지 확인된 적이 없다"고 알려 준다(`describeWanted`의 세 번째 인자). (3) 글에 적힌 주소가 하나라도 있으면 찾아낸 주소는 읽지 않는다(`addressFor`). 두 종류의 전달 성공률은 따로 센다(수치는 아직 만들지 않았다).
 - 플랫폼에서만 지원하는 글의 설명 문장에 "Harper는 그것이 상대에게 닿았는지 알려 줄 수 없다"를 더했다. 화면의 단추 이름("자세히 보기")은 호진님 화면 쪽에서 정한다.
 - 12/24 수집 파일 기준으로 한국에서 되는 글 671건 중 메일이 적힌 글은 0건이다. 메일이 적힌 글은 검색 수집처(`post_search`)에서 들어온다.
 
@@ -107,7 +107,7 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 
 1. `screens.ts`의 `answer_found`가 답을 적은 뒤, 답이 `interested`이면 글의 이름을 돌려준다(`wanted`).
 2. 경로(`api/talent/connections/route.ts`)가 응답을 보낸 뒤 `startWantedRun`을 부른다(`career/harper/foundRuns.ts`).
-3. `startWantedRun`은 글이 아직 열려 있고 글 자체에 주소가 적힌 글(`FoundWork.address`)일 때만 실행을 만든다. 주소는 이때 한 번 `opportunity_contacts`에서 읽는다(`postedAddress`: 글에 적힌 메일 중 지원용이 먼저, 채용 문의용이 다음. 찾아낸 주소와 그 밖의 용도는 읽지 않는다). 목록과 파일에는 주소가 실리지 않는다.
+3. `startWantedRun`은 글이 아직 열려 있고 주소가 있는 글(`FoundWork.address`: 글에 적힌 주소 또는 찾아낸 주소)일 때만 실행을 만든다. 주소는 이때 한 번 `found_post_contacts`에서 읽는다(`postedAddress`: 글에 적힌 메일 중 지원용이 먼저, 채용 문의용이 다음. 찾아낸 주소와 그 밖의 용도는 읽지 않는다). 목록과 파일에는 주소가 실리지 않는다.
 4. 실행이 받는 것(`describeWanted`): 무엇을 눌렀는지, 글의 한 줄 요약, 글에 적힌 주소, 글쓴이가 회원이 아니고 아직 아무 연락도 받지 않았다는 것, 누른 것이 "원한다"는 뜻일 뿐 무엇을 전해도 되는지는 말하지 않았다는 것.
 5. 사건 종류는 `connection_found`이고 미리 읽는 지침은 `people-request` 하나다. 그 지침이 이미 "메일 주소가 있는 사람에게는 회원이든 아니든 메일로 묻는다"를 다루므로 새 지침 문장을 쓰지 않았다. 글쓴이에게 가는 메일, 수신 거부, 답장 처리는 회원이 아닌 사람에게 쓰는 기존 길(`guests.ts`)을 그대로 탄다.
 6. 같은 회원이 같은 글을 다시 눌러도 실행은 한 번이다(`career-found-wanted:<회원>:<글>`).
@@ -115,7 +115,7 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 확인하지 못한 것:
 
 - 실제 모델이 이 사건을 받고 요청을 만들어 그 주소에 묻는지. 묻기 도구(`harper/tools/connections.ts`의 `askThem`)는 회원이 아닌 사람의 메일 주소를 그대로 받고, 사람 없이 도는 실행에서만 쓰이므로 이 실행에서 쓸 수 있다는 것까지는 코드로 확인했다.
-- 운영 DB에는 `opportunity_items`·`opportunity_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다. 표를 만드는 파일은 `supabase/migrations/20261224120000_opportunity_items.sql`에 초안으로 있다(수집 코드의 Postgres 시험이 쓰는 정의와 같은 내용, 기존 표는 건드리지 않음). 어디에도 적용하지 않았고, 파일이 있다는 것이 적용하라는 뜻이 아니다. 표 이름은 Shaun이 정하기로 했고 아직 정하지 않았다.
+- 운영 DB에는 `found_posts`·`found_post_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다. 표를 만드는 파일은 `supabase/migrations/20261224120000_found_posts.sql`에 초안으로 있다(수집 코드의 Postgres 시험이 쓰는 정의와 같은 내용, 기존 표는 건드리지 않음). 어디에도 적용하지 않았고, 파일이 있다는 것이 적용하라는 뜻이 아니다. 표 이름은 Shaun이 정하기로 했고 아직 정하지 않았다.
 
 정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지.
 
@@ -149,3 +149,21 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 3. 같은 낱말로 그 자리에서 검색해 채우는 것(요청 시점 검색)은 그다음이다. 검색 엔진의 색인만 쓰고, 찾은 글은 수집과 같은 판정을 거쳐 같은 표에 들어가야 한다. 판정 규칙이 지금은 수집 코드(파이썬)에만 있어서, 이쪽에서 부르는 방법(수집 코드를 서버에서 부르기, 또는 규칙을 이쪽으로 옮기기)을 먼저 정해야 한다.
 
 정하지 않은 것: 줄을 어디에 적을지(연결 저장소의 사실 기록, 또는 새 표), 내보낸 집계를 수집 서버가 어떻게 읽을지.
+
+
+## 표 이름 (12월 24일에 정함)
+
+Shaun이 12/24에 이름을 정해 달라고 해서("너가 보기에 적절한것으로 수정해줘. 부작용 없는것으로") 이렇게 정했다. 아직 어느 DB에도 만들어지지 않았다.
+
+| 표 | 무엇 | 전에 쓰던 작업 이름 |
+| --- | --- | --- |
+| `found_posts` | 밖에서 모은 글 하나가 한 줄 | `opportunity_items` |
+| `found_post_contacts` | 그 글의 연락처(글에 적힌 것 `in_post`, 다른 곳에서 찾은 것 `found`) | `opportunity_contacts` |
+| `found_post_sightings` | 같은 글을 어느 수집처에서 봤는지 | `opportunity_sightings` |
+| `found_sources` | 수집처별 마지막 실행과 이어 읽을 자리 | `opportunity_source_state` |
+
+두 번째·세 번째 표의 연결 칸은 `opportunity_id`에서 `post_id`로 바꿨다.
+
+왜 바꿨나: 운영 DB에는 예전 커리어 피드의 `opportunity_…` 표가 이미 여섯 개 있다(`opportunity_discovery_run`, `opportunity_ingestion_run`, `opportunity_scheduler_checks`, `opportunity_scheduler_state`, `opportunity_source_document`, `opportunity_source_registry`). 작업 이름 `opportunity_source_state`가 그 사이에 끼면 같은 시스템으로 읽히고, 예전 피드 표를 접두어로 정리할 때 함께 지워질 수 있다. `opportunity_id`라는 칸 이름도 이 저장소에서 이미 예전 추천의 id를 뜻한다. 12/24 기준 운영 DB에 `found`로 시작하는 표는 없고, 이 표를 읽는 코드의 이름(`found.ts`, `FoundWork`, `found/`)과 같다.
+
+견준 다른 이름: 그대로 두기(위의 헷갈림이 남는다), `harper_found_…`(호진님의 `harper_files`·`harper_ledger`와 줄이 맞지만 그 표들은 Harper가 쓰는 표이고 이 표는 수집기가 쓴다), `collected_posts`(뜻은 정확하나 읽는 코드와 낱말이 달라진다).

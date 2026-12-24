@@ -17,12 +17,12 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const A = "00000001-0000-4000-8000-000000000001", B = "00000002-0000-4000-8000-000000000002", C = "00000003-0000-4000-8000-000000000003";
 const admin = () => new FakeAdmin({
-  opportunity_items: [row(A), row(B, { contact_route: "found_email" }), row(C, { member_view: "apply_link", contact_route: "platform", apply_url: "https://board.test/c" })],
-  opportunity_contacts: [
-    { opportunity_id: A, kind: "email", value: "hiring@seed.test", origin: "in_post", purpose: "recruiting" },
-    { opportunity_id: A, kind: "email", value: "jobs@seed.test", origin: "in_post", purpose: "apply" },
-    { opportunity_id: A, kind: "email", value: "press@seed.test", origin: "in_post", purpose: "other" },
-    { opportunity_id: B, kind: "email", value: "ceo@found.test", origin: "found", purpose: "recruiting" },
+  found_posts: [row(A), row(B, { contact_route: "found_email" }), row(C, { member_view: "apply_link", contact_route: "platform", apply_url: "https://board.test/c" })],
+  found_post_contacts: [
+    { post_id: A, kind: "email", value: "hiring@seed.test", origin: "in_post", purpose: "recruiting" },
+    { post_id: A, kind: "email", value: "jobs@seed.test", origin: "in_post", purpose: "apply" },
+    { post_id: A, kind: "email", value: "press@seed.test", origin: "in_post", purpose: "other" },
+    { post_id: B, kind: "email", value: "ceo@found.test", origin: "found", purpose: "recruiting" },
   ],
 }) as any;
 
@@ -42,14 +42,16 @@ test("wanting a post that gives an address starts one run that is told the situa
   assert.match(payload.facts.join("\n"), /not on Harper/);
 });
 
-test("nothing starts for a post without an address of its own, or one that is gone", async () => {
-  const started: unknown[] = [];
+test("an address found elsewhere starts a run that is told it was not in the post; nothing starts without any address, or for a post that is gone", async () => {
+  const started: Array<{ payload: ConnectionRunPayload }> = [];
   setWantedStart(async (_admin, args) => { started.push(args); return true; });
-  assert.equal(await startWantedRun(admin(), { personId: ME, name: "000000020000" }), false);     // the address was found elsewhere
+  assert.equal(await startWantedRun(admin(), { personId: ME, name: "000000020000" }), true);      // the address was found elsewhere
+  assert.match(started[0].payload.facts.join("\n"), /gives no address\. This one was found elsewhere.*ceo@found\.test/);
   assert.equal(await startWantedRun(admin(), { personId: ME, name: "000000030000" }), false);     // applied for where it was posted
   assert.equal(await startWantedRun(admin(), { personId: ME, name: "ffffffffffff" }), false);
-  assert.equal(started.length, 0);
+  assert.equal(started.length, 1);
   assert.equal(await postedAddress(admin(), { id: C, address: false }), null);
+  assert.equal(await postedAddress(admin(), { id: B, address: true }), null);                     // not an address the post gives
 });
 
 test("the run is told what was pressed, not what to write", () => {

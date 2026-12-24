@@ -2,7 +2,7 @@
  * Paid work found outside Harper that is not a full-time job: contract, freelance, part-time and advisory work.
  *
  * The collector (repo data_sc, `opportunities/`) reads boards and feeds and keeps each post as one row of
- * `opportunity_items`, with what the post itself says: who posted it, what it pays, when and where, how to respond.
+ * `found_posts`, with what the post itself says: who posted it, what it pays, when and where, how to respond.
  * Here a person's Harper reads those rows as files under `found/`, closest to the person first, and decides which
  * are worth their time (docs/found-work-ko.md). Nothing in this file calls a model: it reads, orders and words facts.
  *
@@ -19,7 +19,7 @@ import { StoreConflict, type ConnectionStore } from "./types";
 type Row = Record<string, any>;
 
 /** The collector's table. Its draft is docs/opportunity-collection-tables-draft-ko.md; the name is not final. */
-export const FOUND_TABLE = "opportunity_items";
+export const FOUND_TABLE = "found_posts";
 
 /** First values, set by Claude on 2026-12-23 and not confirmed by anyone. */
 export const FOUND_NUMBERS = {
@@ -40,11 +40,12 @@ export const FOUND_NUMBERS = {
   /**
    * The first two weeks after launch use only ways that surely reach the other side, an address in the post first
    * (meeting of 2026-12-24). So in what Harper is handed without asking, posts that give an address come before the
-   * rest, and an address the collector found elsewhere is not offered as a way Harper can write: it has not been shown
-   * to reach anyone. Both are switches, to be turned off when the first two weeks are over.
+   * rest. An address the collector found elsewhere (the post gives none) also counts as a way Harper can write
+   * (Shaun, 2026-12-24 13:26); it comes after the posts that give one, and the run is told which kind it has, because
+   * it has not been shown to reach anyone yet. Both are switches.
    */
   addressFirst: true,
-  foundAddressCounts: false,
+  foundAddressCounts: true,
   /** When a category's text is given, how much it counts beside the person's own card. */
   aboutShare: 0.5,
 } as const;
@@ -85,8 +86,10 @@ export type FoundWork = {
   openEnded: boolean | null;
   postedAt: string | null;
   respond: (typeof SHOWN_VIEWS)[number];
-  /** The post itself gives an address Harper can write to. Only these are certain to reach whoever posted it. */
+  /** There is an address Harper can write to: one the post itself gives, or one found elsewhere for whoever posted it. */
   address: boolean;
+  /** Which of the two. Only an address in the post is certain to reach whoever posted it. */
+  addressFrom: "post" | "elsewhere" | null;
   /** The board it has to be applied on, when there is one. */
   platform: string | null;
   link: string;
@@ -156,7 +159,9 @@ function fromRow(row: Row): FoundWork | null {
     hoursPerWeek: number(row.hours_per_week), hoursText: text(extra.hours_text), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
     deadline: text(row.deadline), openEnded: typeof row.deadline_open_ended === "boolean" ? row.deadline_open_ended : null,
     postedAt: text(row.posted_at),
-    respond, address: respond === "interest" && route === "posted_email", platform: text(row.platform), link,
+    respond, address: respond === "interest" && (route === "posted_email" || route === "found_email"),
+    addressFrom: respond !== "interest" ? null : route === "posted_email" ? "post" : route === "found_email" ? "elsewhere" : null,
+    platform: text(row.platform), link,
     language: text(row.language), must: strings(requirements.must), nice: strings(requirements.nice),
     source: text(row.source) ?? "", bodyKept: extra.body_kept !== false, roleId: text(row.role_id),
     ...(number(row.closeness) === null ? {} : { closeness: Math.round(Number(row.closeness) * 100) / 100 }),
@@ -165,23 +170,32 @@ function fromRow(row: Row): FoundWork | null {
 
 const table = (admin: TalentAdminClient) => (admin as any).from(FOUND_TABLE);
 
-export const FOUND_CONTACTS_TABLE = "opportunity_contacts";
+export const FOUND_CONTACTS_TABLE = "found_post_contacts";
 
 /**
- * The address the post itself gives for answering it, or null. Lists and files never carry it: it is read for one
- * post, once the person said they want it (career/harper/foundRuns.ts). An address the collector found elsewhere is
- * not read (FOUND_NUMBERS.foundAddressCounts).
+ * The address for answering a post and where it is from, or null. Lists and files never carry it: it is read for one
+ * post, once the person said they want it (career/harper/foundRuns.ts). An address the post itself gives comes first;
+ * one the collector found elsewhere is read only when the post gives none and FOUND_NUMBERS.foundAddressCounts is on.
  */
-export async function postedAddress(admin: TalentAdminClient, item: Pick<FoundWork, "id" | "address">): Promise<string | null> {
+export async function addressFor(admin: TalentAdminClient, item: Pick<FoundWork, "id" | "address">): Promise<{ address: string; from: "post" | "elsewhere" } | null> {
   if (!item.address) return null;
-  const { data, error } = await (admin as any).from(FOUND_CONTACTS_TABLE).select("value,purpose")
-    .eq("opportunity_id", item.id).eq("kind", "email").eq("origin", "in_post").in("purpose", ["apply", "recruiting"]).limit(5);
+  const { data, error } = await (admin as any).from(FOUND_CONTACTS_TABLE).select("value,purpose,origin")
+    .eq("post_id", item.id).eq("kind", "email").in("origin", ["in_post", "found"]).in("purpose", ["apply", "recruiting", "unknown"]).limit(10);
   if (error) throw new Error(error.message);
-  const rows = (data ?? []) as Array<{ value?: unknown; purpose?: unknown }>;
+  const rows = ((data ?? []) as Array<{ value?: unknown; purpose?: unknown; origin?: unknown }>)
+    .filter(row => typeof row.value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.value.trim()));
   // An address given for applying comes before one given for questions about hiring.
-  const best = rows.find(row => row.purpose === "apply") ?? rows[0];
-  const value = typeof best?.value === "string" ? best.value.trim() : "";
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : null;
+  const first = (origin: string, purposes: readonly string[]) => purposes.flatMap(purpose => rows.filter(row => row.origin === origin && row.purpose === purpose))[0];
+  const posted = first("in_post", ["apply", "recruiting"]);
+  if (posted) return { address: String(posted.value).trim(), from: "post" };
+  const found = FOUND_NUMBERS.foundAddressCounts ? first("found", ["apply", "recruiting", "unknown"]) : undefined;
+  return found ? { address: String(found.value).trim(), from: "elsewhere" } : null;
+}
+
+/** The address the post itself gives, or null. */
+export async function postedAddress(admin: TalentAdminClient, item: Pick<FoundWork, "id" | "address">): Promise<string | null> {
+  const found = await addressFor(admin, item);
+  return found?.from === "post" ? found.address : null;
 }
 const open = (query: any, now: Date) => query.eq("status", "open").eq("stage", "itemized").in("member_view", [...SHOWN_VIEWS])
   .or(`deadline.is.null,deadline.gte.${now.toISOString()}`);
@@ -342,7 +356,8 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
 /** Posts that give an address first, each group in the order given. Only for what Harper is handed without asking. */
 export function addressFirst(items: FoundWork[], unasked: boolean): FoundWork[] {
   if (!unasked || !FOUND_NUMBERS.addressFirst) return items;
-  return [...items.filter(item => item.address), ...items.filter(item => !item.address)];
+  // An address in the post, then one found elsewhere, then the rest.
+  return [...items.filter(item => item.addressFrom === "post"), ...items.filter(item => item.address && item.addressFrom !== "post"), ...items.filter(item => !item.address)];
 }
 
 function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
@@ -425,6 +440,8 @@ export function respondLine(item: FoundWork): string {
     return item.platform
       ? `They read it and apply on ${item.platform} themselves, through the link. Harper cannot apply or write for them there, and cannot tell them whether it reached anyone.`
       : "They read it and apply themselves, through the link. Harper cannot tell them whether it reached anyone.";
+  if (item.address && item.addressFrom === "elsewhere")
+    return "The post gives no address, but one was found elsewhere for whoever posted it, so Harper can write to them for the person. It is less certain to reach the right person than an address in the post. Nothing goes out until they say they want it to.";
   if (item.address) return "The post gives an address to write to, so Harper can write to whoever posted it for them. Nothing goes out until they say they want it to.";
   return "The post gives a way Harper can use for them (an application form anyone can fill in). Nothing goes out until they say they want it to.";
 }

@@ -32,7 +32,7 @@ function world(rows: Array<Record<string, unknown>>, over: Record<string, Array<
     talent_experiences: [{ talent_id: ME, role: "Data analyst", company_name: "Toss", start_date: "2022-03-01", end_date: null, description: "Dashboards" }],
     talent_educations: [],
     talent_location_facets: [{ talent_id: ME, country_code: "kr" }],
-    opportunity_items: rows,
+    found_posts: rows,
     ...over,
   }, {
     // The database orders them (found.database.test.ts); here it answers in the order given.
@@ -129,7 +129,7 @@ const work = (over: Partial<FoundWork> = {}): FoundWork => ({
   id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company",
   summary: "Rate and correct Korean answers of a language model.", pay: { min: 40, max: 70, currency: "USD", period: "hour", text: "$40-70/hr", basis: "stated" },
   place: null, workMode: "remote", countries: ["KR", "US"], worldwide: false, hoursPerWeek: 10, timeSlots: ["weekend", "weekday_evening"], duration: "3 months",
-  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, platform: "Mercor", link: "https://mercor.test/jobs/1",
+  deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, addressFrom: null, platform: "Mercor", link: "https://mercor.test/jobs/1",
   language: "en", must: ["Native Korean"], nice: [], source: "aitrainer", bodyKept: true, roleId: null, ...over,
 });
 
@@ -184,12 +184,14 @@ test("their answer to one is kept, and a later answer replaces it", async () => 
   assert.deepEqual(weighedBefore(state, "run-2").sort(), ["000000010000", "000000030000"]);
 });
 
-test("posts that give an address come first in what Harper is handed, and an address found elsewhere is not a way to write", () => {
-  const a = work({ id: "a", name: "a", respond: "apply_link", address: false });
-  const b = work({ id: "b", name: "b", respond: "interest", address: true });
-  const c = work({ id: "c", name: "c", respond: "interest", address: false });
-  assert.deepEqual(addressFirst([a, b, c], true).map(item => item.name), ["b", "a", "c"]);
+test("posts that give an address come first in what Harper is handed, then ones whose address was found elsewhere", () => {
+  const a = work({ id: "a", name: "a", respond: "apply_link", address: false, addressFrom: null });
+  const b = work({ id: "b", name: "b", respond: "interest", address: true, addressFrom: "post" });
+  const c = work({ id: "c", name: "c", respond: "interest", address: false, addressFrom: null });
+  const d = work({ id: "d", name: "d", respond: "interest", address: true, addressFrom: "elsewhere" });
+  assert.deepEqual(addressFirst([a, d, b, c], true).map(item => item.name), ["b", "d", "a", "c"]);
   assert.deepEqual(addressFirst([a, b, c], false).map(item => item.name), ["a", "b", "c"]);       // a search Harper typed keeps its order
+  assert.match(respondLine(d), /found elsewhere.*less certain/);
   assert.match(respondLine(b), /address to write to/);
   assert.match(respondLine(a), /cannot tell them whether it reached anyone/);
   assert.match(respondLine(c), /application form/);
