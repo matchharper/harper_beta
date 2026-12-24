@@ -25,31 +25,38 @@ test("2 or more personal Gmail seeds in the spam folder stop it", () => {
 });
 
 test("page visits: under half of the 7 days before, with 30 mails; fewer recent mails are judged by the domain", () => {
-  const dropped = { ...healthy(), visit: window(40, 3, 200, 40) }; // 7.5% vs 20%
-  assert.match(reason(dropped) ?? "", /개인 Gmail 페이지 방문율이 최근 2일 7\.5% \(직전 7일 20\.0%의 절반 아래\)/);
+  const dropped = { ...healthy(), visit: window(60, 1, 200, 40) }; // 1.7% vs 20%: the spam folder (12/11: 2%)
+  assert.match(reason(dropped) ?? "", /개인 Gmail 페이지 방문율이 최근 2일 1\.7% \(직전 7일 20\.0%의 절반 아래\)/);
+  // 33% before (12/15-12/21), 37 recent mails (a warming mailbox's 2 days): the spam folder shows, a quiet day does not.
+  assert.match(reason({ ...healthy(), visit: window(37, 2, 150, 50) }) ?? "", /페이지 방문율이 최근 2일 5\.4%/);
+  assert.equal(reason({ ...healthy(), visit: window(37, 5, 150, 50) }), null, "13.5% is under half of 33%, but 5 of 37 may be chance");
+  assert.equal(reason({ ...healthy(), visit: window(40, 3, 200, 40) }), null, "7.5% of 40 may be chance");
   assert.equal(reason({ ...healthy(), visit: window(40, 5, 200, 40) }), null, "12.5% is not under half of 20%");
   const few = { ...healthy(), visit: window(10, 0, 200, 40) };
   assert.equal(reason(few), null, "fewer than 30 and no domain numbers: no judgment");
-  assert.match(reason(few, { domainVisit: window(60, 3, 400, 80) }) ?? "", /도메인 전체 개인 Gmail 페이지 방문율/);
+  assert.match(reason(few, { domainVisit: window(60, 1, 400, 80) }) ?? "", /도메인 전체 개인 Gmail 페이지 방문율/);
   assert.equal(reason(few, { domainVisit: window(60, 12, 400, 80) }), null);
   assert.equal(reason({ ...healthy(), visit: window(40, 0, 20, 10) }), null, "fewer than 30 before: no judgment");
   assert.equal(reason({ ...healthy(), visit: window(40, 0, 200, 0) }), null, "no visits before either: no drop");
 });
 
-test("opt-outs over 3% of the last 7 days, with 50 mails", () => {
-  assert.match(reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 4 } }) ?? "", /최근 7일 수신 거부 4\.0% \(4\/100통\)/);
+test("opt-outs over 3% of the last 7 days beyond chance, with 50 mails", () => {
+  assert.match(reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 7 } }) ?? "", /최근 7일 수신 거부 7\.0% \(7\/100통\)/);
   assert.equal(reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 3 } }), null, "3% is not over 3%");
+  assert.equal(reason({ ...healthy(), unsubscribe: { sent: 61, unsubscribed: 2 } }), null, "2 of 61 (3.3%) may be chance");
+  assert.equal(reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 5 } }), null, "5 of 100 may be chance");
   assert.equal(reason({ ...healthy(), unsubscribe: { sent: 40, unsubscribed: 10 } }), null, "fewer than 50 mails");
 });
 
 test("replies within 48 hours under a third of the 14 days before, with 100 mails on both sides", () => {
-  assert.match(reason({ ...healthy(), reply: window(150, 1, 300, 12) }) ?? "", /48시간 안 답장률이 최근 7일 0\.7% \(직전 14일 4\.0%의 1\/3 아래\)/);
+  assert.match(reason({ ...healthy(), reply: window(150, 0, 300, 24) }) ?? "", /48시간 안 답장률이 최근 7일 0\.0% \(직전 14일 8\.0%의 1\/3 아래\)/);
   assert.equal(reason({ ...healthy(), reply: window(150, 2, 300, 12) }), null, "1.3% is not under a third of 4%");
+  assert.equal(reason({ ...healthy(), reply: window(150, 1, 300, 12) }), null, "1 of 150 against 4% may be chance");
   assert.equal(reason({ ...healthy(), reply: window(90, 0, 300, 12) }), null, "fewer than 100 recent mails");
 });
 
 test("several signs are said together", () => {
-  const text = reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 5 } }, { seed: seed({ inbox: 3, spam: 3 }) }) ?? "";
+  const text = reason({ ...healthy(), unsubscribe: { sent: 100, unsubscribed: 8 } }, { seed: seed({ inbox: 3, spam: 3 }) }) ?? "";
   assert.equal(text.split(" · ").length, 3);
 });
 

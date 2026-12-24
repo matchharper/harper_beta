@@ -454,7 +454,7 @@ export async function channelUseToday(now = new Date()): Promise<{
 }
 
 /**
- * One sender at a time (agent/tickRules.ts SEND_LEASE_MS): the lease's token, or null while another tick holds it.
+ * One sender at a time (agent/tickRules.ts sendLeaseMs): the lease's token, or null while another tick holds it.
  * A tick that never released it (killed) frees it when it runs out; `killed`: the lease taken was such a one (its
  * token was still there), so the caller can say the last sending call never ended.
  */

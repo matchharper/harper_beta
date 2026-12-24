@@ -4,7 +4,9 @@
  * mailbox through its brake (agent/senders.ts: off with why, Slack; Ops turns it on again), and when half or more of a
  * domain's mailboxes are stopped so, the rest of that domain stops too. Pure: healthGate.server.ts reads the numbers.
  *
- * The signs, each only with enough mail behind it (fewer: no judgment):
+ * The signs, each only with enough mail behind it (fewer: no judgment). The rates (페이지 방문, 수신 거부, 답장) count
+ * only beyond chance (rateEvidence.ts, Shaun 12/24): a warming mailbox sends ~22 a day, so 2 opt-outs in 60 mails, or a
+ * quiet holiday, stopped it by luck. The seed check stops it at once, as before.
  * - 시드: the mailbox's latest seed check put SEED_SPAM (2) or more personal Gmail seeds in the spam folder
  *   (agent/seedChecks.ts).
  * - 페이지 방문: the personal Gmail first mails of the last 2 days (each a full day old) were opened on the invite page
@@ -17,6 +19,7 @@
  * is not stopped again by the numbers that stopped it.
  */
 
+import { surelyOver, surelyUnder } from "./rateEvidence";
 import { SPAM_ALARM, seedSpamAlarm, type SeedCheckSummary } from "./seedChecks";
 
 export const VISIT_MIN = 30;
@@ -44,11 +47,14 @@ export type MailboxHealthStats = {
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 const rate = (hits: number, sent: number) => (sent > 0 ? hits / sent : 0);
 
-/** The drop rule: enough mail on both sides, an earlier rate above zero, and the recent rate below `share` of it. */
+/**
+ * The drop rule: enough mail on both sides, an earlier rate above zero, and the recent rate below `share` of it beyond
+ * chance (a real move to the spam folder takes visits to ~2%, 12/11: 1 visit in 40 mails still shows it).
+ */
 function dropped(window: RateWindow, min: number, share: number): boolean {
   if (window.recentSent < min || window.baseSent < min) return false;
   const base = rate(window.baseHits, window.baseSent);
-  return base > 0 && rate(window.recentHits, window.recentSent) < base * share;
+  return base > 0 && surelyUnder(window.recentHits, window.recentSent, base * share);
 }
 
 /**
@@ -75,7 +81,7 @@ export function mailboxHealthReason(args: {
       + ` (직전 7일 ${pct(rate(visit.baseHits, visit.baseSent))}의 절반 아래)`);
   }
   const unsub = stats.unsubscribe;
-  if (unsub.sent >= UNSUB_MIN && rate(unsub.unsubscribed, unsub.sent) > UNSUB_MAX) {
+  if (unsub.sent >= UNSUB_MIN && surelyOver(unsub.unsubscribed, unsub.sent, UNSUB_MAX)) {
     reasons.push(`최근 7일 수신 거부 ${pct(rate(unsub.unsubscribed, unsub.sent))} (${unsub.unsubscribed}/${unsub.sent}통)`);
   }
   if (dropped(stats.reply, REPLY_MIN, REPLY_DROP)) {

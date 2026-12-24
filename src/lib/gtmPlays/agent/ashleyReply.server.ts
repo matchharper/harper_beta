@@ -45,7 +45,7 @@ import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
 import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
 import { readAgentPerson, readAgentSenderUser, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
-import { SEND_LEASE_MS } from "./tickRules";
+import { sendLeaseMs } from "./tickRules";
 import type { AgentPosting } from "./types";
 import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 import { repliesOn } from "./switches";
@@ -737,9 +737,9 @@ export async function runAshleyReplies(args: AshleyDeps = {}): Promise<AshleyTic
   let killed = false;
   try {
     if (!gtmWritesEnabled()) return { ran: false, reason: "writes_off", outcomes: {}, errors: [] };
-    // The one send lease (agent/tickRules.ts SEND_LEASE_MS): Ashley sends mail too, and two overlapping dispatches
+    // The one send lease (agent/tickRules.ts sendLeaseMs): Ashley sends mail too, and two overlapping dispatches
     // must never decide (and hand off) the same mail twice. Busy: this tick skips, the next one answers.
-    const lease = await takeAgentSendLease(SEND_LEASE_MS);
+    const lease = await takeAgentSendLease(sendLeaseMs(args.startedAt ?? Date.now(), Date.now()));
     if (!lease) return { ran: false, reason: "send_lease_busy", outcomes: {}, errors: [] };
     killed = lease.killed;
     try {
