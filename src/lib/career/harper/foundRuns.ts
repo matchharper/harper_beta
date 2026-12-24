@@ -53,7 +53,7 @@ export async function startWantedRun(admin: TalentAdminClient, args: { personId:
   if (started) {
     // For the counts (found.ts foundFunnel). A run that started is not undone because its count could not be kept.
     try {
-      await noteWanted(await connectionStore(admin), { personId: args.personId, name: item.name, from: found.from });
+      await noteWanted(await connectionStore(admin), { personId: args.personId, name: item.name, from: found.from, address: found.address });
     } catch (error) {
       console.warn("[connections] a started run for found work was not counted", error instanceof Error ? error.message : String(error));
     }

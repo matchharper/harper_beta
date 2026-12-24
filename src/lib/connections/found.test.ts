@@ -11,6 +11,7 @@ import { FakeAdmin } from "@/lib/career/workspace/testSupport";
 import {
   addressFirst, answerFound, foundByName, foundFor, foundIndexLine, foundName, foundNameOf, foundPath, foundState, isFoundPath, noteWeighed, payLine, renderFound, renderFoundList, respondLine, weighedBefore, type FoundWork, noteShortSearch, shortSearchRequests, shortSearchWords, noteWanted, foundFunnel,
 } from "./found";
+import { addGuestMail, guestIdOf, type GuestMail } from "./guests";
 import { LocalConnectionStore } from "./localStore";
 import { setPeopleEmbedder } from "./peopleSearch";
 
@@ -347,9 +348,29 @@ test("the member half of the counts: people weighed for, their answers, and runs
   await noteWanted(store, { personId: ME, name: "000000010000", from: "post", at });
   await answerFound(store, { personId: other, name: "000000030000", answer: "dismissed", at: old });
   await noteWanted(store, { personId: other, name: "000000040000", from: "elsewhere", at: old });
+  const nothingSent = { written_post_address: 0, written_found_address: 0, answered_post_address: 0, answered_found_address: 0, not_delivered: 0 };
   const counted = await foundFunnel(store, now);
-  assert.deepEqual(counted.recent, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 0, people_answered: 1, wanted_post_address: 1, wanted_found_address: 0 });
-  assert.deepEqual(counted.all, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 1, people_answered: 2, wanted_post_address: 1, wanted_found_address: 1 });
+  assert.deepEqual(counted.recent, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 0, people_answered: 1, wanted_post_address: 1, wanted_found_address: 0, ...nothingSent });
+  assert.deepEqual(counted.all, { people_weighed_for: 1, posts_weighed: 2, interested: 1, applied: 0, dismissed: 1, people_answered: 2, wanted_post_address: 1, wanted_found_address: 1, ...nothingSent });
   assert.doesNotMatch(JSON.stringify(counted), new RegExp(`${ME}|${other}`));
   assert.deepEqual(Object.keys(await foundState(store, other)).sort(), ["answers", "wanted", "weighed"]);
+});
+
+test("what came of a run for a post is read from the mail thread kept for the address, and counted without naming it", async () => {
+  const store = newStore();
+  const now = new Date("2026-12-28T00:00:00Z"), at = (hour: number) => new Date(Date.UTC(2026, 11, 26, hour)).toISOString();
+  const mail = (address: string, key: string, hour: number, from: GuestMail["from"], delivery?: GuestMail["delivery"]) =>
+    addGuestMail(store, guestIdOf(address), { at: at(hour), from, subject: "s", text: "t", messageId: null, key, ...(delivery ? { delivery } : {}) });
+  const wanted = (n: number, address: string | undefined, from: "post" | "elsewhere" = "post") =>
+    noteWanted(store, { personId: ME, name: foundName(id(n)), from, address, at: new Date(at(10)) });
+  await wanted(1, "a@one.test"); await wanted(2, "B@two.test", "elsewhere"); await wanted(3, "c@three.test"); await wanted(4, undefined); await wanted(5, "e@five.test");
+  await mail("a@one.test", "old", 8, "harper", "sent"); await mail("a@one.test", "old-reply", 9, "guest");       // before the button was pressed: about something else
+  await mail("a@one.test", "m1", 11, "harper", "sent");
+  await mail("b@two.test", "m2", 11, "harper", "recorded"); await mail("b@two.test", "r2", 12, "guest");
+  await mail("c@three.test", "m3", 11, "harper", "failed");
+  const { all, recent } = await foundFunnel(store, now);
+  assert.deepEqual([all.wanted_post_address, all.wanted_found_address], [4, 1]);
+  assert.deepEqual([all.written_post_address, all.answered_post_address, all.written_found_address, all.answered_found_address, all.not_delivered], [1, 0, 1, 1, 1]);
+  assert.deepEqual(recent, all);
+  assert.doesNotMatch(JSON.stringify(await foundState(store, ME)), /@|one\.test/);
 });

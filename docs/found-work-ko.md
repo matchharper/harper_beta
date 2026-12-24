@@ -223,8 +223,8 @@ Shaun 12/24: 전체 글, 실제로 닿는 글, 연결되는 것을 종합해서 
 | 단계 | 어디서 세나 | 명령 |
 | --- | --- | --- |
 | 모은 글 → 되풀이를 뺀 글 → 보여 줄 수 있는 글 → 닿는 길별(글에 적힌 메일, 찾아낸 메일, 지원 창구, 링크만, 숨김), 나라별 | 수집 표 (data_sc) | `python -m data_sc.opportunities.run scorecard --funnel --json` (`--append <파일>`로 날마다 한 줄씩 쌓는다) |
-| Harper가 글을 따져 본 회원 수와 글 수, 회원의 답(관심·지원함·넘김), 연락을 시작한 수(글에 적힌 주소 / 찾아낸 주소) | 회원별 `people/<id>/found.json` (`foundFunnel`) | `npx tsx --tsconfig scripts/tsconfig.json scripts/found/funnel.ts` |
-| 메일이 나간 수, 답장 수, 연결된 수 | 호진님의 기록(ledger의 asked·answered·connected) | 아직 잇지 않았다. [관심 있어요] 실행을 실제 모델로 돌려 본 뒤(무엇이 기록되는지 본 뒤) 잇는다 |
+| Harper가 글을 따져 본 회원 수와 글 수, 회원의 답(관심·지원함·넘김), 연락을 시작한 수, 메일을 쓴 수, 답장이 온 수(글에 적힌 주소 / 찾아낸 주소), 전달되지 않은 수 | 회원별 `people/<id>/found.json`과 그 주소의 메일함 `guest-mail/<id>/` (`foundFunnel`) | `npx tsx --tsconfig scripts/tsconfig.json scripts/found/funnel.ts` |
+| 연결된 수(통화가 잡힌 수) | 호진님의 기록(ledger의 connected) | 아직 잇지 않았다. 출시 뒤 첫 답장이 오면 무엇이 기록되는지 보고 잇는다 |
 
 숫자만 낸다. 누구인지는 나가지 않는다. 연락을 시작한 수는 `startWantedRun`이 실행을 만든 뒤 `noteWanted`로 적는다.
 

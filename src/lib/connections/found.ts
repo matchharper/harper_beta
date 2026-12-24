@@ -15,6 +15,7 @@
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { FOUND_ABILITY, abilityProfile, abilityRows, ableTo, asksAnything, asksLine, asksOf, leftOut, type AbilityProfile, type FoundAsks } from "./foundAbility";
+import { guestIdOf, guestMails, type GuestMail } from "./guests";
 import { readPersonCards, type PersonCard } from "./people";
 import { cardSearchText, cardVectors, textHash, textVector, wordScores } from "./peopleSearch";
 import { StoreConflict, type ConnectionStore } from "./types";
@@ -753,8 +754,12 @@ export type FoundState = {
   answers: Record<string, { answer: FoundAnswer; at: string; reason?: string }>;
   /** Found work a default run started from, by name, with the run that last did: the next default run starts from others. */
   weighed: Record<string, { run: string; at: string }>;
-  /** Posts for which a run that may write to whoever posted them was started, and which kind of address it had. Absent until there is one. */
-  wanted?: Record<string, { at: string; from: "post" | "elsewhere" }>;
+  /**
+   * Posts for which a run that may write to whoever posted them was started, and which kind of address it had. `guest`: the id
+   * of the mail thread kept for that address (guests.ts guestIdOf, made from it and not telling it), to count what came of it.
+   * Absent until there is one.
+   */
+  wanted?: Record<string, { at: string; from: "post" | "elsewhere"; guest?: string }>;
   /** Posts left out because their stated conditions rule this person out, with why. Absent until there is one. Shown to nobody. */
   unable?: Record<string, { at: string; why: string[] }>;
 };
@@ -929,25 +934,29 @@ export async function noteUnable(store: ConnectionStore, args: { personId: strin
 }
 
 /** A run that may write to whoever posted this was started for them. Kept for the counts below; it starts nothing itself. */
-export async function noteWanted(store: ConnectionStore, args: { personId: string; name: string; from: "post" | "elsewhere"; at?: Date }): Promise<void> {
+export async function noteWanted(store: ConnectionStore, args: { personId: string; name: string; from: "post" | "elsewhere"; address?: string; at?: Date }): Promise<void> {
   const name = foundNameOf(args.name);
   if (!name) return;
   await changeState(store, args.personId, state => {
-    (state.wanted ??= {})[name] = { at: (args.at ?? new Date()).toISOString(), from: args.from };
+    (state.wanted ??= {})[name] = { at: (args.at ?? new Date()).toISOString(), from: args.from, ...(args.address ? { guest: guestIdOf(args.address) } : {}) };
   });
 }
 
 /**
  * The member half of the counts from collected post to answer (the collector half: data_sc `scorecard --funnel`).
  * Counted over everyone's found.json, in the last `days` days and in all: people Harper weighed found work for, what
- * they answered, and for how many posts a run that may write to the poster was started, by the kind of address.
- * Numbers only; nobody is named. Whether a mail went out and was answered is on the ledger (asked / answered) and is
- * not joined here yet.
+ * they answered, for how many posts a run that may write to the poster was started, by the kind of address, and what came
+ * of those in the mail thread kept for the address (guests.ts): written to, not delivered, answered. A build that sends
+ * nothing to people outside records its mail as "recorded"; that counts as written.
+ * Numbers only; nobody is named. A run started before the thread was noted (2026-12-25) counts as started only.
  */
 export async function foundFunnel(store: ConnectionStore, now: Date = new Date(), days = 7) {
   const since = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const zero = () => ({ people_weighed_for: 0, posts_weighed: 0, interested: 0, applied: 0, dismissed: 0, people_answered: 0, wanted_post_address: 0, wanted_found_address: 0 });
+  const zero = () => ({ people_weighed_for: 0, posts_weighed: 0, interested: 0, applied: 0, dismissed: 0, people_answered: 0, wanted_post_address: 0, wanted_found_address: 0,
+    written_post_address: 0, written_found_address: 0, answered_post_address: 0, answered_found_address: 0, not_delivered: 0 });
   const recent = zero(), all = zero();
+  const threads = new Map<string, Promise<GuestMail[]>>();
+  const threadOf = (guest: string) => threads.get(guest) ?? threads.set(guest, guestMails(store, guest)).get(guest)!;
   for (const file of await store.listFiles("people/")) {
     if (!file.path.endsWith("/found.json")) continue;
     const state = parseState(file.body);
@@ -961,6 +970,14 @@ export async function foundFunnel(store: ConnectionStore, now: Date = new Date()
       for (const entry of answers) if (entry.answer in bucket) bucket[entry.answer] += 1;
       bucket.wanted_post_address += wanted.filter(entry => entry.from === "post").length;
       bucket.wanted_found_address += wanted.filter(entry => entry.from === "elsewhere").length;
+      for (const entry of wanted) {
+        if (!entry.guest) continue;
+        const mails = (await threadOf(entry.guest)).filter(mail => mail.at >= entry.at), kind = entry.from === "post" ? "post" : "found";
+        const written = mails.find(mail => mail.from === "harper" && mail.delivery !== "failed");
+        if (!written) { if (mails.some(mail => mail.from === "harper")) bucket.not_delivered += 1; continue; }
+        bucket[`written_${kind}_address`] += 1;
+        if (mails.some(mail => mail.from === "guest" && mail.at >= written.at)) bucket[`answered_${kind}_address`] += 1;
+      }
     }
   }
   return { as_of: now.toISOString(), days, recent, all };
