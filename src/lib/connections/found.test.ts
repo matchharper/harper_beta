@@ -154,7 +154,7 @@ test("by name: only while it is open and may be shown", async () => {
 });
 
 const work = (over: Partial<FoundWork> = {}): FoundWork => ({
-  id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company",
+  id: id(1), name: foundName(id(1)), title: "AI model evaluation (Korean)", kind: "freelance", poster: "Mercor", posterType: "company", posterRole: null, writtenFrom: null,
   summary: "Rate and correct Korean answers of a language model.", pay: { min: 40, max: 70, currency: "USD", period: "hour", text: "$40-70/hr", basis: "stated" },
   place: null, workMode: "remote", countries: ["KR", "US"], worldwide: false, hoursPerWeek: 10, timeSlots: ["weekend", "weekday_evening"], duration: "3 months",
   deadline: "2027-01-05T14:59:00Z", openEnded: false, postedAt: "2026-12-20T03:00:00Z", respond: "apply_link", address: false, addressFrom: null, replyThere: false, platform: "Mercor", link: "https://mercor.test/jobs/1",
