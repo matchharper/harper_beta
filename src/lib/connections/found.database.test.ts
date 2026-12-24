@@ -139,3 +139,16 @@ test("of two posts as close, the one someone wrote lately comes first; a listing
   // Only the order knows of the age: the closeness that is read out is the same.
   assert.equal(rows[1].closeness, rows[2].closeness);
 });
+
+test("posts for a teammate, a co-founder or a talk are read beside the usual kinds; one that gives no hint of where it is open stands further", async t => {
+  const { db, add, read } = await database();
+  t.after(() => db.close());
+  await add(1, "Data side project, no hint of a country", DATA, { kind: "team", country_code: null, extra: { who: "unclear", pay_status: "unknown" } });
+  await add(2, "Data freelance work", DATA, { posted_at: "2026-11-01T00:00:00Z" });
+  await add(3, "Data co-founder", DATA, { kind: "cofounder", extra: { pay_status: "share" } });
+  await add(4, "A talk with data people", DATA, { kind: "coffee_chat", posted_at: "2026-11-02T00:00:00Z" });
+  await add(5, "Data contest", DATA, { kind: "contest" });
+  const rows = await read(foundSql({ personId: ME, person: DATA, country: "KR", limit: 10 }));
+  assert.deepEqual(rows.map(row => row.title), ["Data co-founder", "A talk with data people", "Data freelance work", "Data side project, no hint of a country"]);
+  assert.equal(rows[3].closeness, rows[0].closeness);
+});

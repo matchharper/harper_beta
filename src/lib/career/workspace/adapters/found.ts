@@ -66,7 +66,7 @@ const listing = (scope: WorkspaceScope, item: FoundWork): WorkspaceListing => ({
 
 export const foundAdapter: WorkspaceAdapter = {
   prefix: "found/",
-  description: `Paid work found on ${FOUND_WHAT} (contract, freelance, part-time, advising), the closest to this person first and without what is already on their page. Read-only; search finds by words among all of it.`,
+  description: `Paid work found on ${FOUND_WHAT} (contract, freelance, part-time, advising), and a few posts that look for a co-founder, a teammate or a coffee chat, the closest to this person first and without what is already on their page. Read-only; search finds by words among all of it.`,
   hidden,
   async list(scope, folder, cursor) {
     if (hidden(scope)) throw notFound(folder);

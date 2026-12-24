@@ -1,6 +1,7 @@
 /**
  * Paid work found outside Harper that is not a full-time job: contract, freelance, part-time and advisory work. With
- * FOUND_NUMBERS.addressedAnyKind on, also full-time, internship and unstated posts that Harper can write to.
+ * FOUND_NUMBERS.addressedAnyKind on, also full-time, internship and unstated posts that Harper can write to. Behind
+ * them, a few posts that look for a co-founder, a teammate or a coffee chat (FOUND_NUMBERS.withoutPayShare).
  *
  * The collector (repo data_sc, `opportunities/`) reads boards and feeds and keeps each post as one row of
  * `found_posts`, with what the post itself says: who posted it, what it pays, when and where, how to respond.
@@ -70,12 +71,28 @@ export const FOUND_NUMBERS = {
    * collector closes such posts after 30 days. First value, set by Claude on 2026-12-24, not measured.
    */
   ageWeight: 0.05,
+  /**
+   * Posts that look for a co-founder, a teammate or a coffee chat, and any post that says it pays nothing fixed (unpaid, a
+   * share, commission only): kept because they can be worth it to someone (Shaun, 2026-12-24 20:13), behind the paid ones.
+   * Of what is handed over at once, never more than this share (one in five; none when fewer than five are taken), after
+   * the paid ones, and in a full list only in place of a last one that is further from the person. 0: they are not read
+   * at all unless their kind is asked for.
+   */
+  withoutPayShare: 0.2 as number,
+  /**
+   * A post whose text gives no hint of which countries it is open to (extra.who "unclear", read by the collector's model)
+   * is ordered as if it stood this much further, and is handed over after those that say. Of 1,026 posts in English for work
+   * that is not full-time read on 2026-12-24, 689 took people of certain countries only, 114 anyone, and 223 gave no hint. Not measured.
+   */
+  unclearWeight: 0.05,
   /** When a category's text is given, how much it counts beside the person's own card. */
   aboutShare: 0.5,
 } as const;
 
 /** The kinds of work that are taken on beside a job. Internships and full-time postings come through the posting search. */
 export const BESIDE_JOB_KINDS = ["contract", "part_time", "freelance", "advisory"] as const;
+/** Not work that is paid for but people to build or talk with: read under FOUND_NUMBERS.withoutPayShare. */
+export const TOGETHER_KINDS = ["cofounder", "team", "coffee_chat"] as const;
 /** Kinds weighed too when Harper can write to the post (FOUND_NUMBERS.addressedAnyKind); so is a post with no kind. */
 const ADDRESSED_KINDS = ["full_time", "internship"] as const;
 export type PosterRole = "founder" | "employee" | "search_firm" | "relay";
@@ -90,7 +107,16 @@ const SHOWN_VIEWS = ["interest", "apply_link"] as const;
  * `basis`: "stated" the post itself gives the amount; "estimated" the site that listed the post estimated it;
  * "listed" a listing site gives it and nobody checked it against the post (a platform-wide range, or no source given).
  */
-export type FoundPay = { min: number | null; max: number | null; currency: string | null; period: string | null; text: string | null; basis: "stated" | "estimated" | "listed" };
+export type FoundPay = {
+  min: number | null; max: number | null; currency: string | null; period: string | null; text: string | null; basis: "stated" | "estimated" | "listed";
+  /** Whether it pays, as the collector read it (extra.pay_status). Absent on rows from before it was kept. */
+  status?: PayStatus;
+  /** The post's own words on pay (extra.pay_status_why), when the collector kept some. */
+  words?: string | null;
+};
+/** stated: an amount is written; paid: paid work without the amount; commission: nothing fixed; share: equity or revenue; unpaid: it says so; unknown: it says nothing. */
+const PAY_STATUSES = ["stated", "paid", "commission", "share", "unpaid", "unknown"] as const;
+export type PayStatus = (typeof PAY_STATUSES)[number];
 
 export type FoundWork = {
   id: string;
@@ -108,13 +134,17 @@ export type FoundWork = {
   /** The profile a post was written from, when no company is given for it. Only tells one writer's posts from another's; it is never written into what Harper reads. */
   writtenFrom: string | null;
   summary: string | null;
-  /** Null: the post states no amount. */
+  /** Null: no amount, and the collector did not note whether it pays. */
   pay: FoundPay | null;
   place: string | null;
   workMode: string | null;
   /** ISO codes of the countries it is open to; empty with `worldwide` true is anywhere, empty with null is not stated. */
   countries: string[];
   worldwide: boolean | null;
+  /** The countries, or anywhere, were read out of the post's text by the collector's model rather than given by the board. */
+  openRead?: boolean;
+  /** Nothing in the post hints at where it is open (extra.who). Such posts come after those that say. */
+  openUnclear?: boolean;
   hoursPerWeek: number | null;
   /** Hours as the board writes them when it gives a range ("10 - 20 hrs a week"): a range is not cut down to one number. */
   hoursText?: string | null;
@@ -186,6 +216,10 @@ function fromRow(row: Row): FoundWork | null {
   const countries = strings(json(row.countries)).map(code => code.toUpperCase());
   const country = text(row.country_code)?.toUpperCase();
   const route = text(row.contact_route);
+  const status = (PAY_STATUSES as readonly string[]).includes(extra.pay_status) ? extra.pay_status as PayStatus : undefined;
+  // What the collector noted beside the status: "text:" and "model:" are followed by words of the post worth reading out; "word:" by the piece a rule matched, often cut mid-word.
+  const words = /^(?:text|model):(.+)$/.exec(String(extra.pay_status_why ?? ""))?.[1].trim() || null;
+  const worldwide = typeof row.worldwide === "boolean" ? row.worldwide : null;
   // An address found elsewhere is kept by the collector but, while it does not count, the post is shown as one to read where it was posted.
   const respond = row.member_view === "interest" && route === "found_email" && !FOUND_NUMBERS.foundAddressCounts ? "apply_link" : row.member_view;
   return {
@@ -193,13 +227,16 @@ function fromRow(row: Row): FoundWork | null {
     kind: text(row.kind), poster: text(row.poster_name), posterType: text(row.poster_type), summary: text(row.summary),
     posterRole: Object.hasOwn(POSTER_ROLES, String(extra.poster_role)) ? extra.poster_role : null,
     writtenFrom: text(row.poster_name) ? null : text(row.author_profile_url)?.toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "") ?? null,
-    pay: min === null && max === null ? null : {
+    pay: min === null && max === null && !status ? null : {
       min, max, currency: text(row.pay_currency), period: text(row.pay_period), text: text(stated.text),
       basis: stated.estimated === true ? "estimated" : extra.pay_from_aggregator === true && extra.pay_source !== "listing" ? "listed" : "stated",
+      ...(status ? { status, words } : {}),
     },
     place: text(row.location_text), workMode: text(row.work_mode),
     countries: countries.length ? countries : country ? [country] : [],
-    worldwide: typeof row.worldwide === "boolean" ? row.worldwide : null,
+    worldwide,
+    ...(extra.country_basis === "model" ? { openRead: true } : {}),
+    ...(extra.who === "unclear" && !worldwide && !countries.length && !country ? { openUnclear: true } : {}),
     hoursPerWeek: number(row.hours_per_week), hoursText: text(extra.hours_text), timeSlots: strings(json(row.time_slots)), duration: text(row.duration_text),
     deadline: text(row.deadline), openEnded: typeof row.deadline_open_ended === "boolean" ? row.deadline_open_ended : null,
     postedAt: text(row.posted_at),
@@ -308,6 +345,8 @@ export type FoundQuery = {
 const AGED = ` - CASE WHEN i.extra ->> 'found_by' IS NULL OR i.posted_at IS NULL THEN 0
     ELSE ${FOUND_NUMBERS.ageWeight} * LEAST(1, GREATEST(0, EXTRACT(EPOCH FROM (now() - i.posted_at)) / 2592000.0)) END`;
 
+const UNCLEAR = ` - CASE WHEN i.extra ->> 'who' = 'unclear' THEN ${FOUND_NUMBERS.unclearWeight} ELSE 0 END`;
+
 /**
  * The SQL that reads open found work for one person, closest first. The collector keeps a title's meaning as 1,536
  * numbers (the same as `role_search.embedding`); a person's card is kept as the first 512 of the same model, so the
@@ -315,7 +354,7 @@ const AGED = ` - CASE WHEN i.extra ->> 'found_by' IS NULL OR i.posted_at IS NULL
  * every name is written with its schema.
  */
 export function foundSql(query: FoundQuery): string {
-  const kinds = (query.kinds?.length ? query.kinds : BESIDE_JOB_KINDS).filter(kind => /^[a-z_]+$/.test(kind));
+  const kinds = (query.kinds?.length ? query.kinds : [...BESIDE_JOB_KINDS, ...(FOUND_NUMBERS.withoutPayShare > 0 ? TOGETHER_KINDS : [])]).filter(kind => /^[a-z_]+$/.test(kind));
   const ofKinds = `i.kind IN (${kinds.map(sqlLiteral).join(",") || "''"})`;
   // Kinds that were asked for are answered as asked.
   const anyKind = !query.kinds?.length && (query.addressedAnyKind ?? FOUND_NUMBERS.addressedAnyKind);
@@ -345,7 +384,7 @@ export function foundSql(query: FoundQuery): string {
   return `${query.person || query.about ? `WITH q AS MATERIALIZED (SELECT ${query.person ? vectorSql(query.person) : "NULL::public.halfvec"} AS person, ${query.about ? vectorSql(query.about) : "NULL::public.halfvec"} AS about)\n` : ""}SELECT ${COLUMNS.map(column => `i.${column}`).join(", ")}, ${closeness} AS closeness
 FROM public.${FOUND_TABLE} i
 WHERE ${where.join("\n  AND ")}
-ORDER BY ${closeness}${AGED} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
+ORDER BY ${closeness}${AGED}${UNCLEAR} DESC NULLS LAST, i.posted_at DESC NULLS LAST, i.id
 LIMIT ${limit}`;
 }
 
@@ -409,16 +448,16 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
   const kept = (rows: Row[]) => ableOnly(withoutTheirOwn(rows.flatMap(row => fromRow(row) ?? []), card, blocked), profile, left);
   // Read more than is shown: some fall to the one-poster and one-source limits, the person's own company and companies they blocked.
   const read = Math.min(200, args.limit * 8 + 8);
-  // A search Harper typed is answered as asked: the one-source limit is for what Harper is handed without asking.
-  const bySource = !args.words?.length;
+  // A search Harper typed, and kinds asked for, are answered as asked: the limits are for what Harper is handed without asking.
+  const bySource = !args.words?.length && !args.kinds?.length;
   const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
-  if (person || aboutVector) return result({ items: spread(addressFirst(kept(rows), bySource), args.limit, bySource), method: "meaning", country });
+  if (person || aboutVector) return result({ items: handOver(kept(rows), args.limit, bySource), method: "meaning", country });
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
   const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
   const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
-  return result(shared.length ? { items: spread(addressFirst(shared, bySource), args.limit, bySource), method: "words", country }
-    : { items: spread(addressFirst(items, bySource), args.limit, bySource), method: "newest", country });
+  return result(shared.length ? { items: handOver(shared, args.limit, bySource), method: "words", country }
+    : { items: handOver(items, args.limit, bySource), method: "newest", country });
 }
 
 /**
@@ -434,11 +473,43 @@ export function ableOnly(items: FoundWork[], profile: AbilityProfile | null, lef
   });
 }
 
-/** Posts that give an address first, each group in the order given. Only for what Harper is handed without asking. */
+/**
+ * Posts that give an address first, each group in the order given, and after all of them the posts that give no hint of
+ * where they are open. Only for what Harper is handed without asking.
+ */
 export function addressFirst(items: FoundWork[], unasked: boolean): FoundWork[] {
-  if (!unasked || !FOUND_NUMBERS.addressFirst) return items;
+  if (!unasked) return items;
   // An address in the post, then one found elsewhere, then the rest.
-  return [...items.filter(item => item.addressFrom === "post"), ...items.filter(item => item.address && item.addressFrom !== "post"), ...items.filter(item => !item.address)];
+  const ordered = (some: FoundWork[]) => !FOUND_NUMBERS.addressFirst ? some
+    : [...some.filter(item => item.addressFrom === "post"), ...some.filter(item => item.address && item.addressFrom !== "post"), ...some.filter(item => !item.address)];
+  return [...ordered(items.filter(item => !item.openUnclear)), ...ordered(items.filter(item => item.openUnclear))];
+}
+
+/** Nothing fixed is paid for it as far as the post says: a co-founder, a teammate or a talk is looked for without pay being named, or the post says unpaid, a share or commission only. */
+export function withoutPay(item: Pick<FoundWork, "kind" | "pay">): boolean {
+  const status = item.pay?.status;
+  if (status === "stated" || status === "paid") return false;
+  return status === "unpaid" || status === "share" || status === "commission" || (TOGETHER_KINDS as readonly string[]).includes(item.kind ?? "");
+}
+
+/**
+ * What is handed over: the paid ones by the limits of `spread`, then at most FOUND_NUMBERS.withoutPayShare that pay
+ * nothing fixed. When the paid ones fill the places, one without pay takes the last place only if it is closer to the
+ * person than the post that stood there. What was asked for by words or kind is only held to one per poster.
+ */
+export function handOver(items: FoundWork[], limit: number, unasked: boolean): FoundWork[] {
+  if (!unasked) return spread(items, limit);
+  const paid = spread(addressFirst(items.filter(item => !withoutPay(item)), true), limit, true);
+  const more = spread(items.filter(withoutPay), Math.floor(limit * FOUND_NUMBERS.withoutPayShare));
+  const added: FoundWork[] = [];
+  for (const item of more) {
+    if (paid.length + added.length >= limit) {
+      if (!paid.length || (item.closeness ?? 0) <= (paid[paid.length - 1].closeness ?? 0)) break;
+      paid.pop();
+    }
+    added.push(item);
+  }
+  return [...paid, ...added];
 }
 
 function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
@@ -497,6 +568,7 @@ export const FOUND_WHAT = FOUND_NUMBERS.addressedAnyKind
 
 const KINDS: Record<string, string> = {
   full_time: "full-time job", contract: "contract work", part_time: "part-time work", freelance: "freelance project", advisory: "advising", internship: "internship",
+  cofounder: "looking for a co-founder", team: "looking for a teammate (a side project or a team just starting)", coffee_chat: "a coffee chat: a talk, not work",
 };
 const PERIODS: Record<string, string> = { hour: "an hour", day: "a day", week: "a week", month: "a month", year: "a year", project: "for the project" };
 // `full_time`: the board marks it as full-time hours (a contract worked like a job for its length), so not something done beside a job.
@@ -504,11 +576,21 @@ const SLOTS: Record<string, string> = { weekend: "weekends", weekday_evening: "w
 
 const amount = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-/** What the post says it pays, in the post's own money and period. */
+/** Without an amount in numbers: whether it pays, as the post says it. An amount that was not said is never made to sound like no pay, or the other way round. */
+const PAY_WORDS: Record<PayStatus, string> = {
+  stated: "an amount is written in the post", paid: "paid, but the amount is not stated in the post", commission: "commission only, nothing fixed is paid",
+  share: "no pay: a share of the equity or the income instead", unpaid: "unpaid, the post says so", unknown: "the post does not say whether it pays",
+};
+
+/** What the post says it pays, in the post's own money and period; without an amount, whether it pays at all. */
 export function payLine(pay: FoundPay | null): string {
   if (!pay) return "no amount is stated in the post";
+  if (pay.min === null && pay.max === null) {
+    const status = pay.status ?? "unknown";
+    return `${PAY_WORDS[status]}${pay.words && status !== "unknown" && status !== "paid" ? ` ("${pay.words}")` : ""}`;
+  }
   const range = pay.min !== null && pay.max !== null && pay.min !== pay.max ? `${amount(pay.min)}–${amount(pay.max)}` : amount((pay.min ?? pay.max)!);
-  const amountText = [pay.currency, range, pay.period ? PERIODS[pay.period] ?? pay.period : ""].filter(Boolean).join(" ");
+  const amountText = [pay.currency, range, pay.period ? PERIODS[pay.period] ?? pay.period : "", pay.status === "commission" || pay.status === "share" ? `(${PAY_WORDS[pay.status]})` : ""].filter(Boolean).join(" ");
   return pay.basis === "estimated" ? `${amountText} (an estimate by the site that listed it; the post states no amount)`
     : pay.basis === "listed" ? `${amountText} (as the listing site gives it; not checked against the post)` : amountText;
 }
@@ -516,7 +598,8 @@ export function payLine(pay: FoundPay | null): string {
 export function foundWhere(item: FoundWork): string {
   const mode = item.workMode === "remote" ? "remote" : item.workMode === "hybrid" ? "partly on site" : item.workMode === "onsite" ? "on site" : "";
   // "Remote" says nothing of which countries may take it: where the post does not say, the line says so.
-  const from = item.worldwide ? "open to people anywhere" : item.countries.length ? `open to people in ${item.countries.join(", ")}` : "which countries it is open to is not stated";
+  const from = item.worldwide ? `open to people anywhere${item.openRead ? " (as read from the post)" : ""}`
+    : item.countries.length ? `open to people in ${item.countries.join(", ")}${item.openRead ? " (as read from the post)" : ""}` : "which countries it is open to is not stated";
   return [mode, item.place, from].filter(Boolean).join(" · ");
 }
 
@@ -556,7 +639,7 @@ export function foundIndexLine(item: FoundWork): string {
  * What every file under found/ is, said once where several are shown together. The wording keeps clear of how Harper
  * looks for people ("outside Harper", "beyond"): a person's own inputs never say that (tools/connections.test.ts).
  */
-export const FOUND_NOTE = "Paid work Harper's collector read on job boards: not a request from a member, and nobody at Harper has spoken with whoever posted it. Each states only what its post states. One is on their opportunities page only once you put it there (upsert_opportunities with its file as target and a line on why it is for them).";
+export const FOUND_NOTE = "Paid work Harper's collector read on job boards: not a request from a member, and nobody at Harper has spoken with whoever posted it. Each states only what its post states. One is on their opportunities page only once you put it there (upsert_opportunities with its file as target and a line on why it is for them). A few look for a co-founder, a teammate or a coffee chat and may pay nothing: their Pay line says what the post says of pay, and when you put one on their page your line says it to them plainly.";
 
 /** The facts of one post, as lines. */
 function factLines(item: FoundWork, day: DayText): string[] {

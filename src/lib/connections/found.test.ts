@@ -117,6 +117,69 @@ test("one board does not fill the places while other boards have something to sh
   setPeopleEmbedder(null);
 });
 
+test("whether it pays is said in five different ways, and never guessed", async () => {
+  const line = async (extra: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+    const { admin } = world([row(1, { extra, ...over })]);
+    return payLine((await foundByName(admin, foundName(id(1)), new Date("2026-12-24T00:00:00Z")))!.pay);
+  };
+  assert.equal(await line({ pay_status: "paid", pay_status_why: "word:원고료" }), "paid, but the amount is not stated in the post");
+  assert.equal(await line({ pay_status: "unknown", pay_status_why: "" }), "the post does not say whether it pays");
+  assert.equal(await line({ pay_status: "unpaid", pay_status_why: "model:별도의 보수 없이" }), 'unpaid, the post says so ("별도의 보수 없이")');
+  assert.equal(await line({ pay_status: "share", pay_status_why: "word:수익 나면 배분" }), "no pay: a share of the equity or the income instead");
+  assert.equal(await line({ pay_status: "commission", pay_status_why: "word:commission-only" }), "commission only, nothing fixed is paid");
+  assert.equal(await line({ pay_status: "stated", pay_status_why: "text:사례비 7만원" }), 'an amount is written in the post ("사례비 7만원")');
+  const amount = { pay_min: 2500000, pay_currency: "KRW", pay_period: "month" };
+  assert.equal(await line({ pay_status: "stated", pay_status_why: "amount" }, amount), "KRW 2,500,000 a month");
+  assert.equal(await line({ pay_status: "commission", pay_status_why: "word:기본급 없" }, amount), "KRW 2,500,000 a month (commission only, nothing fixed is paid)");
+  // A row from before the collector kept it reads as it did.
+  assert.equal(await line({}), "no amount is stated in the post");
+});
+
+test("posts for a teammate, a co-founder or a talk come behind the paid ones, one in five at most, and only when closer than the last", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const team = (n: number, over: Record<string, unknown> = {}) => row(n, { source: `s${n}`, kind: "team", extra: { pay_status: "unknown", pay_status_why: "" }, ...over });
+  const paid = (n: number) => row(n, { source: `s${n}`, extra: { pay_status: "paid", pay_status_why: "kind:freelance" } });
+  const titles = async (rows: Array<Record<string, unknown>>, over: Partial<Parameters<typeof foundFor>[2]> = {}) =>
+    (await foundFor(world(rows).admin, newStore(), { personId: ME, limit: 5, ...over })).items.map(item => item.title);
+  // Closest first: two team posts stand first and third. One takes the last place, after the paid ones.
+  assert.deepEqual(await titles([team(1), paid(2), team(3), paid(4), paid(5), paid(6), paid(7), paid(8)]), ["Work 2", "Work 4", "Work 5", "Work 6", "Work 1"]);
+  // Further from the person than every paid one shown: it stays out.
+  assert.deepEqual(await titles([paid(1), paid(2), paid(3), paid(4), paid(5), team(6)]), ["Work 1", "Work 2", "Work 3", "Work 4", "Work 5"]);
+  // Little else to show: still one of five, and none when fewer than five are taken.
+  assert.deepEqual(await titles([team(1), team(2), paid(3), team(4)]), ["Work 3", "Work 1"]);
+  assert.deepEqual(await titles([team(1), paid(2)], { limit: 4 }), ["Work 2"]);
+  // Freelance work that pays by commission only, or in shares, is held to the same.
+  const shares = row(1, { source: "a", extra: { pay_status: "share", pay_status_why: "word:지분" } }), commission = row(2, { source: "b", extra: { pay_status: "commission", pay_status_why: "word:commission" } });
+  assert.deepEqual(await titles([shares, commission, paid(3)]), ["Work 3", "Work 1"]);
+  // A teammate who is paid is paid work; what Harper asks for by words or by kind is answered as asked.
+  assert.deepEqual(await titles([team(1, { extra: { pay_status: "stated", pay_status_why: "text:월 100만원" } }), paid(2)]), ["Work 1", "Work 2"]);
+  assert.deepEqual(await titles([team(1), team(2), paid(3)], { words: ["work"] }), ["Work 1", "Work 2", "Work 3"]);
+  assert.deepEqual(await titles([team(1), team(2)], { kinds: ["team"] }), ["Work 1", "Work 2"]);
+  const { admin, sql } = world([team(1)]);
+  await foundFor(admin, newStore(), { personId: ME, limit: 5 });
+  assert.match(sql[0], /'cofounder','team','coffee_chat'/);
+  const text = renderFound((await foundByName(admin, foundName(id(1)), new Date("2026-12-24T00:00:00Z")))!);
+  assert.match(text, /- Kind: looking for a teammate \(a side project or a team just starting\)\n/);
+  assert.match(text, /- Pay: the post does not say whether it pays\n/);
+  setPeopleEmbedder(null);
+});
+
+test("a post that gives no hint of where it is open comes after those that say; a country read from the text is told as read", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  const bare = { country_code: null, countries: [], worldwide: null };
+  const rows = [
+    row(1, { source: "a", ...bare, member_view: "interest", contact_route: "posted_email", extra: { who: "unclear" } }), row(2, { source: "b" }),
+    row(3, { source: "c", ...bare, worldwide: true, extra: { who: "anywhere", country_basis: "model" } }), row(4, { source: "d", extra: { who: "unclear" } }),
+  ];
+  const { admin, sql } = world(rows);
+  const items = (await foundFor(admin, newStore(), { personId: ME, limit: 5 })).items;
+  // Work 4 has a country from its board, so nothing about it is unclear.
+  assert.deepEqual(items.map(item => item.title), ["Work 2", "Work 3", "Work 4", "Work 1"]);
+  assert.match(sql[0], /'who' = 'unclear' THEN 0\.05/);
+  assert.match(renderFound(items[1]), /open to people anywhere \(as read from the post\)/);
+  setPeopleEmbedder(null);
+});
+
 test("when meaning cannot be compared, the ones that share rare words with their card come first", async () => {
   setPeopleEmbedder(async () => { throw new Error("no embedder"); });
   const { admin, sql } = world([row(1, { title: "Logo design" }), row(2, { title: "Dashboards for a clinic" }), row(3, { title: "Video editing" })]);
