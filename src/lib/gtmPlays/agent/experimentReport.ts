@@ -1,6 +1,6 @@
 /**
- * #5 A/B results in Slack (Shaun 12/9: "결과는 슬랙알림으로 (나 태그해서)"): when a test of agent/experiments.ts is over,
- * one message in #gtm-talent tags Shaun with what each arm got. Pure: experimentReport.server.ts reads the mails and
+ * #5 A/B results in Slack (Shaun 12/9): when a test of agent/experiments.ts is over, one message in #gtm-talent says
+ * what each arm got. It tags no one (Shaun 12/24: only a reply a person has to answer notifies). Pure: experimentReport.server.ts reads the mails and
  * posts; the tests check the numbers and the words.
  *
  * - Each mail counts what happened within MATURE_HOURS of it (the last mails count like the first). 가입 is the Harper
@@ -102,7 +102,7 @@ export function spanLabel(test: Pick<AgentExperiment, "from" | "days">): string 
  * differences, and what goes out now (the fallback arm) until Shaun decides.
  */
 export function armTestMessage(args: {
-  test: AgentExperiment; numbers: Record<string, ArmNumbers>; mention: string; hours: number;
+  test: AgentExperiment; numbers: Record<string, ArmNumbers>; hours: number;
 }): { text: string; blocks: SlackBlock[] } {
   const { test } = args;
   const [first, second] = test.arms;
@@ -120,7 +120,7 @@ export function armTestMessage(args: {
     differenceLine("페이지 방문율", labels, { x: a.clicked, n: a.sent }, { x: b.clicked, n: b.sent }),
   ];
   const fallback = test.arms.find((arm) => arm.arm === test.fallback)?.label ?? test.fallback;
-  const intro = `${args.mention} ${spanLabel(test)}에 보낸 메일을 반씩 나눠 비교했어요 (각 메일 ${args.hours}시간 안의 반응).`;
+  const intro = `${spanLabel(test)}에 보낸 메일을 반씩 나눠 비교했어요 (각 메일 ${args.hours}시간 안의 반응).`;
   const after = `지금은 ${fallback}으로 보내고 있어요. 바꿀지 정해 주시면 반영할게요.`;
   const text = `${title} ${verdict[0]}`;
   return {
@@ -167,7 +167,7 @@ export const REGION_LABELS: Record<ReturnType<typeof regionOf>, string> = {
  * a region has mails on both sides.
  */
 export function sendTimeMessage(args: {
-  test: AgentExperiment; before: Record<string, ArmNumbers>; during: Record<string, Record<string, ArmNumbers>>; mention: string; hours: number;
+  test: AgentExperiment; before: Record<string, ArmNumbers>; during: Record<string, Record<string, ArmNumbers>>; hours: number;
 }): { text: string; blocks: SlackBlock[] } {
   const { test } = args;
   const title = `[gtm agent · ${test.title} 결과]`;
@@ -192,7 +192,7 @@ export function sendTimeMessage(args: {
     }
   }
   const intro = [
-    `${args.mention} ${spanLabel(test)}부터 해외 수신자는 현지 시간에 맞춰 보냈어요. 이전 4주(모두 한국 시간 9~21시)와 비교했어요 (각 메일 ${args.hours}시간 안의 반응, 가입/보냄).`,
+    `${spanLabel(test)}부터 해외 수신자는 현지 시간에 맞춰 보냈어요. 이전 4주(모두 한국 시간 9~21시)와 비교했어요 (각 메일 ${args.hours}시간 안의 반응, 가입/보냄).`,
     "장소를 모르는 영어 메일은 나누지 않고 지금처럼 한국 보내는 시간에 보냈어요 (첫 칸에 적었어요).",
   ].join("\n");
   const fallback = test.arms.find((arm) => arm.arm === test.fallback)?.label ?? test.fallback;

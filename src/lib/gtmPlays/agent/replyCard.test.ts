@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConversationMessage } from "./conversation";
-import { cardAction, replyCard, type ReplyCard, type ReplyCardNote, type ReplyCardState } from "./replyCard";
+import { cardAction, cardThread, replyCard, type ReplyCard, type ReplyCardNote, type ReplyCardState } from "./replyCard";
 
 const person = { id: "00000000-0000-4000-8000-000000000001", name: "Kim Minji", email: "candidate@example.com", source: "linkedin", isTest: false };
 let next = 0;
@@ -102,4 +102,20 @@ test("the card goes to the bottom again for a new mail or a new hand-off, and ch
   assert.equal(act(waits, waiting), "none");
   assert.equal(act(waits, waiting, { latestThread: "T2" }), "post");
   assert.equal(act(waits, waiting, { latestThread: "T2", now: new Date("2026-12-18T00:00:00Z") }), "none");
+});
+
+test("only a card a person has to answer is a message of the channel, once per report; answered, it goes back under the report", () => {
+  const asked = { ...second, decision: "hand_to_human" as const };
+  const waiting = cardOf([first, answer, asked]) as ReplyCard;
+  const answered = cardOf([first, answer, asked, mail("human", "2026-12-10T10:00:00Z", "Sure")]) as ReplyCard;
+  assert.equal(cardThread(waiting, "T1"), null);
+  assert.equal(cardThread(answered, "T1"), "T1");
+  // On its own in the channel (thread null): not posted again on the next ticks, only with the next report.
+  const alone: ReplyCardState = {
+    ts: "9.9", thread: null, report: "T1", stamp: "s", lastId: asked.id, waiting: true, postedAt: "2026-12-10T09:40:00Z",
+  };
+  const now = new Date("2026-12-10T11:00:00Z");
+  assert.equal(cardAction({ state: alone, card: waiting, stamp: "s", latestThread: "T1", now }), "none");
+  assert.equal(cardAction({ state: alone, card: waiting, stamp: "s", latestThread: "T2", now }), "post");
+  assert.equal(cardAction({ state: alone, card: answered, stamp: "s2", latestThread: "T1", now }), "post");
 });
