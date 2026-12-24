@@ -32,7 +32,7 @@ test("the cases name only people who exist, and nobody is both right and to be a
 
 test("it runs every ranking on every request without a network", async () => {
   const results = await evaluate(cases, { fake: true });
-  assert.deepEqual(Object.keys(results), ["current", "profile_only", "two_sided"]);
+  assert.deepEqual(Object.keys(results), ["current", "profile_only", "two_sided", "bilingual", "both_texts"]);
   for (const { perRequest, summary } of Object.values(results)) {
     assert.equal(perRequest.length, cases.requests.length);
     assert.ok(summary.reciprocalRank >= 0 && summary.reciprocalRank <= 1);

@@ -68,6 +68,27 @@ test("for one person: their country and card go into the search, one per poster,
   setPeopleEmbedder(null);
 });
 
+test("one board does not fill the places while other boards have something to show, and fills them when they do not", async () => {
+  setPeopleEmbedder(async texts => texts.map(() => [1, 0, 0, 0]));
+  // The six closest are from one board; two other boards follow.
+  const mixed = world([
+    ...[1, 2, 3, 4, 5, 6].map(n => row(n, { source: "aitrainer" })),
+    row(7, { source: "wishket" }), row(8, { source: "wishket" }), row(9, { source: "himalayas" }),
+  ]);
+  const shown = await foundFor(mixed.admin, newStore(), { personId: ME, limit: 5 });
+  assert.deepEqual(shown.items.map(item => `${item.source}:${item.title}`), ["aitrainer:Work 1", "aitrainer:Work 2", "wishket:Work 7", "wishket:Work 8", "himalayas:Work 9"]);
+  // Only one board has anything: nothing is held back.
+  const single = world([1, 2, 3, 4, 5, 6].map(n => row(n, { source: "aitrainer" })));
+  assert.equal((await foundFor(single.admin, newStore(), { personId: ME, limit: 5 })).items.length, 5);
+  // Two boards, five places: the second board gives its two and the first fills the rest, still closest first.
+  const two = world([...[1, 2, 3, 4].map(n => row(n, { source: "aitrainer" })), row(5, { source: "wishket" }), row(6, { source: "wishket" })]);
+  assert.deepEqual((await foundFor(two.admin, newStore(), { personId: ME, limit: 5 })).items.map(item => item.title), ["Work 1", "Work 2", "Work 3", "Work 5", "Work 6"]);
+  // A search Harper typed is answered as asked.
+  const asked = await foundFor(mixed.admin, newStore(), { personId: ME, limit: 5, words: ["work"] });
+  assert.deepEqual(asked.items.map(item => item.title), ["Work 1", "Work 2", "Work 3", "Work 4", "Work 5"]);
+  setPeopleEmbedder(null);
+});
+
 test("when meaning cannot be compared, the ones that share rare words with their card come first", async () => {
   setPeopleEmbedder(async () => { throw new Error("no embedder"); });
   const { admin, sql } = world([row(1, { title: "Logo design" }), row(2, { title: "Dashboards for a clinic" }), row(3, { title: "Video editing" })]);

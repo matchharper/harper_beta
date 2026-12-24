@@ -30,6 +30,13 @@ export const FOUND_NUMBERS = {
   listed: 20,
   /** One poster fills at most this many of the places, as postings are shown one per company (recommendation doc 2.22). */
   perPoster: 1,
+  /**
+   * While other sources have something to show, one source (one job board) fills at most this share of the places, and
+   * never fewer than `perSource`. With the closest first alone, 65% of the places went to one board's AI evaluation
+   * work and 11 of 24 invented people were shown five posts from that one board (measured 2026-12-24, real embeddings).
+   */
+  perSource: 2,
+  sourceShare: 0.25,
   /** When a category's text is given, how much it counts beside the person's own card. */
   aboutShare: 0.5,
 } as const;
@@ -286,15 +293,17 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
     console.warn("[connections] found work is not ordered by meaning", error instanceof Error ? error.message : String(error));
   }
   const kept = (rows: Row[]) => withoutTheirOwn(rows.flatMap(row => fromRow(row) ?? []), card, blocked);
-  // Read more than is shown: some fall to the one-poster limit, the person's own company and companies they blocked.
-  const read = Math.min(200, args.limit * 4 + 8);
+  // Read more than is shown: some fall to the one-poster and one-source limits, the person's own company and companies they blocked.
+  const read = Math.min(200, args.limit * 8 + 8);
+  // A search Harper typed is answered as asked: the one-source limit is for what Harper is handed without asking.
+  const bySource = !args.words?.length;
   const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
-  if (person || aboutVector) return { items: spread(kept(rows), args.limit), method: "meaning", country };
+  if (person || aboutVector) return { items: spread(kept(rows), args.limit, bySource), method: "meaning", country };
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
   const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
   const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
-  return shared.length ? { items: spread(shared, args.limit), method: "words", country } : { items: spread(items, args.limit), method: "newest", country };
+  return shared.length ? { items: spread(shared, args.limit, bySource), method: "words", country } : { items: spread(items, args.limit, bySource), method: "newest", country };
 }
 
 function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly string[]): FoundWork[] {
@@ -302,17 +311,33 @@ function withoutTheirOwn(items: FoundWork[], card: PersonCard, blocked: readonly
   return items.filter(item => !item.poster || !kept.has(posterKey(item.poster)));
 }
 
-/** At most perPoster from one poster, in the order given. A post without a poster counts for its source. */
-function spread(items: FoundWork[], limit: number): FoundWork[] {
-  const count = new Map<string, number>(), shown: FoundWork[] = [];
-  for (const item of items) {
-    const key = item.poster ? posterKey(item.poster) : `source:${item.source}`;
-    if ((count.get(key) ?? 0) >= FOUND_NUMBERS.perPoster) continue;
-    count.set(key, (count.get(key) ?? 0) + 1);
-    shown.push(item);
+/**
+ * At most perPoster from one poster, in the order given; a post without a poster counts for its source. With
+ * `bySource`, one source also takes at most its share of the places while others have something to show: what it
+ * would have taken beyond that is held back, and comes in only when the others run out. The order stays the one given.
+ */
+export function spread(items: FoundWork[], limit: number, bySource = false): FoundWork[] {
+  const posters = new Map<string, number>(), sources = new Map<string, number>();
+  const shown: Array<{ item: FoundWork; at: number }> = [], held: Array<{ item: FoundWork; at: number }> = [];
+  const perSource = bySource ? Math.max(FOUND_NUMBERS.perSource, Math.ceil(limit * FOUND_NUMBERS.sourceShare)) : Infinity;
+  const posterOf = (item: FoundWork) => (item.poster ? posterKey(item.poster) : `source:${item.source}`);
+  const take = (entry: { item: FoundWork; at: number }) => {
+    const key = posterOf(entry.item);
+    if ((posters.get(key) ?? 0) >= FOUND_NUMBERS.perPoster) return;
+    posters.set(key, (posters.get(key) ?? 0) + 1);
+    sources.set(entry.item.source, (sources.get(entry.item.source) ?? 0) + 1);
+    shown.push(entry);
+  };
+  for (const [at, item] of items.entries()) {
     if (shown.length >= limit) break;
+    if ((sources.get(item.source) ?? 0) >= perSource) held.push({ item, at });
+    else take({ item, at });
   }
-  return shown;
+  for (const entry of held) {
+    if (shown.length >= limit) break;
+    take(entry);
+  }
+  return shown.sort((a, b) => a.at - b.at).map(entry => entry.item);
 }
 
 // --- the text Harper reads -------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
  * right people near the top? Runs the production ranking (`rankByMeaning`) and variants on the same invented people and
  * requests, with the production embedding model.
  *
- *   OPENAI_API_KEY=... pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/peopleRanking/run.ts
+ *   OPENAI_API_KEY=... pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/peopleRanking/run.ts [--cases <file>]
  *   pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/peopleRanking/run.ts --fake    # no network, checks the runner only
  *
  * It writes nothing to any database and reads no member. The variants live here, not in production code.
@@ -16,7 +16,8 @@ import { profileText, type PersonCard } from "@/lib/connections/people";
 import { cosine, rankByMeaning, setPeopleEmbedder, textVectors } from "@/lib/connections/peopleSearch";
 
 type CasePerson = { id: string; headline: string; location: string; bio: string; experience: string[]; education: string[]; openTo: string[]; matching: string };
-type CaseRequest = { id: string; query: string; requestText: string; ideal: string[]; acceptable: string[]; avoid: string[]; note: string };
+/** `altQuery` and `altRequestText` are the same request in the other language (Korean for an English request and the other way round). `cross`: the person it looks for wrote their profile in the other language. */
+type CaseRequest = { id: string; query: string; requestText: string; ideal: string[]; acceptable: string[]; avoid: string[]; note: string; altQuery?: string; altRequestText?: string; cross?: boolean };
 export type Cases = { version: string; people: CasePerson[]; requests: CaseRequest[] };
 export type Order = Array<{ id: string; closeness: number }>;
 type Variant = (request: CaseRequest) => Promise<Order>;
@@ -95,6 +96,21 @@ export async function evaluate(cases: Cases, options: { fake?: boolean } = {}) {
         return { id: person.personId, closeness: Math.sqrt(able * glad) };
       }).sort((a, b) => b.closeness - a.closeness);
     },
+    // The request read in both languages, each person keeping the closer of the two: does a profile in the other language still surface?
+    bilingual: async request => {
+      const first = await rankByMeaning(store, cards, { query: request.query, requestText: request.requestText });
+      const closest = new Map(first.ranked.map(({ card: person, closeness }) => [person.personId, closeness]));
+      if (request.altQuery) {
+        const second = await rankByMeaning(store, cards, { query: request.altQuery, requestText: request.altRequestText ?? "" });
+        for (const { card: person, closeness } of second.ranked) closest.set(person.personId, Math.max(closest.get(person.personId) ?? -1, closeness));
+      }
+      return [...closest].map(([id, closeness]) => ({ id, closeness })).sort((a, b) => b.closeness - a.closeness);
+    },
+    // The cheaper form of the same idea: one request text that carries both languages, so still one vector per request.
+    both_texts: async request => (await rankByMeaning(store, cards, request.altQuery
+      ? { query: `${request.query} / ${request.altQuery}`, requestText: `${request.requestText}\n\n${request.altRequestText ?? ""}` }
+      : { query: request.query, requestText: request.requestText }))
+      .ranked.map(({ card: person, closeness }) => ({ id: person.personId, closeness })),
   };
 
   const results: Record<string, { perRequest: Array<{ id: string } & ReturnType<typeof score>>; summary: Record<string, number> }> = {};
@@ -122,8 +138,18 @@ export function report(cases: Cases, results: Awaited<ReturnType<typeof evaluate
     "",
     "| request | " + Object.keys(results).map(name => `${name}: rank of ideal / of "said no"`).join(" | ") + " |",
     "| --- |" + Object.keys(results).map(() => " --- |").join(""),
-    ...cases.requests.map((request, index) => `| ${request.id} | ${Object.values(results).map(({ perRequest }) => `${perRequest[index].idealRank ?? "-"} / ${perRequest[index].avoidRanks.join(", ") || "-"}`).join(" | ")} |`),
+    ...cases.requests.map((request, index) => `| ${request.id}${request.cross ? " (other language)" : ""} | ${Object.values(results).map(({ perRequest }) => `${perRequest[index].idealRank ?? "-"} / ${perRequest[index].avoidRanks.join(", ") || "-"}`).join(" | ")} |`),
   ];
+  // The same numbers for the requests whose right person wrote their profile in the other language, and for the rest.
+  for (const [label, wanted] of [["other language", true], ["same language", false]] as const) {
+    const picked = cases.requests.map((request, index) => ({ request, index })).filter(({ request }) => Boolean(request.cross) === wanted);
+    if (!picked.length || picked.length === cases.requests.length) continue;
+    lines.push("", `| ${label}: ${picked.length} requests | ideal person in top ${TOP} | mean rank of ideal person |`, "| --- | --- | --- |",
+      ...Object.entries(results).map(([name, { perRequest }]) => {
+        const rows = picked.map(({ index }) => perRequest[index]);
+        return `| ${name} | ${rows.filter(row => row.idealInTop > 0).length} of ${rows.length} | ${two(mean(rows.map(row => row.idealRank ?? cases.people.length)))} |`;
+      }));
+  }
   return lines.join("\n");
 }
 
@@ -133,7 +159,8 @@ async function main() {
     console.error("OPENAI_API_KEY is needed (or --fake to check the runner without a network).");
     process.exit(2);
   }
-  const cases = JSON.parse(readFileSync(new URL("../../../docs/evaluation/people-ranking/cases-v1.json", import.meta.url), "utf8")) as Cases;
+  const given = process.argv.indexOf("--cases");
+  const cases = JSON.parse(readFileSync(given > 0 && process.argv[given + 1] ? process.argv[given + 1] : new URL("../../../docs/evaluation/people-ranking/cases-v1.json", import.meta.url), "utf8")) as Cases;
   const text = report(cases, await evaluate(cases, { fake }), fake ? "fake embedder (runner check only, not a result)" : "text-embedding-3-small, 512 dimensions");
   console.log(text);
   const out = process.argv.indexOf("--out");

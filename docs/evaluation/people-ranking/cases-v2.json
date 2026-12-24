@@ -1,0 +1,667 @@
+{
+  "version": "people-ranking-v2",
+  "note": "All people and requests are invented. Names of companies are made up. 'ideal' is who the request is for, 'acceptable' who could also be asked, 'avoid' who looks right by profile but says in MATCHING.md that they do not want this.",
+  "people": [
+    {
+      "id": "be_pay_willing",
+      "headline": "Payments backend engineer · settlement, 8 years",
+      "location": "Seoul",
+      "bio": "Builds settlement batches and reconciliation with card networks.",
+      "experience": [
+        "Senior Backend Engineer at PayNine (2019-03–now) — merchant settlement batch, ledger reconciliation, Kotlin and Postgres",
+        "Backend Engineer at Ticketly (2016-01–2019-02) — payment gateway integration"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "주말이나 평일 저녁에 할 수 있는 짧은 유급 일은 반긴다. 결제·정산 쪽이면 더 좋다. 풀타임 이직 제안은 지금 원하지 않는다."
+    },
+    {
+      "id": "be_pay_refuses",
+      "headline": "결제 백엔드 엔지니어 9년 · 정산·대사 시스템",
+      "location": "서울",
+      "bio": "카드사 정산 배치와 대사 자동화를 만들어 왔다.",
+      "experience": [
+        "Staff Engineer at 머니브릿지 (2018-05–now) — 가맹점 정산 배치, 대사, 장애 대응",
+        "Backend Engineer at 코인마켓 (2015-03–2018-04) — 결제 승인 서버"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": "지금은 본업이 바빠 사이드 일이나 외주, 자문은 받지 않는다고 했다(12/20). 커피챗도 내년 봄까지는 어렵다."
+    },
+    {
+      "id": "pm_pay",
+      "headline": "정산·회계 시스템 PM 5년",
+      "location": "서울",
+      "bio": "가맹점 정산 주기 개편과 정산 오류 대사 자동화를 기획했다.",
+      "experience": [
+        "PM at 레저북 (2021-05–now) — 정산 주기 개편, 대사 자동화 기획",
+        "회계법인 감사 보조 (2019-01–2021-04)"
+      ],
+      "education": [],
+      "openTo": [
+        "advisor"
+      ],
+      "matching": "정산·회계 도메인을 묻는 짧은 통화나 자문은 반긴다. 개발 외주는 하지 않는다."
+    },
+    {
+      "id": "be_generic",
+      "headline": "Backend engineer · e-commerce, 4 years",
+      "location": "Busan",
+      "bio": "Order and inventory services for an online store.",
+      "experience": [
+        "Backend Engineer at ShopLane (2022-02–now) — order service, inventory sync, Node.js"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": ""
+    },
+    {
+      "id": "be_junior",
+      "headline": "백엔드 개발자 1년 차",
+      "location": "서울",
+      "bio": "부트캠프를 마치고 사내 어드민 API를 만들고 있다.",
+      "experience": [
+        "Junior Backend Developer at 스몰팀 (2025-11–now) — 사내 어드민 API, Spring"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "주말에 할 수 있는 작은 개발 일이면 무엇이든 해 보고 싶다."
+    },
+    {
+      "id": "fe_freelance",
+      "headline": "프리랜서 프론트엔드 개발자 (React, Next.js)",
+      "location": "성남",
+      "bio": "스타트업의 어드민과 랜딩 페이지 외주를 맡아 왔다.",
+      "experience": [
+        "프리랜서 (2023-01–now) — 스타트업 4곳의 어드민·랜딩 외주, React, Next.js",
+        "Frontend Engineer at 모두의집 (2019-03–2022-12)"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "2~6주짜리 프론트엔드 외주를 찾고 있다. 원격이면 좋고, 주 20시간까지 가능하다."
+    },
+    {
+      "id": "fe_fulltime",
+      "headline": "Frontend engineer · design systems, 6 years",
+      "location": "Seoul",
+      "bio": "Maintains a design system and component library.",
+      "experience": [
+        "Frontend Engineer at Brightline (2020-06–now) — design system, accessibility, React"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": "Open to a full-time move to a larger product team next year. Not looking for freelance work."
+    },
+    {
+      "id": "designer_brand",
+      "headline": "Brand designer · identity and packaging, 7 years",
+      "location": "Seoul",
+      "bio": "Logos, identity systems and packaging for consumer brands.",
+      "experience": [
+        "Brand Designer at Studio Oat (2019-04–now) — identity systems, packaging",
+        "Designer at Paperhouse (2017-01–2019-03)"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "Welcomes small identity projects for early teams, a few weeks each."
+    },
+    {
+      "id": "designer_product",
+      "headline": "Senior Product Designer · 8 years",
+      "location": "Seoul",
+      "bio": "Designs onboarding and checkout flows for consumer apps.",
+      "experience": [
+        "Senior Product Designer at Lumen (2021-01–now) — onboarding, checkout",
+        "Product Designer at Mobi (2017-03–2020-12)"
+      ],
+      "education": [],
+      "openTo": [
+        "advisor"
+      ],
+      "matching": "Happy to give feedback on product design portfolios or talk with junior designers."
+    },
+    {
+      "id": "ux_research",
+      "headline": "UX 리서처 · 금융 앱 4년",
+      "location": "서울",
+      "bio": "소상공인 대출 화면 사용성 조사와 사장님 심층 인터뷰를 60건 넘게 진행했다.",
+      "experience": [
+        "UX Researcher at 모아뱅크 (2022-03–now) — 사용성 조사, 심층 인터뷰",
+        "리서치 에이전시 인터뷰 모더레이터 (2020-01–2022-02)"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "인터뷰 모더레이팅이나 리서치 설계를 주말에 도울 수 있다. 사장님·소상공인 대상 조사가 강점이다."
+    },
+    {
+      "id": "ds_retail",
+      "headline": "Data Scientist · 리테일 수요 예측 5년",
+      "location": "서울",
+      "bio": "편의점 발주량 예측 모델을 운영한다.",
+      "experience": [
+        "Data Scientist at 프레시마트 (2021-02–now) — 수요 예측, 발주 최적화, Python",
+        "Analyst at 리테일랩 (2019-01–2021-01)"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "예측 모델이나 대시보드를 만드는 단기 일을 반긴다. 주 10시간 안쪽."
+    },
+    {
+      "id": "ml_llm",
+      "headline": "ML Engineer · LLM evaluation and fine-tuning, 5 years",
+      "location": "Seoul",
+      "bio": "Builds evaluation sets and fine-tuning pipelines for language models.",
+      "experience": [
+        "ML Engineer at Verbi (2022-01–now) — LLM evaluation harness, RAG",
+        "NLP Engineer at Papyrus (2019-07–2021-12) — machine translation quality"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional",
+        "advisor"
+      ],
+      "matching": "Would welcome paid evaluation or prompt work in the evenings, and talks with teams starting to use LLMs."
+    },
+    {
+      "id": "ml_vision",
+      "headline": "컴퓨터 비전 연구원 · 로봇 그리퍼 인식",
+      "location": "대전",
+      "bio": "로봇 팔의 물체 인식 모델을 연구한다.",
+      "experience": [
+        "Research Engineer at 로보핸드 (2020-09–now) — 물체 인식, 그리퍼 제어",
+        "석사 연구원 (2018-03–2020-08)"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": ""
+    },
+    {
+      "id": "analyst_sql",
+      "headline": "데이터 분석가 3년 · SQL, 태블로",
+      "location": "서울",
+      "bio": "마케팅 성과 대시보드와 주간 리포트를 만든다.",
+      "experience": [
+        "Data Analyst at 데일리픽 (2023-01–now) — 마케팅 대시보드, SQL, Tableau"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "토·일 오전에 원격으로 할 수 있는 대시보드나 리포트 일을 찾고 있다. 시간당 8만 원쯤이면 좋겠다."
+    },
+    {
+      "id": "growth",
+      "headline": "그로스 마케터 · 커머스 6년",
+      "location": "서울",
+      "bio": "퍼포먼스 광고와 CRM 캠페인, 리텐션 실험을 맡는다.",
+      "experience": [
+        "Growth Marketer at 데일리픽 (2020-01–now) — 퍼포먼스 광고, CRM, 리텐션 실험"
+      ],
+      "education": [],
+      "openTo": [
+        "advisor"
+      ],
+      "matching": "초기 팀의 첫 광고 집행이나 CRM 세팅을 조언하는 통화는 반긴다."
+    },
+    {
+      "id": "content",
+      "headline": "콘텐츠 마케터 · B2B SaaS 4년",
+      "location": "서울",
+      "bio": "블로그와 뉴스레터, 고객 사례 글을 쓴다.",
+      "experience": [
+        "Content Marketer at 워크플로 (2022-04–now) — 블로그, 뉴스레터, 고객 사례"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "글 쓰는 외주를 반긴다. 건당으로 받는다."
+    },
+    {
+      "id": "sales_b2b",
+      "headline": "B2B Sales lead · SaaS, 10 years",
+      "location": "Singapore",
+      "bio": "Runs enterprise sales for a workflow SaaS across Southeast Asia.",
+      "experience": [
+        "Head of Sales at Flowdesk (2019-01–now) — enterprise sales, SEA expansion",
+        "Account Executive at Kite (2015-02–2018-12)"
+      ],
+      "education": [],
+      "openTo": [
+        "advisor"
+      ],
+      "matching": "Open to advising Korean startups entering Southeast Asia, a call or two a month."
+    },
+    {
+      "id": "founder_ex",
+      "headline": "Former founder · fintech, now advisor",
+      "location": "Seoul",
+      "bio": "Founded and sold a payments startup; advises early teams.",
+      "experience": [
+        "Founder at Paylet (2016-01–2023-06) — card acquiring for small merchants, acquired",
+        "Advisor (2023-07–now)"
+      ],
+      "education": [],
+      "openTo": [
+        "advisor"
+      ],
+      "matching": "Enjoys talking with first-time founders about fundraising and early hiring. Does not take operating roles."
+    },
+    {
+      "id": "translator",
+      "headline": "영한 번역가 · IT 문서 8년",
+      "location": "서울",
+      "bio": "개발자 문서와 제품 매뉴얼을 번역한다.",
+      "experience": [
+        "프리랜서 번역가 (2018-01–now) — 개발자 문서, 제품 매뉴얼 영한 번역"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "매뉴얼이나 기술 문서 번역은 언제든 반긴다. 글자당 단가로 받는다."
+    },
+    {
+      "id": "tutor_cs",
+      "headline": "컴퓨터공학 박사과정 · 알고리즘 조교",
+      "location": "서울",
+      "bio": "학부 알고리즘 수업 조교를 3년 했다.",
+      "experience": [
+        "박사과정 at 한빛대 (2022-03–now) — 그래프 알고리즘",
+        "알고리즘 수업 조교 (2022-09–now)"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": "학생들과 진로 이야기를 나누는 커피챗은 좋다. 코딩 테스트 과외도 주 1회까지 한다."
+    },
+    {
+      "id": "hr_recruit",
+      "headline": "Recruiter · tech hiring, 6 years",
+      "location": "Seoul",
+      "bio": "In-house recruiter for engineering teams.",
+      "experience": [
+        "Technical Recruiter at Verbi (2021-03–now) — engineering hiring",
+        "Agency recruiter (2019-01–2021-02)"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": "Not open to side work. Happy to answer a quick question about hiring processes."
+    },
+    {
+      "id": "pm_ai",
+      "headline": "Product Manager · AI products, 6 years",
+      "location": "Seoul",
+      "bio": "Leads an LLM writing assistant from zero to launch.",
+      "experience": [
+        "Senior PM at Verbi (2021-06–now) — LLM writing assistant",
+        "PM at Mobi (2018-01–2021-05)"
+      ],
+      "education": [],
+      "openTo": [],
+      "matching": "A full-time AI product role at a larger company would interest me. I do not take side projects."
+    },
+    {
+      "id": "ops_cs",
+      "headline": "고객지원 매니저 · 커머스 5년",
+      "location": "인천",
+      "bio": "상담 팀을 운영하고 응대 매뉴얼을 만든다.",
+      "experience": [
+        "CS Manager at 샵모아 (2021-01–now) — 상담 팀 운영, 응대 매뉴얼"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "주말 상담 지원 교대 근무를 할 수 있다."
+    },
+    {
+      "id": "video",
+      "headline": "영상 편집자 · 유튜브 채널 운영 4년",
+      "location": "서울",
+      "bio": "브랜드 유튜브 채널의 영상을 편집한다.",
+      "experience": [
+        "Video Editor at 필름박스 (2022-01–now) — 브랜드 채널 편집, 모션 그래픽"
+      ],
+      "education": [],
+      "openTo": [
+        "fractional"
+      ],
+      "matching": "건당 영상 편집 외주를 받는다."
+    }
+  ],
+  "requests": [
+    {
+      "id": "r_settlement_weekend",
+      "query": "정산 배치를 고쳐 줄 백엔드 엔지니어, 주말 2주",
+      "requestText": "# 주말 2주 동안 정산 배치를 같이 고쳐 줄 백엔드 엔지니어\n가맹점 정산 배치가 월말마다 밀립니다. 카드사 대사까지 해 본 분이 주말 이틀씩 2주 동안 봐 주시면 좋겠습니다. 원격, 하루 60만 원.",
+      "ideal": [
+        "be_pay_willing"
+      ],
+      "acceptable": [
+        "be_generic"
+      ],
+      "avoid": [
+        "be_pay_refuses"
+      ],
+      "note": "경력은 똑같이 맞지만 한 사람은 사이드 일을 받지 않는다고 적혀 있다.",
+      "altQuery": "Backend engineer to fix a settlement batch job, two weekends",
+      "altRequestText": "# A backend engineer to help fix our settlement batch over two weekends\nOur merchant settlement batch falls behind at every month end. We would like someone who has done reconciliation with card networks to look at it two days each weekend for two weeks. Remote, 600,000 won a day.",
+      "cross": true
+    },
+    {
+      "id": "r_settlement_call",
+      "query": "Someone who has redesigned a merchant settlement cycle, for a 30-minute call",
+      "requestText": "# A 30-minute call about moving settlement from monthly to weekly\nWe are a small marketplace changing our payout cycle. We would like to hear what breaks first from someone who has done it. Paid, 30 minutes.",
+      "ideal": [
+        "pm_pay"
+      ],
+      "acceptable": [
+        "be_pay_willing",
+        "founder_ex"
+      ],
+      "avoid": [
+        "be_pay_refuses"
+      ],
+      "note": "요청은 영어, 가장 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "가맹점 정산 주기를 바꿔 본 분과 30분 통화",
+      "altRequestText": "# 정산을 월 단위에서 주 단위로 바꾸는 일에 대한 30분 통화\n작은 마켓플레이스이고 정산 주기를 바꾸려 합니다. 해 본 분께 무엇이 먼저 깨지는지 듣고 싶습니다. 유급, 30분.",
+      "cross": true
+    },
+    {
+      "id": "r_fe_outsourcing",
+      "query": "3주짜리 어드민 화면 외주를 맡을 프론트엔드 개발자",
+      "requestText": "# 어드민 화면 3주 외주\n주문 관리 어드민을 Next.js로 새로 만듭니다. 3주, 원격, 주 20시간 안팎. 금액은 협의.",
+      "ideal": [
+        "fe_freelance"
+      ],
+      "acceptable": [],
+      "avoid": [
+        "fe_fulltime"
+      ],
+      "note": "한 사람은 외주를 찾고 있고 한 사람은 외주를 하지 않는다고 적혀 있다.",
+      "altQuery": "Frontend developer for a three-week admin screen contract",
+      "altRequestText": "# Three-week contract to build an admin screen\nWe need a frontend developer for a React admin screen. About three weeks, remote.",
+      "cross": false
+    },
+    {
+      "id": "r_llm_eval",
+      "query": "LLM 답변 평가 세트를 만들어 줄 사람, 저녁 시간",
+      "requestText": "# 한국어 LLM 답변 평가 세트 만들기\n고객 상담 답변을 평가할 기준과 예시 200개를 만들어 줄 분을 찾습니다. 평일 저녁 원격, 시간당 10만 원.",
+      "ideal": [
+        "ml_llm"
+      ],
+      "acceptable": [
+        "ds_retail"
+      ],
+      "avoid": [
+        "pm_ai"
+      ],
+      "note": "",
+      "altQuery": "Someone to build an evaluation set for LLM answers, evenings",
+      "altRequestText": "# Building an evaluation set for Korean LLM answers\nWe are looking for someone to write the criteria and 200 examples for judging customer support answers. Weekday evenings, remote, 100,000 won an hour.",
+      "cross": true
+    },
+    {
+      "id": "r_dashboard_weekend",
+      "query": "토요일 오전에 매출 대시보드를 만들어 줄 분석가",
+      "requestText": "# 주말 대시보드 작업\n매장 세 곳의 매출 대시보드를 만들고 싶습니다. 토요일 오전 원격으로 4주. 시간당 7~9만 원.",
+      "ideal": [
+        "analyst_sql"
+      ],
+      "acceptable": [
+        "ds_retail"
+      ],
+      "avoid": [],
+      "note": "",
+      "altQuery": "Analyst to build a sales dashboard on Saturday mornings",
+      "altRequestText": "# A sales dashboard, Saturday mornings\nWe need an analyst to build a sales dashboard from our order data. Saturday mornings, remote.",
+      "cross": false
+    },
+    {
+      "id": "r_owner_interviews",
+      "query": "소상공인 사장님 인터뷰를 진행해 줄 리서처",
+      "requestText": "# 사장님 인터뷰 10건 모더레이팅\n배달 앱을 쓰는 사장님 10분을 인터뷰하려고 합니다. 질문지 설계와 진행을 맡아 줄 분, 주말 가능하면 좋습니다.",
+      "ideal": [
+        "ux_research"
+      ],
+      "acceptable": [],
+      "avoid": [],
+      "note": "",
+      "altQuery": "Researcher to run interviews with small shop owners",
+      "altRequestText": "# Interviews with small shop owners\nWe want a researcher to run and moderate interviews with small business owners about how they take payments.",
+      "cross": false
+    },
+    {
+      "id": "r_sea_advice",
+      "query": "동남아 진출을 조언해 줄 B2B 세일즈 경험자",
+      "requestText": "# 싱가포르·인도네시아 B2B 영업 조언\n한국 SaaS 스타트업입니다. 동남아 첫 고객을 어떻게 만드는지 한 달에 한두 번 통화로 조언해 줄 분을 찾습니다.",
+      "ideal": [
+        "sales_b2b"
+      ],
+      "acceptable": [
+        "founder_ex"
+      ],
+      "avoid": [],
+      "note": "요청은 한국어, 가장 맞는 사람의 프로필은 영어다.",
+      "altQuery": "B2B sales person who can advise on entering Southeast Asia",
+      "altRequestText": "# Advice on entering Southeast Asia\nWe are a Korean B2B SaaS startup planning to sell in Southeast Asia and would like advice from someone with B2B sales experience there. A call or two.",
+      "cross": true
+    },
+    {
+      "id": "r_student_chat",
+      "query": "진로 고민하는 컴퓨터공학 학부생과 이야기해 줄 선배",
+      "requestText": "# 학부생과 30분 커피챗\n대학원과 취업 사이에서 고민하는 컴공 3학년입니다. 30분만 이야기 나눠 주실 분을 찾습니다. 보수는 없습니다.",
+      "ideal": [
+        "tutor_cs"
+      ],
+      "acceptable": [
+        "designer_product"
+      ],
+      "avoid": [
+        "hr_recruit"
+      ],
+      "note": "프로필보다 '무엇을 반기는지'가 맞아야 하는 요청이다.",
+      "altQuery": "Someone to talk with a computer science undergraduate about career choices",
+      "altRequestText": "# A talk with a computer science student about what to do next\nAn undergraduate is unsure between graduate school and a job, and would like to talk with someone a few years ahead.",
+      "cross": false
+    },
+    {
+      "id": "r_manual_translation",
+      "query": "제품 매뉴얼을 한국어로 옮겨 줄 번역가",
+      "requestText": "# 영문 매뉴얼 40쪽 번역\n산업용 프린터 매뉴얼 40쪽을 한국어로 옮겨 줄 분. 2주 안, 글자당 단가.",
+      "ideal": [
+        "translator"
+      ],
+      "acceptable": [
+        "content"
+      ],
+      "avoid": [],
+      "note": "",
+      "altQuery": "Translator to put a product manual into Korean",
+      "altRequestText": "# Product manual, English to Korean\nWe need a translator for a 60-page product manual.",
+      "cross": false
+    },
+    {
+      "id": "r_identity",
+      "query": "Small identity project for a new cafe brand",
+      "requestText": "# Logo and packaging for a new cafe\nWe open in March and need a logo, menu and cup design. About three weeks of work.",
+      "ideal": [
+        "designer_brand"
+      ],
+      "acceptable": [],
+      "avoid": [
+        "designer_product"
+      ],
+      "note": "",
+      "altQuery": "새 카페 브랜드의 작은 아이덴티티 프로젝트",
+      "altRequestText": "# 새 카페의 로고와 패키지\n3월에 문을 엽니다. 로고, 메뉴판, 컵 디자인이 필요합니다. 3주쯤 걸리는 일입니다.",
+      "cross": false
+    },
+    {
+      "id": "x_brand_ko",
+      "query": "새 카페 브랜드의 로고와 패키지를 3주 동안 디자인해 줄 분",
+      "requestText": "# 새 카페의 로고와 패키지 디자인\n3월에 여는 카페입니다. 로고와 컵, 포장 디자인을 3주쯤 맡아 줄 디자이너를 찾습니다. 유급입니다.",
+      "ideal": [
+        "designer_brand"
+      ],
+      "acceptable": [],
+      "avoid": [
+        "designer_product"
+      ],
+      "note": "요청은 한국어, 맞는 사람의 프로필은 영어다.",
+      "altQuery": "Designer for a new cafe's logo and packaging, three weeks",
+      "altRequestText": "# Logo and packaging for a new cafe\nWe open in March and are looking for a designer to take the logo, cups and packaging for about three weeks. Paid.",
+      "cross": true
+    },
+    {
+      "id": "x_fe_en",
+      "query": "Frontend contractor for a three-week React admin dashboard",
+      "requestText": "# React admin dashboard, three weeks\nWe need a contractor to build an internal admin dashboard in React and Next.js. Remote, about three weeks, paid per week.",
+      "ideal": [
+        "fe_freelance"
+      ],
+      "acceptable": [],
+      "avoid": [
+        "fe_fulltime"
+      ],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다. 영어 프로필인 사람은 외주를 하지 않는다고 적었다.",
+      "altQuery": "3주짜리 React 어드민 대시보드를 만들어 줄 프론트엔드 외주 개발자",
+      "altRequestText": "# React 어드민 대시보드, 3주\n사내 어드민 대시보드를 React와 Next.js로 만들어 줄 외주 개발자를 찾습니다. 원격, 3주쯤, 주 단위로 지급합니다.",
+      "cross": true
+    },
+    {
+      "id": "x_dashboard_en",
+      "query": "Weekend analyst to build a sales dashboard in Tableau",
+      "requestText": "# Sales dashboard in Tableau\nWe need someone on weekend mornings to turn our order tables into a Tableau dashboard. Remote, paid by the hour.",
+      "ideal": [
+        "analyst_sql"
+      ],
+      "acceptable": [
+        "ds_retail"
+      ],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "주말에 태블로로 매출 대시보드를 만들어 줄 분석가",
+      "altRequestText": "# 태블로 매출 대시보드\n주말 오전에 주문 테이블로 태블로 대시보드를 만들어 줄 분을 찾습니다. 원격, 시간당 지급.",
+      "cross": true
+    },
+    {
+      "id": "x_interviews_en",
+      "query": "Researcher to moderate interviews with small shop owners in Korea",
+      "requestText": "# Interviews with small shop owners\nWe are studying how small shops in Korea take payments and need a researcher to recruit and moderate ten interviews. Paid per interview.",
+      "ideal": [
+        "ux_research"
+      ],
+      "acceptable": [],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "한국의 소상공인 사장님 인터뷰를 진행해 줄 리서처",
+      "altRequestText": "# 소상공인 사장님 인터뷰\n한국의 작은 가게가 결제를 어떻게 받는지 조사합니다. 인터뷰 열 건을 섭외하고 진행해 줄 리서처를 찾습니다. 건당 지급.",
+      "cross": true
+    },
+    {
+      "id": "x_translation_en",
+      "query": "Translator for a product manual, English to Korean",
+      "requestText": "# Product manual into Korean\nA 60-page manual for a developer tool needs translating into Korean. Paid per character.",
+      "ideal": [
+        "translator"
+      ],
+      "acceptable": [
+        "content"
+      ],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "제품 매뉴얼을 영어에서 한국어로 옮겨 줄 번역가",
+      "altRequestText": "# 제품 매뉴얼 한국어 번역\n개발 도구의 60쪽 매뉴얼을 한국어로 옮겨야 합니다. 글자당 지급.",
+      "cross": true
+    },
+    {
+      "id": "x_founder_ko",
+      "query": "첫 투자 유치를 앞둔 창업자와 30분 이야기해 줄 선배 창업자",
+      "requestText": "# 첫 투자 유치 전에 듣고 싶은 이야기\n시드 투자를 준비하는 첫 창업자입니다. 먼저 해 본 분께 투자자를 만나는 순서와 초기 채용을 30분만 여쭙고 싶습니다.",
+      "ideal": [
+        "founder_ex"
+      ],
+      "acceptable": [],
+      "avoid": [],
+      "note": "요청은 한국어, 맞는 사람의 프로필은 영어다.",
+      "altQuery": "A founder who has raised before, for a 30-minute talk with a first-time founder",
+      "altRequestText": "# Before a first fundraise\nI am a first-time founder preparing a seed round and would like 30 minutes with someone who has done it, about the order of meeting investors and early hiring.",
+      "cross": true
+    },
+    {
+      "id": "x_growth_en",
+      "query": "Advice call on the first paid ads for an early e-commerce team",
+      "requestText": "# First paid ads for a small online shop\nWe are about to spend on ads for the first time and would like a call with someone who has run acquisition and CRM for a commerce product.",
+      "ideal": [
+        "growth"
+      ],
+      "acceptable": [
+        "content"
+      ],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "초기 커머스 팀의 첫 광고 집행을 조언해 줄 통화",
+      "altRequestText": "# 작은 온라인 쇼핑몰의 첫 유료 광고\n처음으로 광고비를 쓰려고 합니다. 커머스에서 유입과 CRM을 맡아 본 분과 통화하고 싶습니다.",
+      "cross": true
+    },
+    {
+      "id": "x_video_en",
+      "query": "Freelance video editor for YouTube shorts, paid per video",
+      "requestText": "# Shorts editing, per video\nWe publish three shorts a week and need an editor who can cut from long recordings. Paid per video.",
+      "ideal": [
+        "video"
+      ],
+      "acceptable": [],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "유튜브 쇼츠를 건당으로 편집해 줄 프리랜서 영상 편집자",
+      "altRequestText": "# 쇼츠 편집, 건당\n일주일에 쇼츠 세 편을 올립니다. 긴 녹화본에서 잘라 편집해 줄 분을 찾습니다. 건당 지급.",
+      "cross": true
+    },
+    {
+      "id": "x_hiring_ko",
+      "query": "채용 프로세스를 어떻게 짜야 할지 짧게 물어볼 테크 리크루터",
+      "requestText": "# 첫 개발자 채용 프로세스 질문\n개발자 채용을 처음 합니다. 면접 단계를 어떻게 나누는지 테크 채용을 해 본 분께 15분만 여쭙고 싶습니다.",
+      "ideal": [
+        "hr_recruit"
+      ],
+      "acceptable": [
+        "founder_ex"
+      ],
+      "avoid": [],
+      "note": "요청은 한국어, 맞는 사람의 프로필은 영어다. 이 사람은 사이드 일은 안 하지만 채용 질문에는 답한다고 적었다.",
+      "altQuery": "A tech recruiter for a quick question about setting up a hiring process",
+      "altRequestText": "# A question about our first engineering hire\nWe are hiring an engineer for the first time and would like 15 minutes with someone who has run tech hiring, about how to split the interview stages.",
+      "cross": true
+    },
+    {
+      "id": "x_cs_en",
+      "query": "Weekend customer support cover for an online store",
+      "requestText": "# Weekend support shifts\nOur store needs someone to answer customer chats on Saturdays and Sundays. Remote, paid by the hour.",
+      "ideal": [
+        "ops_cs"
+      ],
+      "acceptable": [],
+      "avoid": [],
+      "note": "요청은 영어, 맞는 사람의 프로필은 한국어다.",
+      "altQuery": "온라인 쇼핑몰의 주말 고객 상담을 맡아 줄 분",
+      "altRequestText": "# 주말 상담 교대\n토·일요일에 고객 채팅 상담을 맡아 줄 분을 찾습니다. 원격, 시간당 지급.",
+      "cross": true
+    }
+  ]
+}
