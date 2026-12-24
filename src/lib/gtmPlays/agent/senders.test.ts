@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   agentDayCap, brakesAfterSave, capsPerMailbox, coldState, effectiveSenders, firstMailDayRoom, normalizeSenderBrakes, normalizeSenders, pickSender,
   primarySender, senderBraked,
-  senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, sendsNew, threadSender, type AgentSender, type SenderPickState,
+  firstRoomTotal, senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, sendsNew, threadSender, type AgentSender, type SenderPickState,
 } from "./senders";
 
 const resend: AgentSender = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
@@ -187,4 +187,25 @@ test("12/14 자동: first mails the mailboxes may send today; 0 when all wait, s
   assert.equal(firstMailDayRoom([warm], { "a@talentharper.com": { reason: "x", at: "2026-12-16T00:00:00.000Z", since: null } }, day), 0);
   assert.equal(firstMailDayRoom([plain, waiting], {}, day), 40);
   assert.equal(firstMailDayRoom([{ ...plain, dailyCap: null }], {}, day), Number.POSITIVE_INFINITY);
+});
+
+test("first mails today: the cold caps bound them, not the daily maxes, less the follow-ups planned from each mailbox", () => {
+  // 12/24: 5 warming mailboxes at 22 a day, daily max 150 each, and matchharper.com's with no first mails (room 0).
+  const warm = ["a", "b", "c", "d", "e"].map((name): AgentSender => ({ email: `${name}@talentharper.com`, name, enabled: true, dailyCap: 150 }));
+  const ended: AgentSender = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: 150 };
+  const sent: Record<string, number> = { "a@talentharper.com": 7, "b@talentharper.com": 8 };
+  const list: SenderPickState = {
+    ...state([ended, ...warm], sent), coldRoom: (email) => (email === ended.email ? 0 : 22 - (sent[email] ?? 0)),
+  };
+  assert.equal(senderRoomTotal(list), 885, "what the pace shared before: 8 times what could go");
+  assert.equal(firstRoomTotal(list), 95);
+  // Follow-ups planned from a warming mailbox keep their room; the ones from the mailbox without first mails do not count.
+  assert.equal(firstRoomTotal(list, { reserved: new Map([["a@talentharper.com", 10], [ended.email, 40]]) }), 85);
+  assert.equal(firstRoomTotal(list, { reserved: new Map([["a@talentharper.com", 99]]) }), 80, "at most its own room");
+  // The domain's 1.3 times the day before holds them together.
+  assert.equal(firstRoomTotal(list, { domainRoom: (domain) => (domain === "talentharper.com" ? 50 : Infinity) }), 50);
+  assert.equal(firstRoomTotal(list, { domainRoom: () => 50, reserved: new Map([["c@talentharper.com", 5]]) }), 45);
+  // A mailbox stopped or off has none; one without a cold cap has its daily max.
+  assert.equal(firstRoomTotal({ ...list, unavailable: new Map([["c@talentharper.com", "braked"]]) }), 73);
+  assert.equal(firstRoomTotal(state([gmail], { [gmail.email]: 4 })), 6);
 });
