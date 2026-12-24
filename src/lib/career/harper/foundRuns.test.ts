@@ -64,3 +64,10 @@ test("the run is told what was pressed, not what to write", () => {
   assert.match(payload.summary, /pressed "interested" on found\/000000010000\.md/);
   assert.equal(payload.facts.some(fact => /you should|write to them|send/i.test(fact)), false);
 });
+
+test("what Harper has since learned of the poster is told with the press, for a post already on their page", () => {
+  const item = { id: A, name: "000000010000", title: "파트타임 마케터", poster: "Seed Co", kind: "part_time", pay: null, countries: ["KR"], worldwide: false, workMode: "remote", place: null } as unknown as FoundWork;
+  assert.match(describeWanted(item, "jobs@seed.test", "post", "filled").facts.join("\n"), /since written to Harper that the place is taken/);
+  assert.match(describeWanted(item, "jobs@seed.test", "post", "stopped").facts.join("\n"), /nothing can be sent to this address/);
+  assert.deepEqual(describeWanted(item, "jobs@seed.test", "post", "waiting").facts, describeWanted(item, "jobs@seed.test").facts);
+});

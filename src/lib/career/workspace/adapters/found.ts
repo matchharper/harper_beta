@@ -5,7 +5,7 @@
  * gets onto the person's page through upsert_opportunities with its file as target.
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
-import { FOUND_NOTE, FOUND_NUMBERS, FOUND_WHAT, addressFor, foundByName, foundByNames, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, wantedLines, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
+import { FOUND_NOTE, FOUND_NUMBERS, FOUND_WHAT, addressFor, foundByName, foundByNames, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteHanded, noteUnable, noteWeighed, renderFound, renderFoundList, wantedLines, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
 import { runDetached } from "@/lib/server/runDetached";
@@ -101,6 +101,7 @@ export async function foundToWeigh(scope: Pick<WorkspaceScope, "admin" | "userId
   const { items, method, left } = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), about: args.about, limit: args.limit });
   keepLeftOut(store, scope.userId, left);
   if (!items.length) return "";
+  await noteHanded(store, { personId: scope.userId, items }).catch(() => undefined);
   return [
     // Dates as the scored candidates beside it give theirs (reengagementOpportunities.ts).
     `## Paid work found on ${FOUND_WHAT} (dates: Asia/Seoul)`,
@@ -131,6 +132,7 @@ export async function foundForDefaultRun(scope: Pick<WorkspaceScope, "admin" | "
   if (fresh.left?.length) await noteUnable(store, { personId: scope.userId, left: fresh.left, at: args.now }).catch(() => false);
   if (!fresh.items.length && !earlier.length) return "";
   await noteWeighed(store, { personId: scope.userId, names: [...fresh.items, ...earlier].map(item => item.name), runId: args.runId, at: args.now });
+  await noteHanded(store, { personId: scope.userId, items: fresh.items, at: args.now }).catch(() => undefined);
   const day = (value: string) => formatDay(value, "Asia/Seoul");
   return [
     `## Paid work found on ${FOUND_WHAT} (dates: Asia/Seoul)`,

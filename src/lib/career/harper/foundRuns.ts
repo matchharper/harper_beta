@@ -10,7 +10,8 @@
  * Nothing starts for a post without either: they read it and apply where it was posted.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
-import { FOUND_WRITING, addressFor, addressLine, foundByName, foundIndexLine, foundPath, noteWanted, type FoundWork } from "@/lib/connections/found";
+import { FOUND_WRITING, addressFor, addressLine, foundByName, foundIndexLine, foundPath, noteWanted, pastAsking, type FoundWork } from "@/lib/connections/found";
+import type { PosterStanding } from "@/lib/connections/foundPosters";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionRunPayload } from "@/lib/connections/types";
 import { startConnectionRun } from "./connectionWakes";
@@ -25,8 +26,15 @@ export function setWantedStart(start: StartWanted | null) { held[OVERRIDE] = sta
 const start: StartWanted = (admin, { personId, payload, dedupeKey }) =>
   startConnectionRun(admin, { personId, payload, dedupeKey, contactScope: "delegated_work" });
 
+/** What Harper has since learned of whoever posted it, for a post that was on the person's page before that. */
+const PAST: Partial<Record<PosterStanding, string>> = {
+  filled: "Whoever posted it has since written to Harper that the place is taken. The post itself may still be up.",
+  stopped: "Whoever posted it has since asked Harper not to write to them again: nothing can be sent to this address.",
+  dead: "Mail from Harper to this address did not go through before.",
+};
+
 /** What the run is told: what they pressed, what the post is, the address there is and how it is written to. No instruction on what to write. */
-export function describeWanted(item: FoundWork, address: string, from: "post" | "elsewhere" = "post"): ConnectionRunPayload {
+export function describeWanted(item: FoundWork, address: string, from: "post" | "elsewhere" = "post", past?: PosterStanding): ConnectionRunPayload {
   const path = foundPath(item.name);
   return {
     kind: "found_wanted", side: "category", requestId: "",
@@ -34,6 +42,7 @@ export function describeWanted(item: FoundWork, address: string, from: "post" | 
     facts: [
       foundIndexLine(item).replace(/^- /, ""),
       addressLine(address, from),
+      ...(past && PAST[past] ? [PAST[past]!] : []),
       "Whoever posted it is not on Harper and has not heard from Harper about this person. Nothing has been written to them.",
       FOUND_WRITING,
       "Pressing the button told you they want it. It did not say that its pay, hours or length suit them, or what about them may be told to whoever posted it.",
@@ -49,7 +58,8 @@ export async function startWantedRun(admin: TalentAdminClient, args: { personId:
   if (!item) return false;
   const found = await addressFor(admin, item);
   if (!found) return false;
-  const started = await (held[OVERRIDE] ?? start)(admin, { personId: args.personId, payload: describeWanted(item, found.address, found.from), dedupeKey: `career-found-wanted:${args.personId}:${item.name}` });
+  const past = (await pastAsking(admin, await connectionStore(admin), [item], { personId: args.personId, unasked: false })).get(item.id);
+  const started = await (held[OVERRIDE] ?? start)(admin, { personId: args.personId, payload: describeWanted(item, found.address, found.from, past), dedupeKey: `career-found-wanted:${args.personId}:${item.name}` });
   if (started) {
     // For the counts (found.ts foundFunnel). A run that started is not undone because its count could not be kept.
     try {

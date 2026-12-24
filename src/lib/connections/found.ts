@@ -15,6 +15,7 @@
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { FOUND_ABILITY, abilityProfile, abilityRows, ableTo, asksAnything, asksLine, asksOf, leftOut, type AbilityProfile, type FoundAsks } from "./foundAbility";
+import { POSTER_NUMBERS, posterStandings, shownFolder } from "./foundPosters";
 import { guestIdOf, guestMails, type GuestMail } from "./guests";
 import { readPersonCards, type PersonCard } from "./people";
 import { cardSearchText, cardVectors, textHash, textVector, wordScores } from "./peopleSearch";
@@ -495,13 +496,37 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
   // A search Harper typed, and kinds asked for, are answered as asked: the limits are for what Harper is handed without asking.
   const bySource = !args.words?.length && !args.kinds?.length;
   const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read, ...(bySource ? { addressLead: FOUND_NUMBERS.addressLead } : {}) }));
-  if (person || aboutVector) return result({ items: handOver(kept(rows), args.limit, bySource), method: "meaning", country });
+  // What is handed over, without the posts whose poster Harper knows to be past asking (foundPosters.ts); the next ones take their places.
+  const handed = async (items: FoundWork[]): Promise<FoundWork[]> => {
+    const past = new Set<string>(), asked = new Set<string>();
+    for (let round = 0; ; round += 1) {
+      const chosen = handOver(items.filter(item => !past.has(item.id)), args.limit, bySource);
+      const unread = chosen.filter(item => item.address && !asked.has(item.id));
+      if (!unread.length || round >= 8) return chosen.filter(item => !past.has(item.id));
+      for (const item of unread) asked.add(item.id);
+      const standings = await pastAsking(admin, store, unread, { personId: args.personId, unasked: bySource });
+      if (!standings.size) return chosen;
+      for (const id of standings.keys()) past.add(id);
+    }
+  };
+  if (person || aboutVector) return result({ items: await handed(kept(rows)), method: "meaning", country });
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
   const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
   const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
-  return result(shared.length ? { items: handOver(shared, args.limit, bySource), method: "words", country }
-    : { items: handOver(items, args.limit, bySource), method: "newest", country });
+  return result(shared.length ? { items: await handed(shared), method: "words", country }
+    : { items: await handed(items), method: "newest", country });
+}
+
+/** foundPosters.ts for these posts, by their addresses. What cannot be read leaves nothing out. */
+export async function pastAsking(admin: TalentAdminClient, store: ConnectionStore, items: readonly FoundWork[], options: { personId: string; unasked: boolean }) {
+  try {
+    const addressed = await Promise.all(items.map(async item => ({ id: item.id, name: item.name, postedAt: item.postedAt, address: (await addressFor(admin, item))?.address ?? "" })));
+    return await posterStandings(admin, store, addressed.filter(item => item.address), options);
+  } catch (error) {
+    console.warn("[connections] whether posters are past asking was not read", error instanceof Error ? error.message : String(error));
+    return new Map<string, never>();
+  }
 }
 
 /**
@@ -762,6 +787,8 @@ export type FoundState = {
   wanted?: Record<string, { at: string; from: "post" | "elsewhere"; guest?: string }>;
   /** Posts left out because their stated conditions rule this person out, with why. Absent until there is one. Shown to nobody. */
   unable?: Record<string, { at: string; why: string[] }>;
+  /** Posts with an address that were handed to Harper for them, with when: each also stands in the post's own folder, to count the people (foundPosters.ts). */
+  handed?: Record<string, string>;
 };
 /** How many of the weighed are remembered, newest kept: enough for a year of weekly runs. */
 const WEIGHED_KEPT = 300;
@@ -769,8 +796,8 @@ const record = (value: unknown): Record<string, any> => (value && typeof value =
 const parseState = (body: string | undefined): FoundState => {
   try {
     const parsed = record(body ? JSON.parse(body) : {});
-    const wanted = record(parsed.wanted), unable = record(parsed.unable);
-    return { answers: record(parsed.answers), weighed: record(parsed.weighed), ...(Object.keys(wanted).length ? { wanted } : {}), ...(Object.keys(unable).length ? { unable } : {}) };
+    const wanted = record(parsed.wanted), unable = record(parsed.unable), handed = record(parsed.handed);
+    return { answers: record(parsed.answers), weighed: record(parsed.weighed), ...(Object.keys(wanted).length ? { wanted } : {}), ...(Object.keys(unable).length ? { unable } : {}), ...(Object.keys(handed).length ? { handed } : {}) };
   } catch {
     return { answers: {}, weighed: {} };
   }
@@ -904,6 +931,29 @@ export async function noteWeighed(store: ConnectionStore, args: { personId: stri
   });
 }
 
+/**
+ * These posts, which Harper can write to, were handed over for this person. Counted by post (foundPosters.ts), whether
+ * or not the limit is on. What is older than the days it counts for is cleared here, so the count does not grow for good.
+ */
+export async function noteHanded(store: ConnectionStore, args: { personId: string; items: ReadonlyArray<Pick<FoundWork, "name" | "address">>; at?: Date }): Promise<void> {
+  const now = args.at ?? new Date(), at = now.toISOString(), old = new Date(now.getTime() - POSTER_NUMBERS.shownDays * 86_400_000).toISOString();
+  const names = args.items.flatMap(item => (item.address ? [item.name] : []));
+  if (!names.length) return;
+  let over: string[] = [];
+  await changeState(store, args.personId, state => {
+    const handed = { ...state.handed, ...Object.fromEntries(names.map(name => [name, at])) };
+    over = Object.keys(handed).filter(name => handed[name] < old);
+    for (const name of over) delete handed[name];
+    state.handed = handed;
+  });
+  const file = (name: string) => `${shownFolder(name)}${args.personId}`;
+  await Promise.all([
+    // Handed to them before: the first time counts.
+    ...names.map(name => store.writeFile(file(name), at, null, null).catch(error => { if (!(error instanceof StoreConflict)) throw error; })),
+    ...over.map(name => store.deleteFile(file(name))),
+  ]);
+}
+
 /** How many of the left-out are remembered, newest kept. */
 const UNABLE_KEPT = 300;
 
@@ -1005,5 +1055,7 @@ export async function foundStandings(admin: TalentAdminClient, store: Connection
 
 /** The person deleted their account. */
 export async function deleteFoundState(store: ConnectionStore, personId: string): Promise<void> {
+  const { handed } = await foundState(store, personId);
+  await Promise.all(Object.keys(handed ?? {}).map(name => store.deleteFile(`${shownFolder(name)}${personId}`)));
   await store.deleteFile(stateFile(personId));
 }

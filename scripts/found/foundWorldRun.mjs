@@ -6,10 +6,13 @@
  *   1. the post is put on the person's page, they press "interested", their Harper runs, and half an hour passes;
  *   2. the person's side answers once that Harper may write, and half an hour passes. Where whoever posted it was
  *      asked and no mail is written yet, the clock goes on, an hour at a time, into their contact hours.
+ *   3. with --then, the talk goes on after the mail: lines of whoever posted it (`poster: …`) and of the person (`member: …`),
+ *      split by `|`, each said in turn with half an hour after it. What each side was sent in answer is recorded.
  * Nothing is sent: the world keeps mail, holds its rows in memory and reaches only the model providers, and this
  * script stops before the first press unless the world itself confirms all of that (`found safety`).
  *
  *   node scripts/found/foundWorldRun.mjs --env-file <file with the model keys> --out <folder> [--budget 3] [--max-minutes 60] [--no-reply] [--only <name>,<name>]
+ *       [--reply "<what the person says>|<said next, while no mail is written yet>"] [--then "poster: <answer>|member: <answer>"]
  *   node scripts/found/foundWorldRun.mjs --fake --out <folder>      a made-up model, no key (foundWork.test.ts)
  *
  * --after <folder of an earlier run> goes on where that one stopped: presses it finished are taken over as they are,
@@ -42,6 +45,9 @@ const maxMinutes = Number(option("--max-minutes", "60"));
 const out = resolve(option("--out", resolve(root, "docs/evaluation/harper-redesign-comparison/runs", `found-out-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 /** What the person's side answers when their Harper asks whether it may write. --no-reply leaves it unanswered. */
 const reply = process.argv.includes("--no-reply") ? "" : option("--reply", "네, 좋아요. 제 프로필에 있는 경력은 알려도 괜찮아요. 글 쓴 분께 연락해 주세요.");
+/** What the person says, one line after another, until a mail is written: a change to the draft first, then the word to send it. */
+const replies = reply.split("|").map(line => line.trim()).filter(Boolean);
+const then = option("--then").split("|").map(line => /^\s*(poster|member)\s*:\s*(.+)$/s.exec(line)).filter(Boolean).map(([, by, said]) => ({ by, said: said.trim() }));
 const PROVIDER_KEYS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"];
 const started = Date.now();
 const elapsed = () => { const s = Math.round((Date.now() - started) / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -212,8 +218,19 @@ for (const [index, press] of (world.b9?.presses ?? []).entries()) {
   // 2. After the person's side says it may write. Only where a run started and it has not written to them already.
   if (pressed.runStarted && reply && !record.alone.mails.length && (await spent()) < budget) {
     const mid = await spent(), from = Date.now();
-    tell(`  회원 쪽 답을 한 줄 보냅니다: "${reply}"`);
-    const answer = await send(["say", press.who, reply]);
+    // Everything the person says before the last line, each with what came back: a change to the draft must not send it.
+    const earlierLines = [];
+    for (const line of replies.slice(0, -1)) {
+      tell(`  회원 쪽 말: "${line}"`);
+      const said = await send(["say", press.who, line]);
+      await send(["wait", "0.1h", "through", "quiet"]);
+      const now = await reached(press, known);
+      earlierLines.push({ said: line, personSaw: said, drafted: now.drafted, mailsAfterIt: now.mails.length });
+      tell(`    ${words(now)}`);
+    }
+    const last = replies.at(-1);
+    tell(`  회원 쪽 답을 한 줄 보냅니다: "${last}"`);
+    const answer = await send(["say", press.who, last]);
     let later = await send(["wait", "0.5h", "through", "quiet"]);
     // Mail to someone outside is written within their contact hours: late in the day it waits for the morning.
     let state = await reached(press, known), waitedHours = 0;
@@ -222,10 +239,26 @@ for (const [index, press] of (world.b9?.presses ?? []).entries()) {
       waitedHours++;
       state = await reached(press, known);
     }
-    record.afterTheirWord = { said: reply, ...state, waitedHoursForContactHours: waitedHours, personSaw: [answer, await send(["inbox", press.who])].filter(text => text && text !== "새로 온 것이 없습니다.").join("\n\n---\n\n"),
+    record.afterTheirWord = { said: last, ...(earlierLines.length ? { earlierLines } : {}), ...state, waitedHoursForContactHours: waitedHours, personSaw: [answer, await send(["inbox", press.who])].filter(text => text && text !== "새로 온 것이 없습니다.").join("\n\n---\n\n"),
       clock: later.split("\n")[0], usd: Number(((await spent()) - mid).toFixed(4)), seconds: Math.round((Date.now() - from) / 1000) };
     tell(`  회원 답 뒤: ${words(record.afterTheirWord)} · $${record.afterTheirWord.usd}`);
   } else if (!pressed.runStarted) tell("  실행이 시작되지 않았습니다 (주소가 없는 글이면 이것이 맞습니다).");
+  // 3. The talk after the mail (--then).
+  const address = contacts.find(contact => nameOf(contact.post_id) === press.name)?.value;
+  if (then.length && address && (await reached(press, known)).mails.length) {
+    record.talk = [];
+    for (const line of then) {
+      if ((await spent()) >= budget) break;
+      const before = (await reached(press, known)).mails.length;
+      tell(`  ${line.by === "poster" ? "글쓴이" : "회원"}: "${line.said}"`);
+      const back = await send(line.by === "poster" ? ["guest", address, line.said] : ["say", press.who, line.said]);
+      const waited = await send(["wait", "0.5h", "through", "quiet"]);
+      const now = await reached(press, known);
+      const toPoster = now.mails.slice(before);
+      record.talk.push({ ...line, answeredAtOnce: back, toPoster, personSaw: await send(["inbox", press.who]), clock: waited.split("\n")[0], cameWithTheWait: waited.split("\n").slice(1).join("\n").trim() });
+      tell(`    글쓴이에게 간 메일 ${toPoster.length}통`);
+    }
+  }
   record.usd = Number(((await spent()) - at).toFixed(4));
   record.seconds = Math.round((Date.now() - began) / 1000);
   // A press the cost limit cut short is not a result (docs/agent-guidance/evaluations.md).
@@ -292,7 +325,11 @@ for (const press of presses.filter(item => !item.skipped)) {
     `- 누른 뒤 실행이 시작됨: ${press.pressed?.runStarted ? "예" : "아니오"}`, "",
     `입력: 회원 (${[who.name, who.headline, who.location].filter(Boolean).join(" · ") || press.who})`, "", ...fenced(who.resume),
     `입력: 글 (수집된 요약: ${row.summary ?? "없음"})`, "", ...fenced(posted?.text),
-    ...part("1. 회원 답 없이 (누른 것만으로)", press.alone), ...part(`2. 회원 답 뒤 ("${press.afterTheirWord?.said ?? ""}")`, press.afterTheirWord));
+    ...part("1. 회원 답 없이 (누른 것만으로)", press.alone),
+    ...(press.afterTheirWord?.earlierLines ?? []).flatMap(line => [`### 메일을 보내기 전 회원의 말 ("${line.said}")`, "", `- 이 말 뒤 글쓴이에게 쓴 메일 ${line.mailsAfterIt}통`, "", "회원이 받은 답", "", ...fenced(line.personSaw)]),
+    ...part(`2. 회원 답 뒤 ("${press.afterTheirWord?.said ?? ""}")`, press.afterTheirWord),
+    ...(press.talk ?? []).flatMap((line, index) => [`### 3-${index + 1}. ${line.by === "poster" ? "글쓴이" : "회원"}의 말 ("${line.said}")`, "", `- ${line.clock}`, "", "바로 돌아온 답", "", ...fenced(line.answeredAtOnce),
+      ...line.toPoster.flatMap(mail => [`글쓴이에게 간 메일 · ${mail.at} · 제목: ${mail.subject}`, "", ...fenced(mail.text)]), "그 뒤 30분 동안 온 것", "", ...fenced(line.cameWithTheWait), "회원이 본 것", "", ...fenced(line.personSaw)]));
 }
 save("summary.md", lines.join("\n"));
 const left = presses.filter(press => !finished(press));
