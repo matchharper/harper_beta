@@ -3,7 +3,7 @@ import "server-only";
 import { gtmRead, gtmWrite } from "../db.server";
 import { GTM_HARPER_ORIGIN } from "../shared";
 import {
-  ALERT_EVERY_MS, alertMention, alertNotice, digestMessage, noticeText, type AgentAlertKind, type AgentNotice, type AlertDigest,
+  ALERT_EVERY_MS, alertNotice, digestMessage, noticeText, type AgentAlertKind, type AgentNotice, type AlertDigest,
 } from "./alerts";
 import type { SlackBlock } from "./dailyReport";
 import { kstClock } from "./people";
@@ -20,7 +20,7 @@ const WAIT_TRIES = 4;
  * throws and never holds a tick up for more than a few seconds. Returns whether it was sent.
  */
 export async function agentAlert(
-  kind: AgentAlertKind, detail: string, options: { key?: string; mentionUserId?: string | null } = {},
+  kind: AgentAlertKind, detail: string, options: { key?: string } = {},
 ): Promise<boolean> {
   if (!process.env.SLACK_BOT_TOKEN?.trim()) return false;
   // The interval is per key: one kind about several things (a channel each) sends once for each.
@@ -35,7 +35,7 @@ export async function agentAlert(
       returning id
     `);
     if (!taken.length) return false;
-    return await postNotice(alertNotice(kind, detail, new Date()), { mention: alertMention(kind, options.mentionUserId) });
+    return await postNotice(alertNotice(kind, detail, new Date()));
   } catch (error) {
     console.warn("[gtm-agent] alert failed", kind, error instanceof Error ? error.message : String(error));
     return false;
@@ -48,13 +48,13 @@ export async function agentAlert(
  * notice as its line in the message. Returns whether Slack took it.
  */
 export async function postNotice(
-  notice: AgentNotice, options: { mention?: string; details?: { text: string; blocks: SlackBlock[] } } = {},
+  notice: AgentNotice, options: { details?: { text: string; blocks: SlackBlock[] } } = {},
 ): Promise<boolean> {
-  const { mention = "", details } = options;
+  const { details } = options;
   const day = kstClock(new Date(notice.at)).day;
   const comment = async (ts: string | null) => {
     const posted = details ? await postToGtmTalent(details.text, details.blocks, { threadTs: ts })
-      : await postToGtmTalent(noticeText(notice, mention), undefined, { threadTs: ts });
+      : await postToGtmTalent(noticeText(notice), undefined, { threadTs: ts });
     if (!posted.ok) console.warn("[gtm-agent] alert not sent", notice.title, posted.status, posted.error);
     return posted.ok;
   };
@@ -65,7 +65,7 @@ export async function postNotice(
   let ts = digest.ts ?? (first ? null : await waitForMessage(day));
   if (!ts) {
     // The first alert of the day, or the run that had it could not post it.
-    const { text, blocks } = digestMessage(digest, OPS_URL, mention);
+    const { text, blocks } = digestMessage(digest, OPS_URL);
     const posted = await postToGtmTalent(text, blocks);
     if (!posted.ok || !posted.ts) {
       console.warn("[gtm-agent] alert not sent", notice.title, posted.ok ? "no ts" : posted.error);

@@ -34,14 +34,15 @@ test("the difference of two rates, its 95% range and p", () => {
   assert.match(differenceLine("가입률", { a: "A", b: "B" }, { x: 80, n: 500 }, { x: 40, n: 500 }), /^가입률: A가 8\.0%p 높아요/);
 });
 
-test("the copy test's message tags Shaun, shows both arms and says what goes out now", () => {
+test("the copy test's message tags no one, shows both arms and says what goes out now", () => {
   const message = armTestMessage({
-    test: FIRST_MAIL_COPY_TEST, mention: "<@U0>", hours: 72,
+    test: FIRST_MAIL_COPY_TEST, hours: 72,
     numbers: { a: { sent: 500, clicked: 120, signedUp: 40, replied: 30, lost: 3 }, b: { sent: 480, clicked: 130, signedUp: 52, replied: 28, lost: 2 } },
   });
   const all = JSON.stringify(message.blocks);
   // The copy test ended early (12/14): it covers 12/10-12/12.
-  assert.match(all, /<@U0> 12\/10~12\/12에 보낸 메일을 반씩 나눠 비교했어요/);
+  assert.doesNotMatch(all, /<@/);
+  assert.match(all, /12\/10~12\/12에 보낸 메일을 반씩 나눠 비교했어요/);
   assert.match(all, /A · 지금 문구/);
   assert.match(all, /52 \(10\.8%\)/);
   assert.match(all, /지금은 A · 지금 문구으로 보내고 있어요/);
@@ -58,7 +59,7 @@ test("send time: regions from the kept zone, else from the place; the message co
   assert.equal(regionOf(mail({ location: null, language: "ko" })), "korea");
   assert.equal(regionOf(mail({ location: "Berlin, Germany", language: "en" })), "europe_africa");
   const message = sendTimeMessage({
-    test: SEND_TIME_TEST, mention: "<@U0>", hours: 72,
+    test: SEND_TIME_TEST, hours: 72,
     before: { north_america: { sent: 200, clicked: 30, signedUp: 6, replied: 4, lost: 1 } },
     during: { north_america: { primary: { sent: 160, clicked: 40, signedUp: 12, replied: 5, lost: 0 }, comparison: { sent: 40, clicked: 9, signedUp: 3, replied: 1, lost: 0 } } },
   });
