@@ -125,6 +125,24 @@ test("posts Harper can write to: any kind when the switch is on, only the usual 
   assert.deepEqual(await titles({}), await titles({ addressedAnyKind: FOUND_NUMBERS.addressedAnyKind }));
 });
 
+test("posts the hiring side wrote itself without an address: read only while the switch is on, and only theirs", async t => {
+  const { db, add, read } = await database();
+  t.after(() => db.close());
+  const comments = { kind: "full_time", contact_route: "comment_dm", member_view: "apply_link" };
+  await add(1, "Data contract", DATA, { kind: "contract" });
+  await add(2, "Data lead, written by a founder", DATA, { ...comments, extra: { poster_role: "founder" } });
+  await add(3, "Data person, kind not said, by an employee", DATA, { ...comments, kind: null, extra: { poster_role: "employee" } });
+  await add(4, "Data lead, passed on by an account", DATA, { ...comments, extra: { poster_role: "relay" } });
+  await add(5, "Data contest by the company", DATA, { ...comments, kind: "contest", extra: { poster_role: "employee" } });
+  await add(6, "Data lead, hidden", DATA, { ...comments, member_view: "hidden", extra: { poster_role: "founder" } });
+  const titles = async (over: Partial<Parameters<typeof foundSql>[0]>) => (await read(foundSql({ personId: ME, person: DATA, country: "KR", limit: 10, ...over }))).map(row => row.title).sort();
+  assert.deepEqual(await titles({ ownWordsAnyKind: false }), ["Data contract"]);
+  assert.deepEqual(await titles({ ownWordsAnyKind: true }), ["Data contract", "Data lead, written by a founder", "Data person, kind not said, by an employee"]);
+  assert.deepEqual(await titles({ ownWordsAnyKind: true, addressedAnyKind: false }), ["Data contract"]);
+  assert.deepEqual(await titles({ ownWordsAnyKind: true, kinds: ["contract"] }), ["Data contract"]);
+  assert.deepEqual(await titles({}), await titles({ ownWordsAnyKind: FOUND_NUMBERS.ownWordsAnyKind }));
+});
+
 test("of two posts as close, the one someone wrote lately comes first; a listing on its board does not get old", async t => {
   const { db, add, read } = await database();
   t.after(() => db.close());

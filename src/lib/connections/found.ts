@@ -72,6 +72,13 @@ export const FOUND_NUMBERS = {
    */
   addressedAnyKind: true as boolean,
   /**
+   * Whether a post the hiring side wrote itself (extra.poster_role founder or employee) is weighed whatever its kind even
+   * when no address is known for it: the person reads it where it was posted. `addressFirst` keeps it after every post
+   * Harper can write to. Of the 991 posts hirers wrote themselves on 2026-12-24 (collector's model), 392 are left out
+   * while this is off; of those a member in Korea can take, 54 of 97. Off until Shaun decides.
+   */
+  ownWordsAnyKind: false as boolean,
+  /**
    * A post someone wrote (a search found it) gets old in a way a listing on its board does not: at 30 days it stands
    * this much further from the person than one written today, and in between by its age. Only the order changes. The
    * collector closes such posts after 30 days. First value, set by Claude on 2026-12-24, not measured.
@@ -353,6 +360,8 @@ export type FoundQuery = {
   words?: readonly string[];
   /** FOUND_NUMBERS.addressedAnyKind unless given. */
   addressedAnyKind?: boolean;
+  /** FOUND_NUMBERS.ownWordsAnyKind unless given. */
+  ownWordsAnyKind?: boolean;
   limit: number;
 };
 
@@ -376,6 +385,8 @@ export function foundSql(query: FoundQuery): string {
   const ofKinds = `i.kind IN (${kinds.map(sqlLiteral).join(",") || "''"})`;
   // Kinds that were asked for are answered as asked.
   const anyKind = !query.kinds?.length && (query.addressedAnyKind ?? FOUND_NUMBERS.addressedAnyKind);
+  const ownWords = anyKind && (query.ownWordsAnyKind ?? FOUND_NUMBERS.ownWordsAnyKind);
+  const theirs = ownWords ? " OR i.extra ->> 'poster_role' IN ('founder','employee')" : "";
   const routes = ["posted_email", ...(FOUND_NUMBERS.foundAddressCounts ? ["found_email"] : [])];
   const country = query.country && /^[A-Za-z]{2}$/.test(query.country) ? query.country.toUpperCase() : null;
   const exclude = (query.exclude ?? []).flatMap(name => foundNameOf(name) ?? []);
@@ -388,7 +399,7 @@ export function foundSql(query: FoundQuery): string {
   const where = [
     "i.status = 'open'", "i.stage = 'itemized'",
     `i.member_view IN (${SHOWN_VIEWS.map(sqlLiteral).join(",")})`,
-    anyKind ? `(${ofKinds} OR (i.member_view = 'interest' AND i.contact_route IN (${routes.map(sqlLiteral).join(",")}) AND (i.kind IS NULL OR i.kind IN (${ADDRESSED_KINDS.map(sqlLiteral).join(",")}))))` : ofKinds,
+    anyKind ? `(${ofKinds} OR (((i.member_view = 'interest' AND i.contact_route IN (${routes.map(sqlLiteral).join(",")}))${theirs}) AND (i.kind IS NULL OR i.kind IN (${ADDRESSED_KINDS.map(sqlLiteral).join(",")}))))` : ofKinds,
     "(i.deadline IS NULL OR i.deadline > now())",
     query.person || query.about ? "i.title_embedding IS NOT NULL" : "",
     // Open to their country, to anywhere, or the post does not say: what is not stated is not a no.
