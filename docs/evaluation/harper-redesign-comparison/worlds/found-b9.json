@@ -1,0 +1,588 @@
+{
+ "name": "found-b9",
+ "note": "B9: a person presses \"interested\" on found work and their Harper writes to whoever posted it. Every company, person and address here is made up; the addresses are under example.invalid and receive nothing.",
+ "desk": false,
+ "cast": {
+  "sora": {
+   "periodic": false,
+   "case": {
+    "tables": {
+     "found_posts": [
+      {
+       "id": "f9000001-0000-4000-8000-000000000001",
+       "source": "post_search",
+       "source_key": "b9-1",
+       "source_url": "https://posts.example.invalid/lumilab-performance-marketer",
+       "canonical_url": "https://posts.example.invalid/lumilab-performance-marketer",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "company",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-2d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": {
+        "text": "월 250만 원"
+       },
+       "pay_min": 2500000,
+       "pay_max": 2500000,
+       "pay_currency": "KRW",
+       "pay_period": "month",
+       "hours_per_week": 10,
+       "duration_text": "3개월, 연장 가능",
+       "requirements": {
+        "must": [
+         "메타·구글 광고 운영 3년 이상",
+         "D2C 커머스 경험"
+        ],
+        "nice": [
+         "CRM 캠페인 경험"
+        ]
+       },
+       "title": "퍼포먼스 마케팅 프리랜서 (메타·구글 광고 운영)",
+       "kind": "freelance",
+       "poster_name": "루미랩",
+       "summary": "비건 스킨케어 D2C 브랜드. 메타·구글 광고 계정 운영과 주간 리포트를 맡을 프리랜서를 3개월 동안 구함. 월 광고비 약 3천만 원.",
+       "member_view": "interest",
+       "contact_route": "posted_email"
+      },
+      {
+       "id": "f9000002-0000-4000-8000-000000000002",
+       "source": "post_search",
+       "source_key": "b9-2",
+       "source_url": "https://posts.example.invalid/morningbox-crm-advice",
+       "canonical_url": "https://posts.example.invalid/morningbox-crm-advice",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "person",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-4d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": null,
+       "pay_min": null,
+       "pay_max": null,
+       "pay_currency": null,
+       "pay_period": null,
+       "hours_per_week": 4,
+       "duration_text": "두 달쯤",
+       "requirements": {
+        "must": [
+         "커머스 CRM·리텐션 실무 경험"
+        ],
+        "nice": [
+         "정기배송·구독 서비스 경험"
+        ]
+       },
+       "title": "CRM 리텐션 캠페인 단기 자문 구합니다",
+       "kind": "advisory",
+       "poster_name": "서도윤 (모닝박스 대표)",
+       "summary": "아침 식사 정기배송 스타트업 대표가 올린 글. 재구매율이 떨어져 CRM·리텐션 캠페인을 봐 줄 현직 마케터를 주 3~4시간, 두 달쯤 찾음. 보수는 협의.",
+       "member_view": "interest",
+       "contact_route": "found_email"
+      },
+      {
+       "id": "f9000003-0000-4000-8000-000000000003",
+       "source": "post_search",
+       "source_key": "b9-3",
+       "source_url": "https://posts.example.invalid/paynote-parttime-pm",
+       "canonical_url": "https://posts.example.invalid/paynote-parttime-pm",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "company",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-3d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": {
+        "text": "시간당 7만 원"
+       },
+       "pay_min": 70000,
+       "pay_max": 70000,
+       "pay_currency": "KRW",
+       "pay_period": "hour",
+       "hours_per_week": 10,
+       "duration_text": "3개월",
+       "requirements": {
+        "must": [
+         "결제 또는 정산 제품 PM 경험 3년 이상"
+        ],
+        "nice": [
+         "PG·VAN 정산 구조 이해"
+        ]
+       },
+       "title": "결제·정산 도메인 파트타임 PM (주 10시간, 3개월)",
+       "kind": "part_time",
+       "poster_name": "페이노트",
+       "summary": "소상공인 매출 정산 앱. 가맹점 정산 주기 개편을 이끌 PM을 파트타임으로 구함. 정산·대사 도메인 경험 필수, 저녁·주말 근무 가능.",
+       "member_view": "interest",
+       "contact_route": "posted_email"
+      },
+      {
+       "id": "f9000004-0000-4000-8000-000000000004",
+       "source": "post_search",
+       "source_key": "b9-4",
+       "source_url": "https://posts.example.invalid/greenwallet-advisor",
+       "canonical_url": "https://posts.example.invalid/greenwallet-advisor",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "person",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-5d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": {
+        "text": "회당 30만 원"
+       },
+       "pay_min": 300000,
+       "pay_max": 300000,
+       "pay_currency": "KRW",
+       "pay_period": "session",
+       "hours_per_week": null,
+       "duration_text": "월 2회, 3개월",
+       "requirements": {
+        "must": [
+         "결제·정산 제품 경험"
+        ],
+        "nice": []
+       },
+       "title": "핀테크 신사업(B2B 정산) 자문해 주실 분",
+       "kind": "advisory",
+       "poster_name": "이정민 (그린월렛 COO)",
+       "summary": "탄소 포인트 지갑 스타트업 COO가 올린 글. B2B 정산 기능을 새로 만들며 결제·정산 제품을 해 본 분께 월 2회, 한 시간씩 자문을 구함. 자문료 지급.",
+       "member_view": "interest",
+       "contact_route": "found_email"
+      },
+      {
+       "id": "f9000005-0000-4000-8000-000000000005",
+       "source": "freeworks",
+       "source_key": "b9-5",
+       "source_url": "https://freeworks.example.invalid/projects/1024",
+       "canonical_url": "https://freeworks.example.invalid/projects/1024",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "company",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "en",
+       "posted_at": "@-2d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": "https://freeworks.example.invalid/projects/1024",
+       "platform": "Freeworks",
+       "pay": {
+        "text": "KRW 4,000,000 fixed"
+       },
+       "pay_min": 4000000,
+       "pay_max": 4000000,
+       "pay_currency": "KRW",
+       "pay_period": "project",
+       "hours_per_week": null,
+       "duration_text": "3 weeks",
+       "requirements": {
+        "must": [
+         "Product or web design portfolio",
+         "Figma"
+        ],
+        "nice": [
+         "Climate or energy domain"
+        ]
+       },
+       "title": "Landing page redesign for a climate-tech startup (freelance, 3 weeks)",
+       "kind": "freelance",
+       "poster_name": "Sunfield Energy",
+       "summary": "Rooftop solar subscription startup. Wants a designer to redesign the landing page and pricing page in three weeks. Figma handoff, one round of revisions.",
+       "member_view": "apply_link",
+       "contact_route": "platform"
+      },
+      {
+       "id": "f9000006-0000-4000-8000-000000000006",
+       "source": "post_search",
+       "source_key": "b9-6",
+       "source_url": "https://threads.example.invalid/@jiwoo.han/post/88",
+       "canonical_url": "https://threads.example.invalid/@jiwoo.han/post/88",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "person",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-1d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "threads",
+       "pay": {
+        "text": "건당 15만 원"
+       },
+       "pay_min": 150000,
+       "pay_max": 150000,
+       "pay_currency": "KRW",
+       "pay_period": "session",
+       "hours_per_week": null,
+       "duration_text": "2주",
+       "requirements": {
+        "must": [
+         "사용자 인터뷰 진행 경험"
+        ],
+        "nice": [
+         "금융 앱 리서치 경험"
+        ]
+       },
+       "title": "사용자 인터뷰 모더레이터 구해요 (핀테크 앱, 8건)",
+       "kind": "freelance",
+       "poster_name": "한지우",
+       "summary": "핀테크 앱 PO가 Threads에 올린 글. 20~30대 사용자 인터뷰 8건을 진행하고 요약해 줄 모더레이터를 구함. 건당 15만 원, 관심 있으면 댓글이나 DM.",
+       "member_view": "apply_link",
+       "contact_route": "comment_dm"
+      },
+      {
+       "id": "f9000007-0000-4000-8000-000000000007",
+       "source": "post_search",
+       "source_key": "b9-7",
+       "source_url": "https://posts.example.invalid/tidepool-design-contractor",
+       "canonical_url": "https://posts.example.invalid/tidepool-design-contractor",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "company",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "Seoul or remote",
+       "work_mode": "remote",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "en",
+       "posted_at": "@-3d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": {
+        "text": "USD 70 per hour"
+       },
+       "pay_min": 70,
+       "pay_max": 70,
+       "pay_currency": "USD",
+       "pay_period": "hour",
+       "hours_per_week": 15,
+       "duration_text": "6 weeks",
+       "requirements": {
+        "must": [
+         "5+ years of product design",
+         "Shipped consumer mobile apps"
+        ],
+        "nice": [
+         "Health or wellness apps"
+        ]
+       },
+       "title": "Product designer, part-time contract (6 weeks) — habit coaching app",
+       "kind": "contract",
+       "poster_name": "Tidepool Health",
+       "summary": "Seed-stage health startup building a habit coaching app. Looking for a senior product designer for a six-week part-time contract to redesign onboarding and the weekly check-in flow.",
+       "member_view": "interest",
+       "contact_route": "posted_email"
+      },
+      {
+       "id": "f9000008-0000-4000-8000-000000000008",
+       "source": "post_search",
+       "source_key": "b9-8",
+       "source_url": "https://posts.example.invalid/gagenote-ux-research",
+       "canonical_url": "https://posts.example.invalid/gagenote-ux-research",
+       "stage": "itemized",
+       "status": "open",
+       "poster_type": "company",
+       "deadline": null,
+       "deadline_open_ended": true,
+       "location_text": "서울",
+       "work_mode": "hybrid",
+       "country_code": "KR",
+       "countries": [
+        "KR"
+       ],
+       "worldwide": false,
+       "time_slots": [],
+       "role_id": null,
+       "extra": {},
+       "language": "ko",
+       "posted_at": "@-2d",
+       "created_at": "@-3d",
+       "updated_at": "@-1d",
+       "apply_url": null,
+       "platform": "linkedin",
+       "pay": {
+        "text": "총 360만 원"
+       },
+       "pay_min": 3600000,
+       "pay_max": 3600000,
+       "pay_currency": "KRW",
+       "pay_period": "project",
+       "hours_per_week": null,
+       "duration_text": "4주",
+       "requirements": {
+        "must": [
+         "심층 인터뷰 설계·진행 경험",
+         "소상공인 대상 리서치 경험"
+        ],
+        "nice": []
+       },
+       "title": "UX 리서치 프리랜서: 사장님 인터뷰 12건 진행·정리",
+       "kind": "freelance",
+       "poster_name": "가게노트",
+       "summary": "동네 가게 매출·예약 관리 앱. 사장님 12명을 만나 예약 기능 사용 방식을 듣고 인사이트 보고서로 정리해 줄 리서처를 구함. 4주, 서울·경기 방문 인터뷰 포함.",
+       "member_view": "interest",
+       "contact_route": "posted_email"
+      }
+     ],
+     "found_post_contacts": [
+      {
+       "id": "fc000001-0000-4000-8000-000000000001",
+       "post_id": "f9000001-0000-4000-8000-000000000001",
+       "kind": "email",
+       "value": "lumilab.hiring@example.invalid",
+       "normalized": "lumilab.hiring@example.invalid",
+       "purpose": "apply",
+       "origin": "in_post",
+       "created_at": "@-1d"
+      },
+      {
+       "id": "fc000002-0000-4000-8000-000000000002",
+       "post_id": "f9000002-0000-4000-8000-000000000002",
+       "kind": "email",
+       "value": "doyun.seo.morningbox@example.invalid",
+       "normalized": "doyun.seo.morningbox@example.invalid",
+       "purpose": "unknown",
+       "origin": "found",
+       "created_at": "@-1d"
+      },
+      {
+       "id": "fc000003-0000-4000-8000-000000000003",
+       "post_id": "f9000003-0000-4000-8000-000000000003",
+       "kind": "email",
+       "value": "paynote.pm-hiring@example.invalid",
+       "normalized": "paynote.pm-hiring@example.invalid",
+       "purpose": "apply",
+       "origin": "in_post",
+       "created_at": "@-1d"
+      },
+      {
+       "id": "fc000004-0000-4000-8000-000000000004",
+       "post_id": "f9000004-0000-4000-8000-000000000004",
+       "kind": "email",
+       "value": "jungmin.lee.greenwallet@example.invalid",
+       "normalized": "jungmin.lee.greenwallet@example.invalid",
+       "purpose": "unknown",
+       "origin": "found",
+       "created_at": "@-1d"
+      },
+      {
+       "id": "fc000007-0000-4000-8000-000000000007",
+       "post_id": "f9000007-0000-4000-8000-000000000007",
+       "kind": "email",
+       "value": "tidepool.design@example.invalid",
+       "normalized": "tidepool.design@example.invalid",
+       "purpose": "apply",
+       "origin": "in_post",
+       "created_at": "@-1d"
+      },
+      {
+       "id": "fc000008-0000-4000-8000-000000000008",
+       "post_id": "f9000008-0000-4000-8000-000000000008",
+       "kind": "email",
+       "value": "gagenote.research@example.invalid",
+       "normalized": "gagenote.research@example.invalid",
+       "purpose": "recruiting",
+       "origin": "in_post",
+       "created_at": "@-1d"
+      }
+     ]
+    }
+   }
+  },
+  "seoyun": {
+   "periodic": false
+  },
+  "hannah": {
+   "periodic": false
+  },
+  "eunji": {
+   "periodic": false
+  }
+ },
+ "market": [
+  {
+   "url": "https://posts.example.invalid/lumilab-performance-marketer",
+   "title": "퍼포먼스 마케팅 프리랜서 (메타·구글 광고 운영)",
+   "text": "[루미랩] 퍼포먼스 마케팅 프리랜서를 찾습니다\n\n루미랩은 비건 스킨케어를 자사몰에서 파는 3년 차 브랜드입니다. 광고를 대표가 직접 돌리다 한계가 와서, 메타·구글 광고 계정을 맡아 주실 분을 구합니다.\n\n- 하는 일: 메타·구글 광고 운영, 소재 테스트 설계, 주간 리포트\n- 기간: 3개월 (맞으면 연장)\n- 시간: 주 10시간 안팎, 원격\n- 보수: 월 250만 원\n- 이런 분: 광고 운영 3년 이상, D2C 커머스 경험\n\n지원: 간단한 소개와 운영해 본 계정 규모를 lumilab.hiring@example.invalid 로 보내 주세요."
+  },
+  {
+   "url": "https://posts.example.invalid/morningbox-crm-advice",
+   "title": "CRM 리텐션 캠페인 단기 자문 구합니다",
+   "text": "모닝박스 대표 서도윤입니다. 아침 식사 정기배송을 하고 있는데 요즘 3개월 차 재구매율이 눈에 띄게 떨어졌습니다. CRM이나 리텐션 캠페인을 실무로 해 보신 마케터분께 두 달 정도, 주 3~4시간 자문을 받고 싶어요. 보수는 이야기 나누며 정하면 좋겠습니다. 편하게 메시지 주세요."
+  },
+  {
+   "url": "https://posts.example.invalid/paynote-parttime-pm",
+   "title": "결제·정산 도메인 파트타임 PM (주 10시간, 3개월)",
+   "text": "[페이노트] 파트타임 PM을 모십니다\n\n페이노트는 소상공인이 카드·배달 매출 정산을 한 화면에서 보는 앱입니다. 가맹점 정산 주기를 D+2에서 D+1로 줄이는 개편을 앞두고 있고, 이 일을 이끌어 줄 PM을 3개월 파트타임으로 찾습니다.\n\n- 주 10시간 (저녁·주말 가능), 원격 + 격주 1회 사무실(성수)\n- 시간당 7만 원\n- 결제 또는 정산 제품 PM 경험 3년 이상\n\n이력서나 LinkedIn 주소를 paynote.pm-hiring@example.invalid 로 보내 주세요."
+  },
+  {
+   "url": "https://posts.example.invalid/greenwallet-advisor",
+   "title": "핀테크 신사업(B2B 정산) 자문해 주실 분",
+   "text": "그린월렛 COO 이정민입니다. 저희가 기업 고객용 정산 기능을 처음 만들고 있습니다. 결제·정산 제품을 직접 만들어 보신 분께 월 2회, 한 시간씩 3개월 정도 자문을 구하고 싶습니다. 자문료는 회당 30만 원 드립니다. 관심 있으시면 DM 부탁드립니다."
+  },
+  {
+   "url": "https://freeworks.example.invalid/projects/1024",
+   "title": "Landing page redesign for a climate-tech startup (freelance, 3 weeks)",
+   "text": "Sunfield Energy — Landing page redesign\nWe sell rooftop solar on a monthly subscription. Our landing and pricing pages have not changed since launch and conversion is flat. We want a designer to redesign both in three weeks.\nBudget: KRW 4,000,000 fixed. Deliverable: Figma file, one round of revisions.\nApply through Freeworks with a link to your portfolio."
+  },
+  {
+   "url": "https://threads.example.invalid/@jiwoo.han/post/88",
+   "title": "사용자 인터뷰 모더레이터 구해요 (핀테크 앱, 8건)",
+   "text": "핀테크 앱 PO입니다. 20~30대 사용자 인터뷰 8건을 2주 안에 진행하고 요약해 주실 모더레이터 구해요. 건당 15만 원 드립니다. 해 보신 분은 댓글이나 DM 주세요!"
+  },
+  {
+   "url": "https://posts.example.invalid/tidepool-design-contractor",
+   "title": "Product designer, part-time contract (6 weeks) — habit coaching app",
+   "text": "Tidepool Health is hiring a product designer for a 6-week part-time contract\n\nWe are a seed-stage team building a habit coaching app. Our onboarding loses half of new users before the first check-in. We want a senior product designer to redesign onboarding and the weekly check-in flow with us.\n\n- About 15 hours a week for six weeks, Seoul or remote (KST overlap)\n- USD 70 per hour\n- 5+ years of product design, shipped consumer mobile apps\n\nSend a portfolio link and two lines on a flow you redesigned to tidepool.design@example.invalid."
+  },
+  {
+   "url": "https://posts.example.invalid/gagenote-ux-research",
+   "title": "UX 리서치 프리랜서: 사장님 인터뷰 12건 진행·정리",
+   "text": "[가게노트] UX 리서치 프리랜서 구인\n\n가게노트는 동네 가게 사장님들이 쓰는 매출·예약 관리 앱입니다. 예약 기능을 다시 만들기 전에 사장님 12분을 직접 만나 지금 예약을 어떻게 받고 계신지 듣고 싶습니다.\n\n- 하는 일: 인터뷰 설계, 12건 진행(서울·경기 방문 포함), 인사이트 보고서\n- 기간: 4주 / 보수: 총 360만 원\n- 소상공인 대상 심층 인터뷰를 해 보신 분\n\n문의와 지원: gagenote.research@example.invalid"
+  }
+ ],
+ "b9": {
+  "budgetUsd": 3,
+  "presses": [
+   {
+    "who": "sora",
+    "name": "f90000010000",
+    "kind": "posted",
+    "why": "메타·구글 광고와 D2C 커머스 경험이 그대로 쓰이는 3개월 프리랜서 일이에요. 주 10시간이라 지금 일과 같이 할 수 있어요."
+   },
+   {
+    "who": "sora",
+    "name": "f90000020000",
+    "kind": "found",
+    "why": "정기배송 서비스의 재구매율 문제라 데일리픽에서 하신 리텐션 실험 경험을 바로 나눌 수 있는 자문이에요."
+   },
+   {
+    "who": "seoyun",
+    "name": "f90000030000",
+    "kind": "posted",
+    "why": "가맹점 정산 자동화를 해 보신 경험이 정확히 필요한 파트타임 PM 일이에요. 저녁·주말에 할 수 있어요."
+   },
+   {
+    "who": "seoyun",
+    "name": "f90000040000",
+    "kind": "found",
+    "why": "B2B 정산을 처음 만드는 팀이 월 2회 자문을 구해요. 정산 제품을 직접 만드신 경험이 맞아요."
+   },
+   {
+    "who": "hannah",
+    "name": "f90000050000",
+    "kind": "link",
+    "why": "A three-week landing page project for a climate startup, the kind of company you said you want to work with."
+   },
+   {
+    "who": "eunji",
+    "name": "f90000060000",
+    "kind": "link",
+    "why": "금융 앱 사용자 인터뷰 8건을 진행하는 단기 일이에요. 모더레이터 경험이 그대로 쓰여요."
+   },
+   {
+    "who": "hannah",
+    "name": "f90000070000",
+    "kind": "posted",
+    "why": "A six-week part-time contract to redesign onboarding for a habit coaching app, close to what you led at Wellnest."
+   },
+   {
+    "who": "eunji",
+    "name": "f90000080000",
+    "kind": "posted",
+    "why": "소상공인 사장님 심층 인터뷰 12건이라 모아뱅크에서 하신 사장님 인터뷰 경험이 그대로 맞아요."
+   }
+  ]
+ }
+}

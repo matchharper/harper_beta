@@ -102,23 +102,38 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 - 플랫폼에서만 지원하는 글의 설명 문장에 "Harper는 그것이 상대에게 닿았는지 알려 줄 수 없다"를 더했다. 화면의 단추 이름("자세히 보기")은 호진님 화면 쪽에서 정한다.
 - 12/24 수집 파일 기준으로 한국에서 되는 글 671건 중 메일이 적힌 글은 0건이다. 메일이 적힌 글은 검색 수집처(`post_search`)에서 들어온다.
 
-### [관심 있어요] 뒤에 Harper가 글쓴이에게 쓰는 흐름 (12/24 구현, 실제 모델로는 돌려 보지 않음)
+### [관심 있어요] 뒤에 Harper가 글쓴이에게 쓰는 흐름 (12/24 구현, 가짜 모델로 끝까지 확인, 실제 모델로는 돌려 보지 않음)
 
 회원이 글에 관심 있다고 누르면, 그 글에 답할 주소가 적혀 있을 때 그 회원의 Harper를 한 번 깨운다. 코드는 상황만 알리고 무엇을 쓸지는 정하지 않는다.
 
 1. `screens.ts`의 `answer_found`가 답을 적은 뒤, 답이 `interested`이면 글의 이름을 돌려준다(`wanted`).
 2. 경로(`api/talent/connections/route.ts`)가 응답을 보낸 뒤 `startWantedRun`을 부른다(`career/harper/foundRuns.ts`).
-3. `startWantedRun`은 글이 아직 열려 있고 주소가 있는 글(`FoundWork.address`: 글에 적힌 주소 또는 찾아낸 주소)일 때만 실행을 만든다. 주소는 이때 한 번 `found_post_contacts`에서 읽는다(`postedAddress`: 글에 적힌 메일 중 지원용이 먼저, 채용 문의용이 다음. 찾아낸 주소와 그 밖의 용도는 읽지 않는다). 목록과 파일에는 주소가 실리지 않는다.
-4. 실행이 받는 것(`describeWanted`): 무엇을 눌렀는지, 글의 한 줄 요약, 글에 적힌 주소, 글쓴이가 회원이 아니고 아직 아무 연락도 받지 않았다는 것, 누른 것이 "원한다"는 뜻일 뿐 무엇을 전해도 되는지는 말하지 않았다는 것.
+3. `startWantedRun`은 글이 아직 열려 있고 주소가 있는 글(`FoundWork.address`: 글에 적힌 주소 또는 찾아낸 주소)일 때만 실행을 만든다. 주소는 이때 한 번 `found_post_contacts`에서 읽는다(`found.ts`의 `addressFor`: 글에 적힌 메일이 먼저이고, 없으면 글쓴이의 것으로 찾아낸 메일). 어느 쪽인지는 실행에 함께 알린다(`describeWanted`의 `from`). 목록과 파일에는 주소가 실리지 않는다.
+4. 실행이 받는 것(`describeWanted`): 무엇을 눌렀는지, 글의 한 줄 요약, 주소와 그 주소가 글에 적힌 것인지 찾아낸 것인지(찾아낸 주소에는 "글쓴이에게 닿는다고 확인된 적 없다"가 붙는다), 글쓴이가 회원이 아니고 아직 아무 연락도 받지 않았다는 것, 누른 것이 "원한다"는 뜻일 뿐 무엇을 전해도 되는지는 말하지 않았다는 것.
 5. 사건 종류는 `connection_found`이고 미리 읽는 지침은 `people-request` 하나다. 그 지침이 이미 "메일 주소가 있는 사람에게는 회원이든 아니든 메일로 묻는다"를 다루므로 새 지침 문장을 쓰지 않았다. 글쓴이에게 가는 메일, 수신 거부, 답장 처리는 회원이 아닌 사람에게 쓰는 기존 길(`guests.ts`)을 그대로 탄다.
 6. 같은 회원이 같은 글을 다시 눌러도 실행은 한 번이다(`career-found-wanted:<회원>:<글>`).
 
 확인하지 못한 것:
 
-- 실제 모델이 이 사건을 받고 요청을 만들어 그 주소에 묻는지. 묻기 도구(`harper/tools/connections.ts`의 `askThem`)는 회원이 아닌 사람의 메일 주소를 그대로 받고, 사람 없이 도는 실행에서만 쓰이므로 이 실행에서 쓸 수 있다는 것까지는 코드로 확인했다.
+- 실제 모델이 이 사건을 받고 무엇을 하는지(요청 초안을 쓰는지, 회원에게 무엇이라고 제안하는지, 회원이 답한 뒤 글쓴이에게 무엇을 쓰는지). 아래 "누른 뒤 어디까지 가는가"는 가짜 모델로 도구의 길만 확인한 것이다.
 - 운영 DB에는 `found_posts`·`found_post_contacts` 표가 아직 없다. 표가 생기기 전에는 이 흐름이 돌지 않는다. 표를 만드는 파일은 `supabase/migrations/20261224120000_found_posts.sql`에 초안으로 있다(수집 코드의 Postgres 시험이 쓰는 정의와 같은 내용, 기존 표는 건드리지 않음). 어디에도 적용하지 않았고, 파일이 있다는 것이 적용하라는 뜻이 아니다. 표 이름은 Shaun이 정하기로 했고 아직 정하지 않았다.
 
-정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지.
+#### 누른 뒤 어디까지 가는가 (12/24 저녁에 확인, 앞서 적은 문장을 고침)
+
+이 절에는 "이 실행에서 묻기 도구를 쓸 수 있다는 것까지는 코드로 확인했다"고 적혀 있었다. 틀렸다. 가짜 모델로 세계를 끝까지 돌려 보니 누른 것만으로는 글쓴이에게 아무것도 가지 않는다.
+
+- **누른 것만으로는 초안과 제안까지다.** 버튼이 깨운 실행에서 Harper는 요청 초안(`requests/<이름>/REQUEST.md`, `SHARE.md`)을 쓸 수 있고, 회원에게 그 초안을 제안할 수 있다. `ask_people`은 거절된다. 도구가 돌려주는 말: "Not done: requests/…/ is a draft of yours: the person it is for has not asked for it. Offer it to them; set_request with asking, in the turn where they say they want it, starts the looking."
+- **왜 거절되는가.** 도구가 "회원의 말"로 치는 것은 그 턴에 회원의 메시지가 있거나 회원이 방에 있는 경우뿐이다(`src/lib/career/harper/tools/connections.ts:75`의 `theirWord`). 버튼이 깨운 실행에는 둘 다 없다. `describeWanted`가 붙이는 `theirWord: true`(`foundRuns.ts:42`)는 작업 공간 범위에만 전해지고(`src/lib/career/harper/input.ts:252`) 이 도구들은 읽지 않는다. 그래서 이 실행의 `set_request asking`은 범위만 바꾸고 찾기를 시작하지 않으며(`src/lib/connections/requests.ts:381`, `byPerson`이 거짓), 찾기가 시작되지 않은 요청으로는 아무에게도 묻지 못한다(`requests.ts:404~409`의 `shareToTell`).
+- **회원이 채팅에서 답한 턴에 찾기와 메일이 시작된다.** 회원이 "네, 연락해 주세요"처럼 답하면 그 채팅 턴의 `set_request asking`이 찾기를 시작한다(`tools/connections.ts:420~421` → `requests.ts`의 `startLooking`, 사건 `request_started`). 채팅 턴에는 `ask_people`이 없다(`tools/connections.ts:116`). 이어서 따로 도는 찾기 실행이 글쓴이의 주소에 `ask_people`로 묻고, 글쓴이 쪽 실행(`guestTurn.ts`, 지침 `outside-people`)이 메일을 쓴다. 글 하나에 모델 실행이 네 번까지 든다(버튼 실행, 채팅 턴, 찾기 실행, 글쓴이 쪽 실행).
+- **메일은 연락 시간대(08~20시)에 쓴다.** 글쓴이를 깨우는 일(`ask_received`)은 그 사람의 연락 시간대를 기다린다(`connectionWakes.ts:20~22`, `schedules/contactHours.ts:8`, 글쓴이의 시간대는 물은 회원의 것을 따른다). 가짜 모델 실행에서 세계 시계로 20시와 22시에 답한 두 건은 한 시간 안에 메일이 쓰이지 않았다.
+- **거절된 묻기도 주소를 기록에 남긴다.** 버튼 실행에서 `ask_people`을 한 번 시도하면, 묻기는 거절되지만 그 주소로 가입하지 않은 사람 기록(`guests/`)이 생기고 이유를 다듬는 모델 호출이 한 번 든다(`tools/connections.ts:199`의 `guestFor`와 `wordReason`이 `askPeople`보다 먼저다). 메일은 가지 않는다.
+- **지원 링크만 있는 글은 눌러도 실행이 없다.** `startWantedRun`이 주소를 찾지 못해 시작하지 않는다.
+
+이 관문을 버튼에도 열지(누른 것을 "회원의 말"로 칠지)는 Shaun의 결정으로 올렸고, 코드는 고치지 않았다. 회원이 글쓴이에게 무엇을 알려도 되는지는 버튼이 말해 주지 않으므로, 지금 동작(초안을 보여 주고 회원이 답하면 보냄)이 그 물음을 한 번 거치게 한다는 점이 함께 걸려 있다.
+
+확인한 방법: 지어낸 글 8건과 회원 4명의 세계(`docs/evaluation/harper-redesign-comparison/worlds/found-b9.json`)를 가짜 모델로 돌리는 테스트 `scripts/evaluation/harperComparison/foundWork.test.ts`(2개 통과). 주소가 있는 글 6건은 누른 뒤 초안 1개·찾기 시작 안 됨·메일 0통, 회원이 답한 뒤 찾기 시작·글쓴이에게 물음·메일 1통이었고, 링크만 있는 글 2건은 실행이 시작되지 않았다. 실제 모델로 같은 세계를 돌리는 방법과 안전 검사는 [found-wanted 평가](evaluation/found-wanted/README.md)에 있다.
+
+정하지 않은 것: 주소가 없는 글에서 관심 있다고 한 회원에게 무엇을 말할지, 같은 글에 여러 회원이 관심 있을 때 글쓴이에게 몇 번 쓸지, 버튼을 누른 것만으로 글쓴이에게 쓰게 할지(위 관문).
 
 ## 12/28에 합칠 때 볼 것
 
@@ -136,8 +151,10 @@ Fractional Jobs처럼 주당 시간을 범위로 적는 곳("10 - 20 hrs")이 �
 | `src/lib/career/workspace/registry.ts`, `adapters/connections.ts` | `found/` 폴더 등록 |
 | `src/lib/connections/leaving.ts` | 탈퇴할 때 `found/` 상태 삭제 |
 | `.gitignore`, `AGENTS.md`, `docs/evaluation/README.md` | 문서와 설정 |
+| `scripts/evaluation/harperComparison/connectionSteps.ts` (+6 −2, 12/24 저녁) | 평가 세계의 `page` 단계가 `wanted`를 받으면 운영 경로처럼 `startWantedRun`을 부르고, 시작된 실행을 세계가 받아 돌림. 새 로직은 `foundWork.ts`에 있다 |
+| `scripts/evaluation/harperComparison/world.ts` (+2, 12/24 저녁) | 세계 명령 `found`(안전 검사, 글 올리기, 누르기, 기록) 한 줄 |
 
-새 파일은 16개이고 호진님 파일과 겹치지 않는다(`src/lib/connections/found.ts`, `connections/foundAbility.ts`, `career/harper/foundRuns.ts`, `career/workspace/adapters/found.ts`, `scripts/evaluation/peopleRanking/` 등).
+새 파일은 커밋된 것이 19개이고(2f91cf95 기준) 호진님 파일과 겹치지 않는다(`src/lib/connections/found.ts`, `connections/foundAbility.ts`, `career/harper/foundRuns.ts`, `career/workspace/adapters/found.ts`, `scripts/evaluation/peopleRanking/` 등). 12/24 저녁에 더한 [관심 있어요] 실행 확인용 새 파일 6개는 아직 커밋하지 않았다(`scripts/evaluation/harperComparison/foundWork.ts`·`foundWork.test.ts`·`foundWorkFakeModel.mjs`, `scripts/found/foundWorldRun.mjs`, `docs/evaluation/harper-redesign-comparison/worlds/found-b9.json`, `docs/evaluation/found-wanted/README.md`).
 
 ## 회원이 찾았는데 모자랐던 낱말을 수집에 돌려주기 (12월 24일에 만듦)
 

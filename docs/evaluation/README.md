@@ -81,3 +81,4 @@ This index was absent in the existing checkout and HEAD and was added with the o
 - [wonderful-internal-role-ranking](wonderful-internal-role-ranking/README.md)
 
 - [사람 찾기 순위 비교](people-ranking/README.md): 지어낸 사람 24명과 요청 10건으로, 요청에 맞는 사람이 Harper가 읽는 앞쪽 다섯 명 안에 드는지를 운영 순위와 변형으로 비교한다. 2026-12-23, 실제 모델 결과는 아직 없다.
+- [밖에서 찾은 일: [관심 있어요] 뒤 실행](found-wanted/README.md): 지어낸 글 8건과 회원 4명의 세계에서, 누른 뒤 Harper가 회원 답 없이 어디까지 가고 회원 답 뒤에 글쓴이에게 무엇을 쓰는지 사람이 읽어 본다. 2026-12-24, 실제 모델 결과는 아직 없다.

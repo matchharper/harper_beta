@@ -681,6 +681,8 @@ export async function serveWorld(deps: WorldDeps) {
         const files = (admin.tables.harper_files ?? admin.tables.career_workspace_files ?? []).filter((row: Row) => (row.user_id ?? row.talent_id) === person.userId);
         return [...files.map((row: Row) => `--- ${row.path}\n${row.content ?? row.body}`), ...notes.map((row: Row) => `--- note ${row.kind} ${row.title}\n${row.content}`), ...contexts.map((row: Row) => `- [${row.collection}${row.key ? `:${row.key}` : ""}] ${row.content}`)].join("\n");
       }
+      // Found work: safety checks, a post on someone's page, their press, and what there is to read after (foundWork.ts).
+      case "found": return (await import("./foundWork")).worldCommand({ admin, store: world.store, network, people, command }, [who, ...rest]);
       case "stop": setTimeout(() => process.exit(0), 200); return "stopping";
       default: return `모르는 명령입니다.\n${HELP}`;
     }

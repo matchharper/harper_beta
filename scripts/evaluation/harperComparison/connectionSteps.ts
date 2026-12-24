@@ -120,6 +120,8 @@ export async function runConnectionStep(ctx: Ctx, step: Row, dataset: Row, backg
       worlds.get(admin)?.wakes.push({ wake: { personId, kind: payload.kind, runId: id }, payload: payload as unknown as Row });
       return true;
     });
+    // So is the run for found work someone said they want (foundWork.ts).
+    await (await import("./foundWork")).takeWantedStarts((admin, wake, payload) => { worlds.get(admin)?.wakes.push({ wake, payload }); });
     worlds.set(ctx.admin, { store, dir, wakes: captured, ids, invitations });
     return { store: dir, on: [...ids.entries()] };
   }
@@ -279,9 +281,11 @@ export async function runConnectionStep(ctx: Ctx, step: Row, dataset: Row, backg
   if (step.type === "page") {
     const [screens, categories] = await Promise.all([import("@/lib/connections/screens"), import("@/lib/career/harper/categoryRuns")]);
     const session = await screens.screenSession(ctx.admin, ctx.userId);
-    const { data, wakes: woken, fill } = await screens.screenAct(session!, step.action);
+    const { data, wakes: woken, fill, wanted } = await screens.screenAct(session!, step.action);
     if (fill) await categories.startCategoryFill(ctx.admin, { personId: ctx.userId, ...fill });
-    return { data, fill: fill ?? null, wakes: await told(woken) };
+    // As the route does after the answer is saved: their Harper is woken when the post gives an address.
+    const wantedRun = await (await import("./foundWork")).startWanted(ctx, wanted);
+    return { data, fill: fill ?? null, wakes: await told(woken), ...(wanted ? { wanted: { ...wanted, runStarted: wantedRun } } : {}) };
   }
 
   if (step.type === "room_chat") {
