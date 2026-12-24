@@ -132,6 +132,30 @@ test("Harper puts one on the page with why it is for them; the page shows it; th
   setPeopleEmbedder(null);
 });
 
+test("work this person cannot take is not listed or handed to a run, and why is kept in their file; the file names what the listing states", async () => {
+  const { store, scope } = await setup([
+    item(1, { title: "Polish transcription", extra: { languages: ["English", "Polish"] } }),
+    item(2, { title: "Dashboard work", extra: { languages: ["English", "Korean"], min_degree: "Bachelor's" } }),
+    item(3, { title: "Family Physician", extra: {} }),
+  ]);
+  // Ara's profile says "Data analyst" in Seoul: nothing points at Polish, and nothing medical.
+  assert.deepEqual((await foundAdapter.list!(scope(), "found/")).entries.map(entry => entry.path), [ref(2)]);
+  const run = await foundForDefaultRun(scope(), { runId: "run-1", limit: 5, now: new Date("2026-12-24T00:00:00Z") });
+  assert.match(run, /Dashboard work/);
+  assert.doesNotMatch(run, /Polish transcription|Family Physician/);
+  assert.match(run, /- Its listing states: done in English, Korean · a bachelor's degree or higher\n/);
+  // Listing wrote it down without being waited for; the run found it there and wrote nothing over it.
+  const state = await foundState(store, USER);
+  assert.deepEqual(Object.fromEntries(Object.entries(state.unable ?? {}).map(([name, entry]) => [name, entry.why])), {
+    [foundName(id(1))]: ["language: done in Polish"],
+    [foundName(id(3))]: ["profession: physician"],
+  });
+  assert.deepEqual(Object.keys(state.weighed), [foundName(id(2))]);
+  // Read by name it is still a file: leaving out is for what Harper is handed, not a wall around the post.
+  assert.match((await foundAdapter.read(scope(), ref(1))).text, /## Polish transcription/);
+  setPeopleEmbedder(null);
+});
+
 test("what a fill starts from: the note once, each post under its file name, dates as days", async () => {
   const { scope } = await setup([item(1, { title: "Dashboard work" }), item(2, { title: "Translation of a manual", deadline: "2027-01-05T14:59:00Z", deadline_open_ended: false })]);
   const text = await foundToWeigh(scope(), { about: "주말에 하는 일\n토·일 원격", limit: 8 });

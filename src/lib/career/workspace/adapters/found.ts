@@ -5,9 +5,10 @@
  * gets onto the person's page through upsert_opportunities with its file as target.
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
-import { FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundWork, noteShortSearch } from "@/lib/connections/found";
+import { FOUND_NOTE, FOUND_NUMBERS, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
+import { runDetached } from "@/lib/server/runDetached";
 import { notFound } from "../errors";
 import { contentRevision, formatDay } from "../paths";
 import { fileTokens, locateMatches, pageEntries } from "../readContract";
@@ -25,11 +26,17 @@ export async function foundSeen(store: ConnectionStore, personId: string): Promi
   ])];
 }
 
+/** Posts left out because this person cannot take them are written down with why (found.ts noteUnable); what is read does not wait for it. */
+const keepLeftOut = (store: ConnectionStore, personId: string, left: readonly FoundLeft[] | undefined) => {
+  if (left?.length) runDetached("found work left out", () => noteUnable(store, { personId, left }));
+};
+
 async function closest(scope: WorkspaceScope, args: { limit: number; about?: string; words?: string[] }) {
   const store = await connectionStore(scope.admin);
   const result = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), ...args });
   // A search that found too little is counted, so the collector looks for those words first (found.ts, SHORT_SEARCH).
   if (args.words?.length) await noteShortSearch(store, { personId: scope.userId, words: args.words, country: result.country, got: result.items.length });
+  keepLeftOut(store, scope.userId, result.left);
   return result;
 }
 
@@ -75,7 +82,8 @@ export const FOUND_INDEX_LINE = "found/ · paid work from job boards that is not
  */
 export async function foundToWeigh(scope: Pick<WorkspaceScope, "admin" | "userId">, args: { about?: string; limit: number }): Promise<string> {
   const store = await connectionStore(scope.admin);
-  const { items, method } = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), about: args.about, limit: args.limit });
+  const { items, method, left } = await foundFor(scope.admin, store, { personId: scope.userId, exclude: await foundSeen(store, scope.userId), about: args.about, limit: args.limit });
+  keepLeftOut(store, scope.userId, left);
   if (!items.length) return "";
   return [
     // Dates as the scored candidates beside it give theirs (reengagementOpportunities.ts).
@@ -103,6 +111,8 @@ export async function foundForDefaultRun(scope: Pick<WorkspaceScope, "admin" | "
     ? (await foundFor(scope.admin, store, { personId: scope.userId, exclude: [...seen, ...fresh.items.map(item => foundPath(item.name))], limit: args.limit - fresh.items.length }))
       .items.filter(item => before.includes(foundPath(item.name)))
     : [];
+  // A background run: written before it goes on, so the two writes to their file do not cross.
+  if (fresh.left?.length) await noteUnable(store, { personId: scope.userId, left: fresh.left, at: args.now }).catch(() => false);
   if (!fresh.items.length && !earlier.length) return "";
   await noteWeighed(store, { personId: scope.userId, names: [...fresh.items, ...earlier].map(item => item.name), runId: args.runId, at: args.now });
   const day = (value: string) => formatDay(value, "Asia/Seoul");

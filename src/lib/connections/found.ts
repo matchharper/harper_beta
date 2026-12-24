@@ -12,6 +12,7 @@
  */
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { FOUND_ABILITY, abilityProfile, abilityRows, ableTo, asksAnything, asksLine, asksOf, leftOut, type AbilityProfile, type FoundAsks } from "./foundAbility";
 import { readPersonCards, type PersonCard } from "./people";
 import { cardSearchText, cardVectors, textHash, textVector, wordScores } from "./peopleSearch";
 import { StoreConflict, type ConnectionStore } from "./types";
@@ -98,6 +99,8 @@ export type FoundWork = {
   language: string | null;
   must: string[];
   nice: string[];
+  /** What it asks of whoever takes it beyond where it is open (foundAbility.ts). Absent: read before those were kept. */
+  asks?: FoundAsks;
   /** Where the collector read it. */
   source: string;
   /** False: the collector kept a summary and the link only, not the post's text. */
@@ -166,6 +169,7 @@ function fromRow(row: Row): FoundWork | null {
     replyThere: respond === "apply_link" && route === "comment_dm",
     platform: text(row.platform), link,
     language: text(row.language), must: strings(requirements.must), nice: strings(requirements.nice),
+    asks: asksOf({ title, extra, must: strings(requirements.must) }),
     source: text(row.source) ?? "", bodyKept: extra.body_kept !== false, roleId: text(row.role_id),
     ...(number(row.closeness) === null ? {} : { closeness: Math.round(Number(row.closeness) * 100) / 100 }),
   };
@@ -319,7 +323,12 @@ export type FoundResult = {
   method: "meaning" | "words" | "newest";
   /** Whether the person's country was known and used. */
   country: string | null;
+  /** Posts the search brought that this person cannot take, with why (foundAbility.ts). Absent when none was left out. */
+  left?: FoundLeft[];
 };
+
+/** One post left out for one person: its file name and each condition that rules them out. */
+export type FoundLeft = { name: string; why: string[] };
 
 /**
  * Found work for one person, closest first, with at most FOUND_NUMBERS.perPoster from one poster. `about` is a
@@ -329,8 +338,15 @@ export type FoundResult = {
 export async function foundFor(admin: TalentAdminClient, store: ConnectionStore, args: {
   personId: string; about?: string; words?: readonly string[]; exclude?: readonly string[]; limit: number; kinds?: readonly string[];
 }): Promise<FoundResult> {
-  const [[card], country, blocked] = await Promise.all([readPersonCards(admin, store, [args.personId]), countryOf(admin, args.personId), blockedBy(admin, args.personId)]);
+  const [[card], country, blocked, shown] = await Promise.all([
+    readPersonCards(admin, store, [args.personId]), countryOf(admin, args.personId), blockedBy(admin, args.personId),
+    // Not being able to read their jobs and schools leaves nothing out, as with their country.
+    FOUND_ABILITY.on ? abilityRows(admin, args.personId).catch(() => null) : null,
+  ]);
   if (!card || card.deleted) return { items: [], method: "newest", country };
+  const profile = shown ? abilityProfile(card, country, shown) : null;
+  const left: FoundLeft[] = [];
+  const result = (found: Omit<FoundResult, "left">): FoundResult => (left.length ? { ...found, left } : found);
   const about = args.about?.trim() ?? "";
   let person: Float32Array | null = null, aboutVector: Float32Array | null = null;
   try {
@@ -341,19 +357,32 @@ export async function foundFor(admin: TalentAdminClient, store: ConnectionStore,
   } catch (error) {
     console.warn("[connections] found work is not ordered by meaning", error instanceof Error ? error.message : String(error));
   }
-  const kept = (rows: Row[]) => withoutTheirOwn(rows.flatMap(row => fromRow(row) ?? []), card, blocked);
+  const kept = (rows: Row[]) => ableOnly(withoutTheirOwn(rows.flatMap(row => fromRow(row) ?? []), card, blocked), profile, left);
   // Read more than is shown: some fall to the one-poster and one-source limits, the person's own company and companies they blocked.
   const read = Math.min(200, args.limit * 8 + 8);
   // A search Harper typed is answered as asked: the one-source limit is for what Harper is handed without asking.
   const bySource = !args.words?.length;
   const rows = await runSql(admin, foundSql({ ...args, person, about: aboutVector, country, limit: read }));
-  if (person || aboutVector) return { items: spread(addressFirst(kept(rows), bySource), args.limit, bySource), method: "meaning", country };
+  if (person || aboutVector) return result({ items: spread(addressFirst(kept(rows), bySource), args.limit, bySource), method: "meaning", country });
   // No vector: the newest that share rare words with their card, as people are ranked when meaning cannot be had.
   const items = kept(rows);
   const scores = wordScores([cardSearchText(card), about].join("\n"), items.map(item => [item.title, item.summary ?? ""].join("\n")));
   const shared = items.map((item, index) => ({ item, score: scores[index] })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.item);
-  return shared.length ? { items: spread(addressFirst(shared, bySource), args.limit, bySource), method: "words", country }
-    : { items: spread(addressFirst(items, bySource), args.limit, bySource), method: "newest", country };
+  return result(shared.length ? { items: spread(addressFirst(shared, bySource), args.limit, bySource), method: "words", country }
+    : { items: spread(addressFirst(items, bySource), args.limit, bySource), method: "newest", country });
+}
+
+/**
+ * The posts this person can take, in the order given: one whose stated conditions their profile rules out is taken
+ * out and noted in `left` with why. Without a profile (the check is off, or their rows could not be read) all stay.
+ */
+export function ableOnly(items: FoundWork[], profile: AbilityProfile | null, left: FoundLeft[] = []): FoundWork[] {
+  if (!profile) return items;
+  return items.filter(item => {
+    const why = leftOut(ableTo(item, profile));
+    if (why) left.push({ name: item.name, why });
+    return !why;
+  });
 }
 
 /** Posts that give an address first, each group in the order given. Only for what Harper is handed without asking. */
@@ -475,6 +504,7 @@ function factLines(item: FoundWork, day: DayText): string[] {
     `- ${[dayOf(item.postedAt) ? `Posted ${dayOf(item.postedAt)}` : "Posting date not stated", closes].join(" · ")}`,
     item.language ? `- Language of the post: ${item.language}` : "",
     item.must.length ? `- It asks for: ${item.must.join("; ")}` : "",
+    FOUND_ABILITY.on && asksAnything(item.asks) && asksLine(item.asks) ? `- Its listing states: ${asksLine(item.asks)}` : "",
     item.nice.length ? `- Good to have: ${item.nice.join("; ")}` : "",
     item.summary ? `- In one line: ${item.summary}` : "",
     `- Link: ${item.link}`,
@@ -503,6 +533,8 @@ export type FoundState = {
   weighed: Record<string, { run: string; at: string }>;
   /** Posts for which a run that may write to whoever posted them was started, and which kind of address it had. Absent until there is one. */
   wanted?: Record<string, { at: string; from: "post" | "elsewhere" }>;
+  /** Posts left out because their stated conditions rule this person out, with why. Absent until there is one. Shown to nobody. */
+  unable?: Record<string, { at: string; why: string[] }>;
 };
 /** How many of the weighed are remembered, newest kept: enough for a year of weekly runs. */
 const WEIGHED_KEPT = 300;
@@ -510,8 +542,8 @@ const record = (value: unknown): Record<string, any> => (value && typeof value =
 const parseState = (body: string | undefined): FoundState => {
   try {
     const parsed = record(body ? JSON.parse(body) : {});
-    const wanted = record(parsed.wanted);
-    return { answers: record(parsed.answers), weighed: record(parsed.weighed), ...(Object.keys(wanted).length ? { wanted } : {}) };
+    const wanted = record(parsed.wanted), unable = record(parsed.unable);
+    return { answers: record(parsed.answers), weighed: record(parsed.weighed), ...(Object.keys(wanted).length ? { wanted } : {}), ...(Object.keys(unable).length ? { unable } : {}) };
   } catch {
     return { answers: {}, weighed: {} };
   }
@@ -643,6 +675,35 @@ export async function noteWeighed(store: ConnectionStore, args: { personId: stri
     const kept = Object.entries(state.weighed).sort(([, a], [, b]) => String(b.at).localeCompare(String(a.at))).slice(0, WEIGHED_KEPT);
     state.weighed = Object.fromEntries(kept);
   });
+}
+
+/** How many of the left-out are remembered, newest kept. */
+const UNABLE_KEPT = 300;
+
+/**
+ * Posts that were left out for this person because they cannot take them, with why. Kept so that it can be seen
+ * afterwards why a post never reached someone, and counted; nothing reads it to decide anything. Writes only when a
+ * post is new here or its reasons changed, so reading the same list again writes nothing.
+ */
+export async function noteUnable(store: ConnectionStore, args: { personId: string; left: readonly FoundLeft[]; at?: Date }): Promise<boolean> {
+  const left = args.left.flatMap(entry => (foundNameOf(entry.name) ? [{ name: foundNameOf(entry.name)!, why: entry.why.slice(0, 6) }] : []));
+  if (!left.length) return false;
+  const at = (args.at ?? new Date()).toISOString();
+  for (let attempt = 0; ; attempt++) {
+    const file = await store.readFile(stateFile(args.personId));
+    const state = parseState(file?.body);
+    const unable = (state.unable ??= {});
+    const fresh = left.filter(entry => (unable[entry.name]?.why ?? []).join("\n") !== entry.why.join("\n"));
+    if (!fresh.length) return false;
+    for (const entry of fresh) unable[entry.name] = { at, why: entry.why };
+    state.unable = Object.fromEntries(Object.entries(unable).sort(([, a], [, b]) => String(b.at).localeCompare(String(a.at))).slice(0, UNABLE_KEPT));
+    try {
+      await store.writeFile(stateFile(args.personId), JSON.stringify(state, null, 1), file?.revision ?? null, null);
+      return true;
+    } catch (error) {
+      if (!(error instanceof StoreConflict) || attempt >= 4) throw error;
+    }
+  }
 }
 
 /** A run that may write to whoever posted this was started for them. Kept for the counts below; it starts nothing itself. */
