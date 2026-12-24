@@ -5,7 +5,7 @@
  * gets onto the person's page through upsert_opportunities with its file as target.
  */
 import { categoriesOf, categoryPage } from "@/lib/connections/categories";
-import { FOUND_NOTE, FOUND_NUMBERS, FOUND_WHAT, foundByName, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
+import { FOUND_NOTE, FOUND_NUMBERS, FOUND_WHAT, addressFor, foundByName, foundByNames, foundFor, foundIndexLine, foundPath, foundState, isFoundPath, noteUnable, noteWeighed, renderFound, renderFoundList, wantedLines, weighedBefore, type FoundLeft, type FoundWork, noteShortSearch } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionStore } from "@/lib/connections/types";
 import { runDetached } from "@/lib/server/runDetached";
@@ -26,6 +26,12 @@ export async function foundSeen(store: ConnectionStore, personId: string): Promi
   ])];
 }
 
+/** The latest of those that are still open. `closest` leaves them out as nothing new; a search by words is also how a turn finds the one they are talking about. */
+async function already(scope: WorkspaceScope): Promise<FoundWork[]> {
+  return foundByNames(scope.admin, (await foundSeen(await connectionStore(scope.admin), scope.userId)).slice(-ALREADY_SEARCHED));
+}
+const ALREADY_SEARCHED = 30;
+
 /** Posts left out because this person cannot take them are written down with why (found.ts noteUnable); what is read does not wait for it. */
 const keepLeftOut = (store: ConnectionStore, personId: string, left: readonly FoundLeft[] | undefined) => {
   if (left?.length) runDetached("found work left out", () => noteUnable(store, { personId, left }));
@@ -38,6 +44,16 @@ async function closest(scope: WorkspaceScope, args: { limit: number; about?: str
   if (args.words?.length) await noteShortSearch(store, { personId: scope.userId, words: args.words, country: result.country, got: result.items.length });
   keepLeftOut(store, scope.userId, result.left);
   return result;
+}
+
+/**
+ * The file of a post as this person's Harper reads it: what the post states and, once they said they want it, the
+ * address and how it is written to. Read from their answer, so it stands there in every later turn.
+ */
+async function fileOf(scope: WorkspaceScope, item: FoundWork): Promise<string> {
+  const answer = item.address ? (await foundState(await connectionStore(scope.admin), scope.userId)).answers[item.name] : undefined;
+  const found = answer?.answer === "interested" ? await addressFor(scope.admin, item) : null;
+  return renderFound(item, day(scope), found ? wantedLines(answer!.at, found, day(scope)) : []);
 }
 
 const listing = (scope: WorkspaceScope, item: FoundWork): WorkspaceListing => ({
@@ -60,15 +76,15 @@ export const foundAdapter: WorkspaceAdapter = {
     if (hidden(scope)) throw notFound(path);
     const item = await foundByName(scope.admin, path);
     if (!item) throw notFound(path);
-    const text = renderFound(item, day(scope));
+    const text = await fileOf(scope, item);
     return { path: foundPath(item.name), text, revision: contentRevision(text), updatedAt: item.postedAt, writable: "none" };
   },
   async search(scope, query): Promise<WorkspaceHit[]> {
     if (hidden(scope)) return [];
     const words = query.query.split(/\s+/).filter(Boolean);
     if (!words.length) return [];
-    const { items } = await closest(scope, { limit: Math.min(query.limit ?? 10, 30), words });
-    return items.flatMap(item => locateMatches(renderFound(item, day(scope)), query.query, { maxRanges: 1 })
+    const [{ items }, before] = await Promise.all([closest(scope, { limit: Math.min(query.limit ?? 10, 30), words }), already(scope)]);
+    return [...before, ...items].flatMap(item => locateMatches(renderFound(item, day(scope)), query.query, { maxRanges: 1 })
       .map(range => ({ path: foundPath(item.name), ...range, date: item.postedAt, dated: true })));
   },
 };

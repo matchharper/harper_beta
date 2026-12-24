@@ -580,10 +580,26 @@ function factLines(item: FoundWork, day: DayText): string[] {
   ].filter(Boolean);
 }
 
-/** The file Harper reads. Only what the post states; where it states nothing, the file says so. */
-export function renderFound(item: FoundWork, day: DayText = utcDay): string {
-  return [`# ${foundPath(item.name)}`, FOUND_NOTE, "", `## ${item.title}`, ...factLines(item, day)].join("\n");
+/** The file Harper reads. Only what the post states; where it states nothing, the file says so. `wanted`: wantedLines. */
+export function renderFound(item: FoundWork, day: DayText = utcDay, wanted: readonly string[] = []): string {
+  return [`# ${foundPath(item.name)}`, FOUND_NOTE, "", `## ${item.title}`, ...factLines(item, day), ...wanted.map(line => `- ${line}`)].join("\n");
 }
+
+/** The address there is for whoever posted it, and how sure it is. */
+export const addressLine = (address: string, from: "post" | "elsewhere") => from === "post" ? `The post gives this address for answering it: ${address}`
+  : `The post gives no address. This one was found elsewhere for whoever posted it, and it has not been shown to reach them: ${address}`;
+
+/**
+ * How that address is written to: what the mail is in Harper, what it needs and what starts it. It goes wherever the
+ * address goes, the run a press starts (career/harper/foundRuns.ts) and the file of a post they want. With the address
+ * alone a real model took the mail for an application from the person's own Gmail, found none connected, and gave
+ * them the text to send themselves (docs/evaluation/found-wanted, 2026-12-24).
+ */
+export const FOUND_WRITING = "You write to whoever posted it yourself, as Harper: that is a request of this person's (requests/<name>/) asked of this one address. REQUEST.md names the post and the address. SHARE.md is all the mail is written from, by a run that sees neither the post nor this person's profile, so what this person has done stands apart there from what the post asks for, and goes no further than their profile and their own words. The mail is Harper's, so no mail account of this person's is used. Until they say you may write, the request is a draft and nobody is written to; set_request with asking, in the reply to their yes, has it written.";
+
+/** What the file of a post they said they want adds: that they did, the address, and how it is written to. */
+export const wantedLines = (at: string, found: { address: string; from: "post" | "elsewhere" }, day: DayText = utcDay): string[] =>
+  [`This person said on their opportunities page that they want it (${day(at)}).`, addressLine(found.address, found.from), FOUND_WRITING];
 
 /** Several at once, for a run that weighs them: the note once, then each under its file name. */
 export function renderFoundList(items: readonly FoundWork[], day: DayText = utcDay): string {

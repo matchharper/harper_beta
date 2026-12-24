@@ -9,7 +9,7 @@
  * Nothing is sent: the world keeps mail, holds its rows in memory and reaches only the model providers, and this
  * script stops before the first press unless the world itself confirms all of that (`found safety`).
  *
- *   node scripts/found/foundWorldRun.mjs --env-file <file with the model keys> --out <folder> [--budget 3] [--max-minutes 60] [--no-reply]
+ *   node scripts/found/foundWorldRun.mjs --env-file <file with the model keys> --out <folder> [--budget 3] [--max-minutes 60] [--no-reply] [--only <name>,<name>]
  *   node scripts/found/foundWorldRun.mjs --fake --out <folder>      a made-up model, no key (foundWork.test.ts)
  *
  * --after <folder of an earlier run> goes on where that one stopped: presses it finished are taken over as they are,
@@ -32,6 +32,9 @@ const option = (name, fallback = "") => {
 const fake = process.argv.includes("--fake");
 const worldFile = resolve(root, option("--world", "docs/evaluation/harper-redesign-comparison/worlds/found-b9.json"));
 const world = JSON.parse(readFileSync(worldFile, "utf8"));
+// --only runs these posts and leaves the others out, as if the file did not list them.
+const only = option("--only").split(",").map(name => name.trim()).filter(Boolean);
+if (only.length && world.b9) world.b9.presses = (world.b9.presses ?? []).filter(press => only.includes(press.name));
 const budget = Number(option("--budget", String(world.b9?.budgetUsd ?? 3)));
 const port = Number(option("--port", "4688"));
 const maxMinutes = Number(option("--max-minutes", "60"));
@@ -110,6 +113,8 @@ const log = resolve(out, "world.log");
 writeFileSync(log, "", { mode: 0o600 });
 const child = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "--tsconfig", "scripts/tsconfig.json", "scripts/evalHarperRedesign.ts",
   "--arm", "harper", "--run", runName, "--dataset", "scenarios-connections-2", "--env-file", keyFile,
+  // Tables older than the migrations folder; without them Harper's mail to the person fails (olderSchema.sql).
+  "--schema-sql", "scripts/evaluation/harperComparison/olderSchema.sql",
   "--world", worldFile, "--port", String(port), "--budget", String(budget)], { cwd: root, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
 let childLog = "";
 for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { childLog += chunk; writeFileSync(log, redact(childLog), { mode: 0o600 }); });

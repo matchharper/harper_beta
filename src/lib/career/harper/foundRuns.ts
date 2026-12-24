@@ -10,7 +10,7 @@
  * Nothing starts for a post without either: they read it and apply where it was posted.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
-import { addressFor, foundByName, foundIndexLine, foundPath, noteWanted, type FoundWork } from "@/lib/connections/found";
+import { FOUND_WRITING, addressFor, addressLine, foundByName, foundIndexLine, foundPath, noteWanted, type FoundWork } from "@/lib/connections/found";
 import { connectionStore } from "@/lib/connections/store";
 import type { ConnectionRunPayload } from "@/lib/connections/types";
 import { startConnectionRun } from "./connectionWakes";
@@ -25,7 +25,7 @@ export function setWantedStart(start: StartWanted | null) { held[OVERRIDE] = sta
 const start: StartWanted = (admin, { personId, payload, dedupeKey }) =>
   startConnectionRun(admin, { personId, payload, dedupeKey, contactScope: "delegated_work" });
 
-/** What the run is told: what they pressed, what the post is, and the address it gives. No instruction on what to write. */
+/** What the run is told: what they pressed, what the post is, the address there is and how it is written to. No instruction on what to write. */
 export function describeWanted(item: FoundWork, address: string, from: "post" | "elsewhere" = "post"): ConnectionRunPayload {
   const path = foundPath(item.name);
   return {
@@ -33,9 +33,9 @@ export function describeWanted(item: FoundWork, address: string, from: "post" | 
     summary: `They pressed "interested" on ${path} on their opportunities page just now.`,
     facts: [
       foundIndexLine(item).replace(/^- /, ""),
-      from === "post" ? `The post gives this address for answering it: ${address}`
-        : `The post gives no address. This one was found elsewhere for whoever posted it, and it has not been shown to reach them: ${address}`,
+      addressLine(address, from),
       "Whoever posted it is not on Harper and has not heard from Harper about this person. Nothing has been written to them.",
+      FOUND_WRITING,
       "Pressing the button told you they want it. It did not say what about them may be told to whoever posted it.",
     ],
     refs: [path],

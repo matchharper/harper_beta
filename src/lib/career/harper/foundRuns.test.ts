@@ -40,6 +40,10 @@ test("wanting a post that gives an address starts one run that is told the situa
   assert.match(payload.facts.join("\n"), /jobs@seed\.test/);                       // the address given for applying, before the hiring one
   assert.doesNotMatch(payload.facts.join("\n"), /press@seed\.test|hiring@seed\.test/);
   assert.match(payload.facts.join("\n"), /not on Harper/);
+  // How it is written to comes with the address: with the address alone a real model used the person's own Gmail (2026-12-24).
+  assert.match(payload.facts.join("\n"), /yourself, as Harper: that is a request of this person's \(requests\/<name>\/\)/);
+  assert.match(payload.facts.join("\n"), /no mail account of this person's is used/);
+  assert.match(payload.facts.join("\n"), /set_request with asking, in the reply to their yes/);
 });
 
 test("an address found elsewhere starts a run that is told it was not in the post; nothing starts without any address, or for a post that is gone", async () => {

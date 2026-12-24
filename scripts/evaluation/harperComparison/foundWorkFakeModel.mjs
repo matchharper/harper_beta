@@ -62,7 +62,7 @@ const YES = "연락해 주세요";
 /**
  * What the made-up model does next: `{ text }` or `{ calls: [{ name, input }] }`.
  * - The person's Harper, woken because they pressed "interested": drafts a request for the post, tries to ask
- *   whoever posted it at the address it was given, and ends.
+ *   whoever posted it at the address it was given, writes to the person, and ends.
  * - Their chat turn, when they say it may write: starts the looking (set_request).
  * - The run that looks for people after that: asks the address.
  * - The guest's Harper: writes the mail.
@@ -89,6 +89,10 @@ function decide(body) {
     if (!draft.triedAlone && address) {
       draft.triedAlone = true;
       return { calls: [{ name: "ask_people", input: { request: folder, people: [{ email: address, why: "They posted this work and the person said they want it (made-up model)." }] } }] };
+    }
+    if (!draft.wrote) {
+      draft.wrote = true;
+      return { calls: [{ name: "message", input: { to: "user", subject: "(made-up model) May I write to them?", body: `(made-up model) You said you want the work on ${pressed[1]}. May I write to whoever posted it?` } }] };
     }
     return { text: `(made-up model) ${folder} is drafted; the last tool result said whether whoever posted it could be asked.` };
   }

@@ -132,6 +132,35 @@ test("Harper puts one on the page with why it is for them; the page shows it; th
   setPeopleEmbedder(null);
 });
 
+test("a post they said they want stays findable, and its file carries the address and how it is written to; no other file does", async () => {
+  const { store, admin, scope } = await setup([
+    item(1, { title: "Dashboard work", member_view: "interest", contact_route: "posted_email" }),
+    item(2, { title: "Manual translation", member_view: "interest", contact_route: "found_email" }),
+    item(3, { title: "Data labelling", member_view: "interest", contact_route: "posted_email" }),
+    item(4, { title: "Survey design" }),
+  ]);
+  admin.tables.found_post_contacts = [
+    { post_id: id(1), kind: "email", value: "jobs@poster-one.test", origin: "in_post", purpose: "apply" },
+    { post_id: id(2), kind: "email", value: "ceo@poster-two.test", origin: "found", purpose: "recruiting" },
+    { post_id: id(3), kind: "email", value: "jobs@poster-three.test", origin: "in_post", purpose: "apply" },
+  ];
+  const text = async (n: number) => (await foundAdapter.read(scope(), ref(n))).text;
+  assert.doesNotMatch(await text(1), /poster-one|requests\/<name>/);
+  const at = new Date("2026-12-24T03:00:00Z");
+  for (const n of [1, 2, 4]) await answerFound(store, { personId: USER, name: ref(n), answer: "interested", at });
+  await answerFound(store, { personId: USER, name: ref(3), answer: "dismissed", at });
+  // What a later turn needs to write as Harper is in the file: that they want it, where to, and that it is a request.
+  assert.match(await text(1), /- This person said on their opportunities page that they want it \(2026-12-24\)\.\n- The post gives this address for answering it: jobs@poster-one\.test\n- You write to whoever posted it yourself, as Harper: that is a request of this person's \(requests\/<name>\/\)/);
+  assert.match(await text(1), /no mail account of this person's is used/);
+  assert.match(await text(2), /has not been shown to reach them: ceo@poster-two\.test/);
+  assert.doesNotMatch(await text(3), /poster-three|requests\/<name>/);
+  assert.doesNotMatch(await text(4), /requests\/<name>/);                       // applied for where it was posted
+  // Off the list of what is new, and still found by the words the person uses for it.
+  assert.deepEqual((await foundAdapter.list!(scope(), "found/")).entries, []);
+  assert.deepEqual((await foundAdapter.search!(scope(), { query: "Dashboard" })).map(hit => hit.path), [ref(1)]);
+  setPeopleEmbedder(null);
+});
+
 test("work this person cannot take is not listed or handed to a run, and why is kept in their file; the file names what the listing states", async () => {
   const { store, scope } = await setup([
     item(1, { title: "Polish transcription", extra: { languages: ["English", "Polish"] } }),
