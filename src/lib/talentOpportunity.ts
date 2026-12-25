@@ -2758,8 +2758,14 @@ async function readHistoryItems(
 }
 
 async function hydrateHistory(args: Parameters<typeof readHistoryItems>[0], selection: HistorySelection[]) {
-  const items = await readHistoryItems(args, selection);
-  return enrichTalentOpportunityHistoryItems({ ...args, items });
+  // The enrichment reads put every role and recommendation id in the request address,
+  // so a whole list of 600+ roles is refused (#200); enrich 100 at a time like readHistoryItems.
+  const items: Awaited<ReturnType<typeof enrichTalentOpportunityHistoryItems>>[number][] = [];
+  for (let offset = 0; offset < selection.length; offset += 100) {
+    const page = await readHistoryItems(args, selection.slice(offset, offset + 100));
+    items.push(...(await enrichTalentOpportunityHistoryItems({ ...args, items: page })));
+  }
+  return items;
 }
 
 export async function fetchTalentOpportunityHistory(args: {

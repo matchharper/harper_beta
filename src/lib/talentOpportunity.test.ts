@@ -5,6 +5,7 @@ import {
   buildInternalRecommendationProgress,
   canAnnounceInternalCompanyClosure,
   resolveHistorySavedStage,
+  fetchTalentOpportunityHistory,
   fetchTalentOpportunityHistoryPage,
   fetchTalentOpportunitySavedStageHistoryPages,
   formatRecentRecommendedOpportunitiesForPrompt,
@@ -673,3 +674,54 @@ for (const currentStage of ["offer", null]) {
     assert.equal(items[0].savedStage, currentStage);
   });
 }
+
+test("a list of 600+ roles is read in parts, so its memo and meeting reads are not refused for a long address (#200)", async () => {
+  const userId = "00000000-0000-4000-8000-000000000001";
+  const ids = Array.from({ length: 650 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  const reads: { table: string; column: string; length: number }[] = [];
+  const admin = {
+    rpc: async () => ({
+      data: [[{ items: ids.map((id) => ({ id, role_id: id, list_position: "current", list_explanation: null, saved_stage: null })) }]],
+      error: null,
+    }),
+    from(table: string) {
+      let columns = "";
+      let requested: string[] = [];
+      let length = 0;
+      const query: any = new Proxy({}, {
+        get(_target, prop) {
+          if (prop === "select") return (value: string) => ((columns = value), query);
+          if (prop === "in")
+            return (column: string, values: string[]) => {
+              requested = values;
+              length = values.join(",").length;
+              reads.push({ table, column, length });
+              return query;
+            };
+          if (prop === "then")
+            return (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+              // The API refused 25,386+ character addresses and served 20,946 (#200).
+              if (length > 20_000) return Promise.resolve({ data: null, error: { message: "Bad Request" } }).then(resolve, reject);
+              const data =
+                table === "talent_opportunity_recommendation"
+                  ? requested.map((id) => ({ id, role_id: id, created_at: "2026-12-01", opportunity_type: "external_jd", feedback: null,
+                      company_role: { name: "Engineer", source_type: "external", status: "active", company_workspace: { company_name: "Example" } } }))
+                  : table === "talent_progress" && columns === "id,role_id,text"
+                    ? requested.map((roleId) => ({ id: `memo-${roleId}`, role_id: roleId, text: `memo ${roleId}` }))
+                    : [];
+              return Promise.resolve({ data, error: null }).then(resolve, reject);
+            };
+          return () => query;
+        },
+      });
+      return query;
+    },
+  } as any;
+
+  const items = await fetchTalentOpportunityHistory({ admin, userId });
+
+  assert.deepEqual(items.map((item) => item.id), ids);
+  assert.equal(items[649].talentMemo, `memo ${ids[649]}`);
+  assert.ok(reads.some((read) => read.table === "meeting_schedules" && read.column === "role_id"));
+  assert.deepEqual(reads.filter((read) => read.length > 20_000), []);
+});
